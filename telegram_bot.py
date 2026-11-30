@@ -169,11 +169,11 @@ def _prices_from_page() -> tuple[dict, dict]:
         for it in page.get("items") or []:
             sym = str(it.get("symbol") or "").upper()
             plans[sym] = (it.get("plus") or {}).get("plan") or {}
-        for r in ((page.get("darvas") or {}).get("rows") or []):          # 2.9.78: Darvas stop for "I bought"
-            plans[str(r.get("symbol") or "").upper() + "|darvas"] = {"sl": r.get("stop")}
             lc = (it.get("priceContext") or {}).get("lastClose")
             if lc is not None:
                 prices.setdefault(sym, float(lc))
+        for r in ((page.get("darvas") or {}).get("rows") or []):          # 2.9.78: Darvas stop for "I bought"
+            plans[str(r.get("symbol") or "").upper() + "|darvas"] = {"sl": r.get("stop")}
     except (OSError, ValueError, TypeError):
         pass
     try:
@@ -181,6 +181,11 @@ def _prices_from_page() -> tuple[dict, dict]:
         for sym, v in (live.get("prices") or {}).items():
             if v and v[0] is not None:
                 prices[sym.upper()] = float(v[0])
+        ds = live.get("darvasSetups") or {}                                 # 2.9.89: today's 3:15 pm setup stop wins
+        if ds.get("date") == datetime.now(IST).date().isoformat():
+            for sym, st_ in (ds.get("setups") or {}).items():
+                if st_.get("stop") is not None:
+                    plans[sym.upper() + "|darvas"] = {"sl": st_["stop"]}
     except (OSError, ValueError, TypeError):
         pass
     return prices, plans

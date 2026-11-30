@@ -694,11 +694,12 @@
     const last = num(p.last), stop = num(p.swingStop) ?? num(p.initialStop), half = num(p.halfStop), rest = num(p.restStop), oneR = num(p.oneR);
     if (last === null) return ['No price', '', '—'];
     if (p.status === 'EXIT') return ['Exit', 'bad', `closed below ${inr(rest ?? stop)}`];
-    if (p.strategy === 'DARVAS') {
-      const tr = num(p.trailStop) ?? stop;
-      if (last < tr) return ['Exit if it closes here', 'bad', `10 EMA trail ${inr(tr)}`];
-      if (last < tr * 1.015) return ['Near 10 EMA trail', 'warn', `trail ${inr(tr)}`];
-      return ['Hold', 'good', `10 EMA trail ${inr(tr)}`];
+    if (p.strategy === 'DARVAS') {                                   // 2.9.89 rules v2
+      const tr = num(p.trailStop) ?? stop, ht = num(p.halfTarget), what = p.trailArmed ? '10 EMA trail' : 'stop';
+      if (last < tr) return ['Exit if it closes here', 'bad', `${what} ${inr(tr)}`];
+      if (ht !== null && last >= ht && !p.halfHit) return ['Sell half (+2R)', 'good', `+2R ${inr(ht)}`];
+      if (last < tr * 1.015) return [`Near ${what}`, 'warn', `${what} ${inr(tr)}`];
+      return ['Hold', 'good', `${what} ${inr(tr)}${ht !== null && !p.halfHit ? `, half at ${inr(ht)}` : ''}`];
     }
     if (!p.oneRHit) {
       if (stop !== null && last < stop) return ['Exit if it closes here', 'bad', `stop ${inr(stop)}`];
@@ -789,7 +790,7 @@
   }
   // 2.9.78: Darvas radar (the owner's 4% screen and 10 EMA rules), computed once a day from closing prices.
   const DV_LABEL = { REVERSAL: '10 EMA reversal', BREAKOUT: 'Breakout (extended)', WATCH: 'Near 10 EMA', CAUTION: 'Extended', FAILED: 'Failed' };
-  const DV_ACTION = { REVERSAL: 'Buy tomorrow only above this candle\'s high; stop below its low.', BREAKOUT: 'Reversal and PDH done; wait for a pullback to the 10 EMA.',
+  const DV_ACTION = { REVERSAL: 'Reversal at the 10 EMA (v2 buys at that day\'s close, from the 3:15 pm alert).', BREAKOUT: 'Reversal and PDH done; wait for a pullback to the 10 EMA.',
     WATCH: 'Wait for a reversal candle at the 10 EMA.', CAUTION: 'Too far above the 10 EMA: no fresh entry.', FAILED: 'Lost the 20 EMA or not Stage 2: skip.' };
   // 2.9.79: the 4% screen's list for each of the last 3 sessions, with what each stock is doing now.
   function darvasSessions(dv, rows) {
@@ -809,7 +810,7 @@
       }).join('')}</div>`;
   }
   // 2.9.88: the strategy's own record, from your exact rules replayed on daily bars.
-  function darvasRecord(bt) {
+  function darvasRecord(bt, old) {
     if (!bt) return '';
     if (!bt.trades) return `<p class="note">Track record: no completed trade yet on these rules.</p>`;
     const n1 = v => num(v) === null ? '—' : num(v).toFixed(2);
@@ -818,7 +819,7 @@
     return `<section class="card dv-rec"><h3>Track record <span class="tag ${verdict[1]}">${verdict[0]}</span> <span class="meta">${dt(bt.from)} – ${dt(bt.to)}</span></h3>
       <div class="levels">${tile('Trades', bt.trades)}${tile('Won', num(bt.winRate).toFixed(0) + '%')}${tile('Average per trade', n1(bt.avgR) + 'R', num(bt.avgR) < 0 ? 's' : 'e')}${tile('Profit factor', n1(bt.profitFactor))}
         ${tile('Average win', n1(bt.avgWinR) + 'R')}${tile('Average loss', n1(bt.avgLossR) + 'R')}${tile('Held', num(bt.avgSessions) === null ? '—' : num(bt.avgSessions).toFixed(1) + ' sessions')}${tile('Worst losing run', bt.worstStreak)}</div>
-      <p class="meta">Every 10 EMA reversal after a 4% screen hit, bought next day above the candle's high (not more than 3% above), stop below its low, out on the first close below the 10 EMA trail. Risk at most 5%. R = profit ÷ the risk to the stop. The sector filter, surveillance and results dates are not replayed, and the stocks are today's ₹1,000 Cr+ list. Recomputed at every close.</p>
+      <p class="meta">Rules v2 replayed on daily bars: bought at the setup day's close, half sold at +2R, the rest out on the first close below the stop or, after +0.5R, the 10 EMA. R = profit ÷ the risk to the stop, after about 0.25% costs. Surveillance and results dates are not replayed, and the stocks are today's ₹1,000 Cr+ list. Recomputed at every close.${old && old.trades ? ` Your previous rule (next day above the candle's high, 10 EMA trail from day 1, before costs): ${old.trades} trades, ${num(old.winRate).toFixed(0)}% won, ${n1(old.avgR)}R a trade.` : ''}</p>
       <details class="td"><summary>By month and the last ${bt.recent.length} trades</summary>
         <div class="tscroll"><table class="scr"><thead><tr><th>Month</th><th>Trades</th><th>Won</th><th>Average</th></tr></thead><tbody>${(bt.byMonth || []).map(m => `<tr><td>${esc(m.month)}</td><td class="n">${m.trades}</td><td class="n">${num(m.winRate).toFixed(0)}%</td><td class="n ${cls(m.avgR)}">${n1(m.avgR)}R</td></tr>`).join('')}</tbody></table></div>
         <div class="tscroll"><table class="scr"><thead><tr><th>Stock</th><th>Bought</th><th>Entry</th><th>Stop</th><th>Sold</th><th>Exit</th><th>R</th></tr></thead><tbody>${(bt.recent || []).map(t => `<tr><td><b>${esc(t.symbol)}</b></td><td class="n">${dt(t.entryDate)}</td><td class="n">${inr(t.entry)}</td><td class="n">${inr(t.stop)}</td><td class="n">${dt(t.exitDate)}</td><td class="n">${inr(t.exit)}</td><td class="n ${cls(t.r)}">${n1(t.r)}</td></tr>`).join('')}</tbody></table></div>
@@ -831,28 +832,30 @@
     if (!dv || !(dv.rows || []).length) return `<p class="empty">The Darvas radar fills after the next closing-price file (about 7 pm on trading days).</p>`;
     const q = (S.q || '').toUpperCase();
     const rows = dv.rows.filter(r => !q || r.symbol.includes(q) || String(r.name || '').toUpperCase().includes(q));
-    const trig = rows.filter(r => r.entry !== null && r.entry !== undefined && !heldPos(r));
-    const fired = rows.filter(r => r.triggered);
     const counts = rows.reduce((a, r) => (a[r.signal] = (a[r.signal] || 0) + 1, a), {});
     const live = sym => { const it = (S.data.items || []).find(x => x.symbol === sym); return num(it && P(it).live?.last); };
     const rs = l => l ? `<span class="tag ${{ STRONG: 'good', POSITIVE: 'good', WEAK: 'bad' }[l] || ''}">${l.charAt(0) + l.slice(1).toLowerCase()}</span>` : '';
-    return `<p class="note">Your 4% screen (up 4%+ on higher volume, top quarter of the range after a red day, at a 20-day high, above the 50-day average, market cap over ₹1,000 Cr) run on every stock at each close. Stocks stay ${8} sessions after a hit. Signals use your 10 EMA rules: buy the day after a reversal candle, only above its high, with risk to the stop at most 5% and the sector not weak. Trail with the 10 EMA. Data as of the ${dt(dv.asOf)} close; ${dv.scanned} stocks scanned.</p>
+    const watch = rows.filter(r => r.watch && !heldPos(r)), formed = rows.filter(r => r.formedToday);
+    const mk = dv.market || {};
+    const lv = (l, v, k = '') => `<div class="lv ${k}"><span>${l}</span><b>${v}</b></div>`;
+    return `<p class="note">Your 4% screen (up 4%+ on higher volume, top quarter of the range after a red day, at a 20-day high, above the 50-day average, market cap over ₹1,000 Cr) run on every stock at each close; a stock stays ${8} sessions after a hit. <b>Rules v2</b> (from the backtest, 30 Nov): buy at the close (3:15-3:25 pm) of a day whose low touches the 10 EMA and that closes in the upper half, at most 2% above the 10 EMA, Stage 2, above the 20 EMA, within 15% of the 52-week high, with the NIFTY 500 above its 50 EMA. Stop: the lower of the day's low and 1% under the 20 EMA (risk at most 5%). Sell half at +2R; the rest keeps the stop until a close at +0.5R, then trails the 10 EMA (on the close). Data as of the ${dt(dv.asOf)} close; ${dv.scanned} stocks scanned.</p>
+      <p class="meta">Market: NIFTY 500 ${mk.ok === true ? '<span class="tag good">above its 50 EMA</span>' : mk.ok === false ? '<span class="tag bad">below its 50 EMA: no Darvas buys</span>' : 'unknown'}${num(mk.close) !== null ? ` (${num(mk.close).toLocaleString('en-IN')} vs ${num(mk.ema50).toLocaleString('en-IN')})` : ''}.</p>
       <div class="chips">${Object.entries(counts).map(([k, n]) => `<span class="dv-sig ${k}">${DV_LABEL[k]} ${n}</span>`).join(' ')}</div>
-      ${darvasRecord(dv.backtest)}
+      ${darvasRecord(dv.backtest, dv.oldRule)}
       ${darvasSessions(dv, rows)}
-      <h2 class="day">Tomorrow's triggers</h2>
-      ${trig.length ? trig.map(r => `<div class="dv-trig"><h3>${esc(r.symbol)} <span class="meta">${esc(r.name || '')}</span></h3>${dvFlags(r)}
-        <div class="levels"><div class="lv e"><span>Buy above</span><b>${inr(r.entry)}</b></div><div class="lv s"><span>Stop</span><b>${inr(r.stop)}</b></div><div class="lv"><span>Risk</span><b>${num(r.riskPct).toFixed(1)}%</b></div><div class="lv"><span>Trail (10 EMA)</span><b>${inr(r.trail)}</b></div></div>
-        <p class="meta">${esc(r.sector || '')} ${rs(r.sectorRs)} · screener hit ${r.hits.map(dt).join(', ')} · 1 month ${pct(r.ret1mPct)}${live(r.symbol) !== null ? ` · live ${inr(live(r.symbol))}` : ''}</p></div>`).join('')
-        : '<p class="meta">No reversal candle with risk at most 5% in a sector that is not weak. Nothing to buy tomorrow on this strategy.</p>'}
-      ${rows.filter(r => (r.noEntry || []).length && r.blockedEntry).map(r => `<p class="note"><span class="tag bad">Blocked</span> <b>${esc(r.symbol)}</b> would trigger above ${inr(r.blockedEntry)}, but: ${esc(r.noEntry.join('; '))}.</p>`).join('')}
-      ${fired.length ? `<p class="note"><b>Triggered today:</b> ${fired.map(r => `${esc(r.symbol)} broke ${inr(r.triggerOf)} (stop ${inr(r.triggerStop)})`).join('; ')}.</p>` : ''}
+      <h2 class="day">Watch at 3:15 pm next session (${watch.length})</h2>
+      <p class="meta">These can form the setup: the screen hit is still in its window, Stage 2, near the 10 EMA and the 52-week high. The levels are approximate (the averages move with the day's price); the live check at 3:10-3:25 pm sends a Telegram alert with the exact stop if one forms.</p>
+      ${watch.length ? watch.map(r => `<div class="dv-trig"><h3>${esc(r.symbol)} <span class="meta">${esc(r.name || '')}</span></h3>${dvBlock(r)}${dvFlags(r)}
+        <div class="levels">${lv('Low must touch', '≤ ' + inr(num(r.live?.ema10) * 1.02))}${lv('Close at or above (10 EMA)', inr(r.live?.ema10), 'e')}${lv('Stop at most', inr(num(r.live?.ema20) * 0.99), 's')}${lv('Close now', inr(r.close))}</div>
+        <p class="meta">${esc(r.sector || '')} ${rs(r.sectorRs)} · screener hit ${r.hits.map(dt).join(', ')} · ${pct(r.distPct)} from the 10 EMA · 1 month ${pct(r.ret1mPct)}${live(r.symbol) !== null ? ` · live ${inr(live(r.symbol))}` : ''}</p></div>`).join('')
+        : '<p class="meta">No stock can form the setup next session. Nothing to watch on this strategy.</p>'}
+      ${formed.length ? `<p class="note"><b>Formed at today's close:</b> ${formed.map(r => `${esc(r.symbol)} ${inr(r.close)} (stop ${inr(r.v2?.stop)}, risk ${num(r.v2?.riskPct).toFixed(1)}%)`).join('; ')}. The rule's buy was at today's 3:15-3:25 pm price; if you missed it, it is not a next-day buy.</p>` : ''}
       <h2 class="day">Radar (${rows.length})</h2>
       <div class="dv-list">${rows.map(r => `<div class="dv-row">
         <div class="dv-top"><b class="dv-name">${esc(r.symbol)}</b>${heldPos(r) ? ' <span class="tag go">held</span>' : ''}<span class="dv-sig ${r.signal}">${DV_LABEL[r.signal]}</span>
           <span class="dv-px n">${inr(r.close)} <small class="${cls(r.ret1mPct)}">1M ${pct(r.ret1mPct)}</small></span></div>
         <div class="dv-sub">${esc(DV_ACTION[r.signal])}</div>
-        <div class="dv-sub n">10 EMA ${inr(r.ema10)} (${pct(r.distPct)}) · PDH ${inr(r.pdh)} · stop ${inr(r.stop)} (${num(r.riskPct).toFixed(1)}%)</div>
+        <div class="dv-sub n">10 EMA ${inr(r.ema10)} (${pct(r.distPct)}) · 20 EMA ${inr(r.ema20)}${r.formedToday ? ` · <b class="up">setup formed today</b>, stop ${inr(r.v2?.stop)}` : r.watch ? ' · <b>watch at 3:15 pm</b>' : ''}</div>
         <div class="dv-sub">${esc(r.sector || '—')} ${rs(r.sectorRs)} · hit ${r.hits.map(dt).join(', ')}${r.newListing ? ' · recent listing' : ''}</div>${dvBlock(r)}${dvFlags(r)}</div>`).join('')}</div>`;
   }
   function viewTrades() {
@@ -1224,7 +1227,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.88';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.89';   // must match the engine version (install check)
   function installBanner() {
     const d = S.data || {}, ic = (d.health || {}).installCheck || {};
     const engine = ic.engine || (String(d.version || '').match(/(\d+\.\d+\.\d+)\s*$/) || [])[1];

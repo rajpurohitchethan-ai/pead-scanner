@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.88"
+ENGINE_VERSION = "2.9.89"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -5758,6 +5758,58 @@ def upstox_ltp(stocks: list[tuple[str | None, str | None]], token: str | None = 
     return out
 
 
+UPSTOX_OHLC_URL = "https://api.upstox.com/v3/market-quote/ohlc"
+UPSTOX_NIFTY500_KEY = "NSE_INDEX|Nifty 500"
+
+
+def parse_upstox_ohlc(payload: Any) -> dict[str, dict[str, Any]]:
+    """2.9.89: {"data": {"NSE_EQ:SYM": {"last_price", "instrument_token", "live_ohlc": {open, high, low, close, volume}}}}
+    -> {instrument_token: {"price", "open", "high", "low", "volume"}}."""
+    out: dict[str, dict[str, Any]] = {}
+    for row in ((payload or {}).get("data") or {}).values() if isinstance(payload, dict) else []:
+        if not isinstance(row, dict):
+            continue
+        lo = row.get("live_ohlc") or {}
+        price = safe_num(row.get("last_price")) or safe_num(lo.get("close"))
+        key = str(row.get("instrument_token") or "")
+        if key and price and price > 0:
+            out[key] = {"price": price, "open": safe_num(lo.get("open")), "high": safe_num(lo.get("high")),
+                        "low": safe_num(lo.get("low")), "volume": safe_num(lo.get("volume"))}
+    return out
+
+
+def upstox_ohlc(stocks: list[tuple[str | None, str | None]], extra_keys: tuple[str, ...] = (), token: str | None = None,
+                timeout: int = 20) -> dict[str, dict[str, Any]]:
+    """2.9.89: today's live open / high / low and last price for (symbol, ISIN) pairs (and raw
+    instrument keys such as the NIFTY 500 index). Returns {SYMBOL or the raw key: quote}."""
+    token = token or upstox_token()
+    if not token:
+        return {}
+    try:
+        keys = upstox_instrument_keys()
+    except Exception:
+        keys = {}
+    want: dict[str, str] = {k: k for k in extra_keys}
+    for sym, isin in stocks:
+        key = upstox_key_for(sym, isin, keys)
+        if key:
+            want.setdefault(key, normalize_symbol(sym) or str(isin).upper())
+    out: dict[str, dict[str, Any]] = {}
+    ks = sorted(want)
+    for i in range(0, len(ks), UPSTOX_BATCH):
+        batch = ks[i:i + UPSTOX_BATCH]
+        resp = requests.get(UPSTOX_OHLC_URL, params={"instrument_key": ",".join(batch), "interval": "1d"},
+                            headers={"Accept": "application/json", "Authorization": f"Bearer {token}"}, timeout=timeout)
+        if resp.status_code == 401:
+            raise PermissionError("Upstox rejected the token (HTTP 401): it may have expired or been revoked")
+        resp.raise_for_status()
+        for k, q in parse_upstox_ohlc(resp.json()).items():
+            who = want.get(k)
+            if who:
+                out[who] = q
+    return out
+
+
 def refresh_live_quotes(store: EventStore, ctx: SourceContext) -> int:
     """2.7.0: during market hours, read the live NSE price of every declared
     company that has an entry plan (for the 3 pm entry alert and the card's
@@ -8410,7 +8462,7 @@ def event_nse_frame(event: dict[str, Any], days: list[dict[str, Any]], raw_root:
 
 
 DARVAS_PATH = MASTER_DIR / "darvas.json"
-DARVAS_REV = "2.9.88"   # a new rev re-runs the scan on the same close (2.9.88: track record)
+DARVAS_REV = "2.9.89"   # a new rev re-runs the scan on the same close (2.9.89: rules v2)
 
 
 def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -8423,7 +8475,13 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
     state = _eod_read(DARVAS_PATH) or {} if DARVAS_PATH.exists() else {}
     if state.get("asOf") == latest and state.get("rev") == DARVAS_REV:
         return state
-    started, rows, scanned, bt_trades = time.time(), [], 0, []
+    started, rows, scanned, bt_trades, bt_v2 = time.time(), [], 0, [], []
+    idx = load_index_cache()                                          # 2.9.89: NIFTY 500 above its 50 EMA
+    mk = pead_plus.market_ok_by_date([str(x)[:10] for x in idx.get("dates") or []], idx.get("closes") or [])
+    e50 = pead_plus._ema_series(idx.get("closes") or [], 50) if idx.get("closes") else []
+    market = {"asOf": str((idx.get("dates") or [None])[-1])[:10] if idx.get("dates") else None,
+              "close": pead_plus._r2(idx["closes"][-1]) if idx.get("closes") else None, "ema50": pead_plus._r2(e50[-1]) if e50 else None,
+              "ok": mk.get(str((idx.get("dates") or [None])[-1])[:10]) if idx.get("dates") else None, "index": idx.get("index")}
     for it in items:
         mc = safe_num(it.get("marketCapCr"))
         if mc is None or mc < pead_plus.DARVAS_MIN_MCAP_CR or not it.get("symbol"):
@@ -8441,16 +8499,29 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
                                       "sector": (it.get("plus") or {}).get("sectorKey") or it.get("sector"),
                                       "marketCapCr": mc, "eventId": it.get("eventId")}, *bars)
         if row:
+            try:                                                      # 2.9.89 v2 setup on today's candle + tomorrow's live state
+                st_ = pead_plus.darvas_v2_state(*bars)
+                c_, h_ = bars[4], bars[2]
+                n_ = len(c_)
+                s50_ = sum(c_[-50:]) / 50 if n_ >= 50 else None
+                row["v2"] = pead_plus.darvas_v2_setup(row["ema10"], row["ema20"], s50_, row.get("sma200"),
+                                                      max(x for x in h_[-250:-1] if x is not None) if n_ > 1 else None,
+                                                      bars[1][-1], h_[-1], bars[3][-1], c_[-1], True, market.get("ok"))
+                row["live"] = st_
+            except Exception as exc:
+                print(f"Darvas v2 {it['symbol']}: {type(exc).__name__}: {exc}")
             rows.append(row)
-        try:                                                          # 2.9.88 track record
+        try:                                                          # 2.9.88 / 2.9.89 track records
             bt_trades += pead_plus.darvas_backtest_stock(it["symbol"], *bars)
+            bt_v2 += pead_plus.darvas_backtest_v2(it["symbol"], *bars, mk)
         except Exception as exc:
             print(f"Darvas backtest {it['symbol']}: {type(exc).__name__}: {exc}")
     rs = pead_plus.darvas_sector_rs(heat)
     out = {"rev": DARVAS_REV, "asOf": latest, "at": iso_now(), "scanned": scanned, "seconds": round(time.time() - started),
            "sessions": [d["date"].isoformat() for d in days[-pead_plus.DARVAS_KEEP_SESSIONS:]],
-           "sectorRs": rs, "rows": pead_plus.darvas_finish(rows, rs),
-           "backtest": pead_plus.darvas_backtest_summary(bt_trades)}
+           "sectorRs": rs, "rows": pead_plus.darvas_finish_v2(pead_plus.darvas_finish(rows, rs)), "market": market, "rules": "v2",
+           "backtest": pead_plus.darvas_backtest_summary(bt_v2),
+           "oldRule": {k: v for k, v in pead_plus.darvas_backtest_summary(bt_trades).items() if k not in ("recent", "open", "byMonth")}}
     json_dump_atomic(DARVAS_PATH, out)
     print(f"Darvas radar: {len(rows)} stocks from {scanned} scanned in {out['seconds']}s (as of {latest})")
     return out
@@ -9285,8 +9356,6 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
                 r_["surveillance"] = surveillance_for(r_.get("symbol"))
                 r_["nextResult"] = nxt_dv.get(normalize_symbol(r_.get("symbol")))
                 r_["noEntry"] = pead_plus.darvas_no_entry(r_) or None
-                if r_["noEntry"] and r_.get("entry") is not None:
-                    r_["blockedEntry"], r_["entry"] = r_["entry"], None
     except Exception as exc:
         print(f"Darvas safety checks skipped: {type(exc).__name__}: {exc}")
     try:                                                              # 2.9.71 shadow portfolio

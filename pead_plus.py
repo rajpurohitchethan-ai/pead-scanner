@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.88"
+MODULE_VERSION = "2.9.89"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -2068,17 +2068,25 @@ def position_view(pos: dict[str, Any], item: dict[str, Any] | None, state: dict[
     if view["strategy"] == "DARVAS":
         # 2.9.78 Darvas trades follow the owner's Darvas rules: stop below the reversal-candle low,
         # trailed with the 10 EMA (daily close): exit on a close below the higher of the two.
-        trail = max(stop0, e10) if e10 is not None else stop0
+        # 2.9.89 rules v2: half sells at +2R (a limit order); the rest keeps the stop until a close at +0.5R,
+        # then trails the higher of the stop and the 10 EMA, judged on the close.
+        armed = (_num(st.get("peakClose")) or 0) >= entry + DARVAS_ARM_R * risk
+        trail = (max(stop0, e10) if e10 is not None else stop0) if armed else stop0
+        half_target = entry + DARVAS_HALF_AT_R * risk
+        half_done = bool(pos.get("partialExits"))
         view.update({"swingStop": _r2(trail), "positionStop": _r2(trail), "restStop": _r2(trail), "halfStop": None,
-                     "oneRHit": False, "halfHit": False, "trailStop": _r2(trail)})
+                     "oneRHit": False, "halfHit": half_done, "trailStop": _r2(trail), "trailArmed": armed,
+                     "armAt": _r2(entry + DARVAS_ARM_R * risk), "halfTarget": _r2(half_target)})
+        what = ("the 10 EMA" if e10 is not None and trail == e10 and armed else "the stop")
         if last is None:
             view["note"] = "No price for this stock yet."
         elif close is not None and close < trail:
-            view["status"], view["note"] = "EXIT", (f"Darvas trade: closed at {close:,.2f}, below "
-                                                    f"{'the 10 EMA' if e10 is not None and trail == e10 else 'the stop'} {trail:,.2f}: sell.")
+            view["status"], view["note"] = "EXIT", f"Darvas trade: closed at {close:,.2f}, below {what} {trail:,.2f}: sell what is left."
         else:
-            view["status"], view["note"] = "HOLD", (f"Darvas trade: hold while it closes above "
-                                                    f"{'the 10 EMA' if e10 is not None and trail == e10 else 'the stop'} {trail:,.2f}.")
+            view["status"], view["note"] = "HOLD", (
+                ("Half sold. " if half_done else f"Sell half at +2R ({half_target:,.2f}, a limit order). ")
+                + (f"The rest trails the 10 EMA: sell on a close below {trail:,.2f}." if armed else
+                   f"Stop {trail:,.2f} until a close at +0.5R ({entry + DARVAS_ARM_R * risk:,.2f}); then the 10 EMA trail starts."))
         view["sessionsHeld"], view["timeStop"] = sessions_held(pos.get("entryDate"), sess), False
         return view, st
     if last is None:
@@ -3916,3 +3924,152 @@ def darvas_no_entry(row: dict[str, Any]) -> list[str]:
     if nr.get("sessions") is not None and nr["sessions"] <= DARVAS_RESULT_BLOCK_SESSIONS:
         out.append(f"results on {nr['date']} ({nr['sessions']} session{'s' if nr['sessions'] != 1 else ''} away)")
     return out
+
+
+# ---------------------------------------------------------------------------
+# 2.9.89 Darvas rules v2 (owner: "Keep the best version", 30 Nov 2026), chosen from the
+# backtest study the same evening (55 trades 23 Mar - 25 Nov 2026, +0.28R a trade after
+# costs, positive in both halves):
+#   setup  = a 4% screen hit within DARVAS_KEEP_SESSIONS sessions; Stage 2 as before (above
+#            the 50-day, 50-day above the 200-day when known); close >= 20 EMA; the day's low
+#            touches the 10 EMA (within 2%); closes in the upper half, at or above the 10 EMA
+#            and at most 2% above it; within 15% of the 52-week high; NIFTY 500 above its
+#            50 EMA. Buy at the close (3:15-3:25 pm) of that day.
+#   stop   = the lower of the candle's low (-0.2%) and the 20 EMA -1%; risk at most 5%.
+#   exits  = sell half when the price reaches +2R; the rest keeps the stop until a close at
+#            +0.5R, then trails max(stop, 10 EMA): out on a close below. No sector filter
+#            (it made the tested version worse).
+# ---------------------------------------------------------------------------
+DARVAS_NEAR_HIGH_PCT = 15.0
+DARVAS_HALF_AT_R = 2.0
+DARVAS_ARM_R = 0.5
+DARVAS_COST_PCT = 0.25          # round-trip costs, % of the entry (track record only)
+
+
+def darvas_v2_setup(e10: float, e20: float, s50: float | None, s200: float | None, hi250: float | None,
+                    o: float | None, h: float, l: float, c: float, hit_recent: bool, market_ok: bool | None) -> dict[str, Any]:
+    """One candle against the v2 setup. Returns {ok, why (what failed), stop, riskPct, distPct}.
+    The same function serves the end-of-day radar, the 3:15 pm live check and the track record."""
+    why = []
+    if not hit_recent:
+        why.append("no 4% screen hit in the last 8 sessions")
+    if s50 is None or not (c > s50 and (s200 is None or s50 > s200)):
+        why.append("not Stage 2")
+    if c < e20:
+        why.append("below the 20 EMA")
+    dist = (c / e10 - 1) * 100 if e10 else None
+    if not (l <= e10 * (1 + DARVAS_ZONE_PCT / 100)):
+        why.append("low did not touch the 10 EMA")
+    if not (h > l and c >= l + (h - l) / 2):
+        why.append("closed in the lower half")
+    if c < e10:
+        why.append("closed below the 10 EMA")
+    elif dist is not None and dist > DARVAS_ZONE_PCT:
+        why.append(f"{dist:.1f}% above the 10 EMA (max {DARVAS_ZONE_PCT:.0f}%)")
+    hi = max(x for x in (hi250, h) if x is not None)
+    if c < hi * (1 - DARVAS_NEAR_HIGH_PCT / 100):
+        why.append(f"more than {DARVAS_NEAR_HIGH_PCT:.0f}% below the 52-week high")
+    if market_ok is False:
+        why.append("NIFTY 500 below its 50 EMA")
+    elif market_ok is None:
+        why.append("market state unknown")
+    stop = min(l * 0.998, e20 * 0.99)
+    risk = (c - stop) / c * 100 if c > stop else None
+    if risk is None or risk > DARVAS_MAX_RISK_PCT:
+        why.append(f"risk {risk:.1f}% to the stop (max {DARVAS_MAX_RISK_PCT:.0f}%)" if risk is not None else "stop above the price")
+    return {"ok": not why, "why": why, "stop": _r2(stop), "riskPct": _r2(risk), "distPct": _r2(dist)}
+
+
+def darvas_v2_state(dates: list[str], o, h, l, c, v) -> dict[str, Any] | None:
+    """End-of-day state a stock carries into tomorrow's 3:15 pm check: yesterday's EMAs and
+    the sums that let today's live price finish them."""
+    n = len(c)
+    if n < 22 or any(x is None for x in c[-50:]):
+        return None
+    e10, e20 = _ema_series(c, 10)[-1], _ema_series(c, 20)[-1]
+    hits_next = any(darvas_hit(o, h, l, c, v, i) for i in range(max(21, n - DARVAS_KEEP_SESSIONS + 1), n))
+    s200 = sum(c[-200:]) / 200 if n >= 200 else None
+    return {"asOf": dates[-1], "ema10": _r2(e10), "ema20": _r2(e20), "sum49": _r2(sum(c[-49:])) if n >= 49 else None,
+            "sma200": _r2(s200), "hi250": _r2(max(x for x in h[-249:] if x is not None)), "hitWindow": hits_next}
+
+
+def darvas_live_setup(state: dict[str, Any], o: float | None, h: float, l: float, price: float, market_ok: bool | None) -> dict[str, Any] | None:
+    """The v2 setup on today's candle so far (live open / high / low, last price as the close)."""
+    if not state or state.get("ema10") is None or state.get("ema20") is None or state.get("sum49") is None:
+        return None
+    e10 = state["ema10"] + 2 / 11 * (price - state["ema10"])
+    e20 = state["ema20"] + 2 / 21 * (price - state["ema20"])
+    s50 = (state["sum49"] + price) / 50
+    out = darvas_v2_setup(e10, e20, s50, state.get("sma200"), state.get("hi250"), o, h, l, price,
+                          bool(state.get("hitWindow")), market_ok)
+    out.update(ema10=_r2(e10), ema20=_r2(e20), price=_r2(price), halfTarget=_r2(price + DARVAS_HALF_AT_R * (price - out["stop"])) if out.get("stop") else None)
+    return out
+
+
+def darvas_backtest_v2(symbol: str, dates: list[str], o, h, l, c, v, market_ok: dict[str, bool]) -> list[dict[str, Any]]:
+    """The v2 rules replayed on one stock's daily bars (after costs); market_ok: date -> NIFTY 500 above its 50 EMA."""
+    n = len(c)
+    if n < 60 or any(x is None for x in c) or any(x is None for x in h) or any(x is None for x in l):
+        return []
+    e10, e20 = _ema_series(c, 10), _ema_series(c, 20)
+    hits = [darvas_hit(o, h, l, c, v, i) for i in range(n)]
+    trades, pos = [], None
+    for i in range(21, n):
+        if pos is not None:
+            e, R = pos["entry"], pos["risk"]
+            if pos["half"] is None and h[i] >= e + DARVAS_HALF_AT_R * R:
+                pos["half"] = DARVAS_HALF_AT_R
+            pos["best"] = max(pos["best"], c[i])
+            armed = pos["best"] >= e + DARVAS_ARM_R * R
+            line = max(pos["stop"], e10[i]) if armed else pos["stop"]
+            if c[i] < line:
+                r = (c[i] - e) / R
+                if pos["half"] is not None:
+                    r = 0.5 * pos["half"] + 0.5 * r
+                r -= DARVAS_COST_PCT / 100 * e / R
+                trades.append({"symbol": symbol, "signalDate": pos["d"], "entryDate": pos["d"], "entry": _r2(e), "stop": _r2(pos["stop"]),
+                               "exitDate": dates[i], "exit": _r2(c[i]), "r": _r2(r), "sessions": i - pos["i"],
+                               "halfAt2R": pos["half"] is not None, "pct": _r2((c[i] / e - 1) * 100)})
+                pos = None
+            continue
+        if dates[i] not in market_ok:
+            continue
+        s50 = sum(c[i - 49:i + 1]) / 50 if i >= 49 else None
+        s200 = sum(c[i - 199:i + 1]) / 200 if i >= 199 else None
+        hit = any(hits[j] for j in range(max(21, i - DARVAS_KEEP_SESSIONS + 1), i + 1))
+        if not hit:
+            continue
+        s = darvas_v2_setup(e10[i], e20[i], s50, s200, max(h[max(0, i - 249):i]) if i else None, o[i], h[i], l[i], c[i],
+                            True, market_ok.get(dates[i]))
+        if s["ok"]:
+            pos = {"entry": c[i], "stop": s["stop"], "risk": c[i] - s["stop"], "i": i, "d": dates[i], "best": c[i], "half": None}
+    if pos is not None:
+        trades.append({"symbol": symbol, "signalDate": pos["d"], "entryDate": pos["d"], "entry": _r2(pos["entry"]), "stop": _r2(pos["stop"]),
+                       "exitDate": None, "exit": None, "last": _r2(c[-1]), "r": _r2((c[-1] - pos["entry"]) / pos["risk"]),
+                       "sessions": n - 1 - pos["i"], "halfAt2R": pos["half"] is not None, "pct": _r2((c[-1] / pos["entry"] - 1) * 100), "open": True})
+    return trades
+
+
+def market_ok_by_date(dates: list[str], closes: list[float]) -> dict[str, bool]:
+    """NIFTY 500 above its 50 EMA on each date (from the 50th session on)."""
+    e = _ema_series(closes, 50)
+    return {str(d)[:10]: closes[i] > e[i] for i, d in enumerate(dates) if i >= 49}
+
+
+DARVAS_WATCH_DIST_PCT = 6.0     # a close within 6% above the 10 EMA can tag it tomorrow
+
+
+def darvas_finish_v2(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """v2: no next-day buy level. 'formedToday' = the v2 setup on today's close (the buy was at
+    today's 3:15-3:25 pm close); 'watch' = could form it tomorrow (screen hit still in the
+    window, Stage 2, above the 20 EMA, near enough to the 10 EMA and the 52-week high)."""
+    for r in rows:
+        v2, lv = r.get("v2") or {}, r.get("live") or {}
+        r["entry"] = None
+        r["formedToday"] = bool(v2.get("ok"))
+        near_high = lv.get("hi250") and r.get("close") and r["close"] >= max(lv["hi250"], r.get("high") or 0) * (1 - DARVAS_NEAR_HIGH_PCT / 100)
+        r["watch"] = bool(lv.get("hitWindow") and r.get("stage2") and r.get("signal") != "FAILED" and r.get("distPct") is not None
+                          and -DARVAS_ZONE_PCT <= r["distPct"] <= DARVAS_WATCH_DIST_PCT and near_high)
+    rows.sort(key=lambda r: (not r.get("formedToday"), not r.get("watch"), {"REVERSAL": 0, "BREAKOUT": 1, "WATCH": 2, "CAUTION": 3, "FAILED": 4}.get(r["signal"], 9),
+                             -(r.get("ret1mPct") or -999)))
+    return rows

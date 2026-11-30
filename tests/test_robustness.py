@@ -4616,7 +4616,10 @@ class DarvasRadarTests(unittest.TestCase):
         from datetime import date
         pos = {"symbol": "D", "entryDate": "2026-11-10", "entryPrice": 100, "stop": 95, "status": "OPEN", "strategy": "DARVAS"}
         item = {"symbol": "D", "priceContext": {"lastClose": 101.0}, "plus": {"price": {"last_session": "2026-11-20", "ema10": 102.0, "ema20": 99.0}}}
+        # 2.9.89 rules v2: the 10 EMA trail applies once a close reached +0.5R (102.5); before that the stop holds
         view, _ = pead_plus.position_view(pos, item, {}, date(2026, 11, 20))
+        self.assertEqual((view["strategy"], view["status"], view["trailStop"]), ("DARVAS", "HOLD", 95.0))
+        view, _ = pead_plus.position_view(pos, item, {"peakClose": 103.0}, date(2026, 11, 20))
         self.assertEqual((view["strategy"], view["status"], view["trailStop"]), ("DARVAS", "EXIT", 102.0))
 
     def test_journal_by_strategy(self):
@@ -4940,3 +4943,73 @@ class DarvasTrackRecordTests(unittest.TestCase):
         self.assertTrue(any("risk-off" in x for x in out))
         self.assertTrue(any("5% price band" in x for x in out))
         self.assertTrue(any("results on 2027-01-14" in x for x in out))
+
+
+class DarvasRulesV2Tests(unittest.TestCase):
+    """2.9.89 (owner: "Keep the best version"): Darvas rules v2."""
+
+    def test_setup(self):
+        import pead_plus as pp
+        ok = pp.darvas_v2_setup(100, 99, 95, 90, 110, 99, 102.5, 100.5, 101.5, True, True)
+        self.assertTrue(ok["ok"], ok["why"])
+        self.assertEqual(ok["stop"], 98.01)                               # 20 EMA -1% is under the day's low
+        far = pp.darvas_v2_setup(100, 99, 95, 90, 130, 99, 102.5, 100.5, 101.5, True, True)
+        self.assertIn("more than 15% below the 52-week high", far["why"])
+        mk = pp.darvas_v2_setup(100, 99, 95, 90, 110, 99, 102.5, 100.5, 101.5, True, False)
+        self.assertIn("NIFTY 500 below its 50 EMA", mk["why"])
+        hi = pp.darvas_v2_setup(100, 99, 95, 90, 110, 99, 104, 101, 103.5, True, True)
+        self.assertFalse(hi["ok"])                                        # 3.5% above the 10 EMA
+        st = {"ema10": 100.0, "ema20": 99.0, "sum49": 95.0 * 49, "sma200": 90.0, "hi250": 110.0, "hitWindow": True}
+        live = pp.darvas_live_setup(st, 99, 102.5, 100.5, 101.5, True)
+        self.assertTrue(live["ok"], live["why"])
+        self.assertAlmostEqual(live["ema10"], 100.27, places=2)
+        self.assertAlmostEqual(live["halfTarget"], 101.5 + 2 * (101.5 - live["stop"]), places=1)
+
+    def test_backtest_half_and_trail(self):
+        import pead_plus as pp
+        n = 80
+        dates = [f"2026-08-{i:03d}" for i in range(n)]
+        c = [100.0] * n
+        o, h, l, v = c[:], [101.0] * n, [99.0] * n, [200000.0] * n
+        # setup on 40 (entry 100, stop 96 -> R = 4); 41-44 rise to 110 (high 109 reaches +2R = 108); 45 closes under the 10 EMA
+        for i, x in zip(range(41, 45), (102, 104, 107, 110)):
+            c[i], h[i] = x, x + 1
+        c[45] = 101.0
+        c[39] = 100.3                                                     # the hit day itself is not the setup
+        mk = {d: True for d in dates}
+        with mock.patch.object(pp, "darvas_hit", side_effect=lambda o_, h_, l_, c_, v_, i: i == 39), \
+                mock.patch.object(pp, "darvas_v2_setup", side_effect=lambda *a: {"ok": a[8] == 100.0 and a[6] == 101.0 and a[7] == 99.0 and len(a) and True, "stop": 96.0}):
+            t = [x for x in pp.darvas_backtest_v2("X", dates, o, h, l, c, v, mk) if not x.get("open")]
+        self.assertEqual(t[0]["entryDate"], dates[40])
+        self.assertTrue(t[0]["halfAt2R"])
+        self.assertEqual(t[0]["exitDate"], dates[45])
+        cost = pp.DARVAS_COST_PCT / 100 * 100 / 4
+        self.assertAlmostEqual(t[0]["r"], round(0.5 * 2 + 0.5 * (101 - 100) / 4 - cost, 2), places=2)
+
+    def test_position_view(self):
+        import pead_plus as pp
+        from datetime import date as _d
+        pos = {"symbol": "X", "entryDate": "2026-12-01", "entryPrice": 100.0, "stop": 96.0, "strategy": "DARVAS"}
+        it = {"priceContext": {"lastClose": 101.0}, "plus": {"price": {"ema10": 99.0, "ema20": 97.0, "last_session": "2026-12-02"}}}
+        v, st = pp.position_view(pos, it, {}, _d(2026, 12, 2))
+        self.assertEqual((v["trailStop"], v["trailArmed"], v["halfTarget"]), (96.0, False, 108.0))
+        self.assertIn("Sell half at +2R", v["note"])
+        it["priceContext"]["lastClose"] = 103.0                            # +0.75R close: the 10 EMA trail starts
+        it["plus"]["price"]["ema10"] = 101.0
+        v, st = pp.position_view(pos, it, st, _d(2026, 12, 3))
+        self.assertEqual((v["trailStop"], v["trailArmed"]), (101.0, True))
+
+    def test_live_alert(self):
+        import live_prices as lp
+        page = {"positions": [], "darvas": {"market": {"ema50": 22000.0, "ok": True}, "rows": [
+            {"symbol": "X", "sector": "Auto", "live": {"ema10": 100.0, "ema20": 99.0, "sum49": 95.0 * 49, "sma200": 90.0,
+                                                    "hi250": 110.0, "hitWindow": True}}]}}
+        ohlc = {"X": {"price": 101.5, "open": 99.0, "high": 102.5, "low": 100.5}, "IDX": {"price": 22500.0}}
+        alerts, setups = lp.darvas_live_alerts(page, ohlc, "IDX")
+        self.assertEqual([k for k, *_ in alerts], ["X:darvas"])
+        self.assertIn("X", setups)
+        ohlc["IDX"]["price"] = 21000.0                                    # market under its 50 EMA: no buy
+        self.assertEqual(lp.darvas_live_alerts(page, ohlc, "IDX")[0], [])
+        page["darvas"]["rows"][0]["noEntry"] = ["results on 2027-01-14 (3 sessions away)"]
+        ohlc["IDX"]["price"] = 22500.0
+        self.assertEqual(lp.darvas_live_alerts(page, ohlc, "IDX")[0], [])

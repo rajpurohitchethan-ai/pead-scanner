@@ -17,6 +17,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pead_v2 as p
+import pead_plus as pp
 import telegram_bot as tg
 
 ROOT = Path(__file__).resolve().parent
@@ -54,10 +55,12 @@ def watch_list() -> dict[str, str]:
     return out
 
 
-def snapshot(watch: dict[str, str], prices: dict[str, dict], now: datetime, sent: set[str] | None = None) -> dict:
+def snapshot(watch: dict[str, str], prices: dict[str, dict], now: datetime, sent: set[str] | None = None,
+             darvas: dict | None = None) -> dict:
     return {"generatedAt": now.astimezone(ZoneInfo("UTC")).isoformat(timespec="seconds").replace("+00:00", "Z"),
             "source": "UPSTOX", "count": len(prices),
             "alerts": {"date": now.date().isoformat(), "sent": sorted(sent or [])},
+            **({"darvasSetups": {"date": now.date().isoformat(), "setups": darvas}} if darvas else {}),
             "prices": {sym: [round(q["price"], 2), q.get("prevClose"), q.get("volume")]
                        for sym, q in prices.items() if sym in watch}}
 
@@ -127,6 +130,42 @@ def pretrade_problems(page: dict, it: dict, price: float | None, now: datetime |
 
 
 DARVAS_MAX_RISK = 5.0
+DARVAS_WINDOW = ((15, 8), (15, 27))          # 2.9.89: the v2 buy is at the close, 3:15-3:25 pm
+
+
+def darvas_candidates(page: dict) -> list[dict]:
+    """Darvas rows that can form the v2 setup today (screen hit still in the window, not blocked, not held)."""
+    held = {str(p_.get("symbol") or "").upper() for p_ in page.get("positions") or []}
+    return [r for r in ((page.get("darvas") or {}).get("rows") or [])
+            if (r.get("live") or {}).get("hitWindow") and not r.get("noEntry") and str(r.get("symbol") or "").upper() not in held]
+
+
+def darvas_live_alerts(page: dict, ohlc: dict[str, dict], index_key: str) -> tuple[list[tuple[str, str, str, str]], dict]:
+    """2.9.89: today's candle so far against the v2 setup -> (alerts, {SYM: setup}) for the 3:15 pm buy."""
+    mkt = (page.get("darvas") or {}).get("market") or {}
+    iq = ohlc.get(index_key) or {}
+    if iq.get("price") and mkt.get("ema50"):
+        ema = mkt["ema50"] + 2 / 51 * (iq["price"] - mkt["ema50"])
+        market_ok = iq["price"] > ema
+    else:
+        market_ok = mkt.get("ok")
+    alerts, setups = [], {}
+    for r in darvas_candidates(page):
+        sym = str(r.get("symbol") or "").upper()
+        q = ohlc.get(sym) or {}
+        if not (q.get("price") and q.get("high") and q.get("low")):
+            continue
+        s = pp.darvas_live_setup(r.get("live") or {}, q.get("open"), q["high"], q["low"], q["price"], market_ok)
+        if not s or not s.get("ok"):
+            continue
+        setups[sym] = {"stop": s["stop"], "price": s["price"], "halfTarget": s["halfTarget"]}
+        broken = darvas_problems(page, {**r, "stop": s["stop"]}, q["price"])
+        alerts.append((f"{sym}:darvas", f"Darvas setup: {sym} reversal at the 10 EMA",
+                       f"{sym} {inr(q['price'])}: today's candle touched the 10 EMA ({inr(s['ema10'])}) and holds the upper half. "
+                       f"Buy 3:15-3:25 pm if it still holds. Stop {inr(s['stop'])} (risk {s['riskPct']:.1f}%); sell half at +2R "
+                       f"{inr(s['halfTarget'])}; the rest trails the 10 EMA after a close at +0.5R."
+                       + (" RULE CHECK: " + "; ".join(broken) + "." if broken else " Rule check: passes."), "default"))
+    return alerts, setups
 
 
 def darvas_problems(page: dict, r: dict, price: float | None) -> list[str]:
@@ -207,11 +246,17 @@ def alerts_for(page: dict, prices: dict[str, dict]) -> list[tuple[str, str, str,
         if price is None or e is None:
             continue
         pnl = (price / e - 1) * 100
-        if str(pos.get("strategy") or "").upper() == "DARVAS":           # 2.9.78: 10 EMA trail
+        if str(pos.get("strategy") or "").upper() == "DARVAS":           # 2.9.89 rules v2
             tr = _f(pos.get("trailStop")) or s0
+            ht = _f(pos.get("halfTarget"))
             if tr is not None and price < tr:
-                out.append((f"{sym}:stop", f"{sym} below its 10 EMA trail {inr(tr)}",
-                            f"Darvas trade {sym} {inr(price)} ({pnl:+.1f}%) is below the trail {inr(tr)}. If it CLOSES below, the rule says sell.", "high"))
+                what = "10 EMA trail" if pos.get("trailArmed") else "stop"
+                out.append((f"{sym}:stop", f"{sym} below its {what} {inr(tr)}",
+                            f"Darvas trade {sym} {inr(price)} ({pnl:+.1f}%) is below the {what} {inr(tr)}. If it CLOSES below, the rule says sell what is left.", "high"))
+            elif ht is not None and price >= ht and not pos.get("halfHit"):
+                out.append((f"{sym}:half", f"{sym} at +2R {inr(ht)}: sell half",
+                            f"Darvas trade {sym} {inr(price)} ({pnl:+.1f}%) reached +2R {inr(ht)}. The rule sells half here; the rest "
+                            "keeps trailing the 10 EMA.", "default"))
             continue
         if pos.get("oneRHit"):
             if rest is not None and price < rest:
@@ -392,6 +437,7 @@ def main() -> int:
     except (OSError, ValueError, AttributeError):
         pass
     fails, last_error = 0, ""
+    darvas_setups: dict = {}
     print(f"Watching {len(watch)} stocks. Phone alerts: {'on' if topic else 'off (NTFY_TOPIC not set)'}.")
     if (topic or tg.configured()) and "hello" not in sent:                       # 2.9.67: one quiet "alerts are running" a day
         held = len((_PAGE or {}).get("positions") or [])
@@ -424,12 +470,24 @@ def main() -> int:
         try:
             prices = p.upstox_ltp(list(watch.items()))
             fails, last_error = 0, ""
+            extra = []
+            if DARVAS_WINDOW[0] <= (now.hour, now.minute) <= DARVAS_WINDOW[1] and darvas_candidates(_PAGE):   # 2.9.89
+                try:
+                    cands = darvas_candidates(_PAGE)
+                    ohlc = p.upstox_ohlc([(r.get("symbol"), watch.get(str(r.get("symbol") or "").upper())) for r in cands],
+                                         extra_keys=(p.UPSTOX_NIFTY500_KEY,))
+                    extra, found = darvas_live_alerts(_PAGE, ohlc, p.UPSTOX_NIFTY500_KEY)
+                    darvas_setups.update(found)
+                except PermissionError:
+                    raise
+                except Exception as exc:
+                    print(f"Darvas 3:15 check: {type(exc).__name__}: {exc}")
             if topic or tg.configured():
-                new = send_alerts(alerts_for(_PAGE, prices) + health_messages(now, _PAGE, 0), sent, topic)
+                new = send_alerts(alerts_for(_PAGE, prices) + extra + health_messages(now, _PAGE, 0), sent, topic)
                 if new:
                     sent.update(new)
                     print(f"{now:%H:%M} IST: alerts sent: {', '.join(new)}")
-            LIVE_PATH.write_text(json.dumps(snapshot(watch, prices, now, sent), separators=(",", ":")) + "\n", encoding="utf-8")
+            LIVE_PATH.write_text(json.dumps(snapshot(watch, prices, now, sent, darvas_setups), separators=(",", ":")) + "\n", encoding="utf-8")
             print(f"{now:%H:%M} IST: {len(prices)} prices")
             push(now)
         except PermissionError as exc:
