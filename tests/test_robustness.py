@@ -5013,3 +5013,43 @@ class DarvasRulesV2Tests(unittest.TestCase):
         page["darvas"]["rows"][0]["noEntry"] = ["results on 2027-01-14 (3 sessions away)"]
         ohlc["IDX"]["price"] = 22500.0
         self.assertEqual(lp.darvas_live_alerts(page, ohlc, "IDX")[0], [])
+
+
+class EdgeScoreTests(unittest.TestCase):
+    """2.9.90: PEAD edge score (display only)."""
+
+    def test_score(self):
+        import pead_plus as pp
+        e = pp.edge_score(6.0, 2.0, 1.8, 100, 95)
+        self.assertEqual((e["score"], e["known"]), (3, 3))
+        e = pp.edge_score(1.0, 2.0, 16.6, 1819.4, 1679.04)               # AUROPHARMA-like: lags, 16.6x, 7.7%
+        self.assertEqual((e["score"], e["known"]), (0, 3))
+        e = pp.edge_score(None, 2.0, 2.0, None, None)
+        self.assertEqual((e["score"], e["known"]), (1, 1))
+        self.assertIsNone(pp.edge_score(None, None, None, None, None))
+
+    def test_ret_on_and_backtest_rows(self):
+        import pead_plus as pp
+        dates = [f"2026-10-{i:02d}" for i in range(1, 31)]
+        closes = [100.0 + i for i in range(30)]
+        self.assertEqual(pp.ret_on(dates, closes, "2026-10-25"), round((124 / 103 - 1) * 100, 2))
+        self.assertIsNone(pp.ret_on(dates, closes, "2026-10-05"))
+        tr = [{"signal": "ENTRY_PULLBACK", "liquid": True, "r": 2.0, "open": False, "oneR": True, "stopOnlyR": 1.0, "edge": 3},
+              {"signal": "ENTRY_PULLBACK", "liquid": True, "r": -1.0, "open": False, "oneR": False, "stopOnlyR": -1.0, "edge": 0}]
+        rows = {r["group"]: r for r in pp.backtest_rules(tr)["rows"]}
+        self.assertEqual(rows["Edge score 3 of 3"]["avgR"], 2.0)
+        self.assertEqual(rows["Edge score 0 of 3"]["n"], 1)
+
+    def test_alert_text(self):
+        import live_prices as lp
+        it = {"symbol": "AAA", "plus": {"plan": {"signal": "ENTRY_PULLBACK", "entry": 100.0, "sl": 95.0},
+                                        "grade": {"tier": "A", "score": 90}, "liquidity": {"pass": True},
+                                        "edge": pp_edge()}}
+        out = lp.alerts_for({"positions": [], "items": [it]}, {"AAA": {"price": 101.0}})
+        self.assertIn("edge 2/3", out[0][1])
+        self.assertIn("Edge 2/3 (beats the NIFTY 500, risk 6% or less)", out[0][2])
+
+
+def pp_edge():
+    import pead_plus as pp
+    return pp.edge_score(5.0, 1.0, 4.2, 100.0, 95.0)

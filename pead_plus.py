@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.89"
+MODULE_VERSION = "2.9.90"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -3336,7 +3336,7 @@ def backtest_trades(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
         sim = simulate_exit_rule(dates, [float(c) for c in closes], t.get("date"), _num(t.get("entry")), _num(t.get("sl")))
         if sim:
             out.append({"symbol": ev.get("symbol"), "signal": t.get("signal"), "entryDate": t.get("date"),
-                        "liquid": (plus.get("liquidity") or {}).get("pass"), **sim})
+                        "liquid": (plus.get("liquidity") or {}).get("pass"), "edge": t.get("edge"), **sim})
     return out
 
 
@@ -3401,6 +3401,8 @@ def backtest_rules(trades: list[dict[str, Any]]) -> dict[str, Any] | None:
                 "stopOnlyAvgR": _r2(sum(so) / len(so)) if so else None}
 
     rows = [row("All logged entries", trades), row("Liquid only", [t for t in trades if t.get("liquid")])]
+    for k in (3, 2, 1, 0):                                            # 2.9.90 edge score at entry (display only)
+        rows.append(row(f"Edge score {k} of 3", [t for t in trades if t.get("liquid") and t.get("edge") == k]))
     for sig in sorted({t.get("signal") or "?" for t in trades}):
         rows.append(row(SIGNAL_NAMES.get(sig, sig), [t for t in trades if (t.get("signal") or "?") == sig]))
     return {"metric": "Each entry the screener logged this quarter, run through your exit rule on daily closes (R = one planned risk)",
@@ -4073,3 +4075,51 @@ def darvas_finish_v2(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     rows.sort(key=lambda r: (not r.get("formedToday"), not r.get("watch"), {"REVERSAL": 0, "BREAKOUT": 1, "WATCH": 2, "CAUTION": 3, "FAILED": 4}.get(r["signal"], 9),
                              -(r.get("ret1mPct") or -999)))
     return rows
+
+
+# ---------------------------------------------------------------------------
+# 2.9.90 PEAD edge score (owner: "Display only", 30 Nov 2026). From the study of
+# this season's logged entries (110 in the owner's universe, R after 10 sessions):
+# beating the NIFTY 500 over 1 month 74% won / +1.17R (vs 52% / +0.41R); result-day
+# volume under 3x 72% / +1.23R (vs 49% / +0.18R); risk to the stop <= 6% +0.93R
+# (vs +0.25R). 3 of 3: 86% / +2.19R (n=14); 2+: 69% / +1.30R (n=65); 0: -0.08R.
+# Display only: no plan, grade or alert threshold uses it.
+# ---------------------------------------------------------------------------
+EDGE_VOL_MAX = 3.0
+EDGE_RISK_MAX_PCT = 6.0
+
+
+def edge_score(stock_ret21: Any, index_ret21: Any, rvol: Any, entry: Any, sl: Any) -> dict[str, Any] | None:
+    """{score, known, checks: [{key, ok (True / False / None), text}]}; None when nothing is known."""
+    s, i, v, e, l = _num(stock_ret21), _num(index_ret21), _num(rvol), _num(entry), _num(sl)
+    checks = []
+    if s is not None and i is not None:
+        checks.append({"key": "rs", "ok": s > i, "text": f"1 month {s:+.1f}% vs NIFTY 500 {i:+.1f}%"})
+    else:
+        checks.append({"key": "rs", "ok": None, "text": "1-month move vs NIFTY 500 not known"})
+    if v is not None:
+        checks.append({"key": "vol", "ok": v < EDGE_VOL_MAX, "text": f"result-day volume {v:.1f}x normal (edge under {EDGE_VOL_MAX:.0f}x)"})
+    else:
+        checks.append({"key": "vol", "ok": None, "text": "result-day volume not known"})
+    if e is not None and l is not None and e > l:
+        r = (e - l) / e * 100
+        checks.append({"key": "risk", "ok": r <= EDGE_RISK_MAX_PCT, "text": f"risk {r:.1f}% to the stop (edge at {EDGE_RISK_MAX_PCT:.0f}% or less)"})
+    else:
+        checks.append({"key": "risk", "ok": None, "text": "no entry and stop yet"})
+    known = sum(c["ok"] is not None for c in checks)
+    if not known:
+        return None
+    return {"score": sum(c["ok"] is True for c in checks), "known": known, "checks": checks}
+
+
+def ret_on(dates: list[str], closes: list[float], day: str, n: int = 21) -> float | None:
+    """% change over the n sessions up to the last session on or before day."""
+    k = None
+    for i, d in enumerate(dates):
+        if str(d)[:10] <= str(day)[:10]:
+            k = i
+        else:
+            break
+    if k is None or k < n or not closes[k - n]:
+        return None
+    return _r2((closes[k] / closes[k - n] - 1) * 100)

@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.89"
+ENGINE_VERSION = "2.9.90"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -7619,6 +7619,27 @@ def build_plus(store: EventStore, event: dict[str, Any], *, released: bool, resu
     idx = _INDEX_CACHE_MEMO.get("cache")
     if idx is None:
         idx = _INDEX_CACHE_MEMO["cache"] = load_index_cache()
+    # 2.9.90 edge score (display only): now for the card, and stamped once on each logged entry as of its day
+    _idates = [str(x)[:10] for x in idx.get("dates") or []]
+    _icloses = idx.get("closes") or []
+    _today = now_ist().date().isoformat()
+    edge = pead_plus.edge_score(px.get("ret_21d_pct"), pead_plus.ret_on(_idates, _icloses, _today) if _icloses else None,
+                                rvol, plan.get("entry"), plan.get("sl"))
+    _ch = (event.get("plus") or {}).get("chart") or {}
+    for t_ in (event.get("tradeLog") or {}).values():
+        if not isinstance(t_, dict) or "edge" in t_ or not t_.get("date"):
+            continue
+        try:
+            s_ret = px.get("ret_21d_pct") if t_["date"] == _today else None
+            if s_ret is None and _ch.get("from") and _ch.get("days"):
+                d0 = date.fromisoformat(_ch["from"])
+                s_ret = pead_plus.ret_on([(d0 + timedelta(days=int(k))).isoformat() for k in _ch["days"]],
+                                         [safe_num(x) or 0.0 for x in _ch.get("close") or []], t_["date"])
+            e_ = pead_plus.edge_score(s_ret, pead_plus.ret_on(_idates, _icloses, t_["date"]) if _icloses else None,
+                                      rvol, t_.get("entry"), t_.get("sl"))
+            t_["edge"] = e_["score"] if e_ and e_["known"] == 3 else None
+        except Exception:
+            t_["edge"] = None
     idx_last = (idx.get("dates") or [None])[-1]
     rs = (pead_plus.relative_strength(px.get("return_since_result_pct"), px.get("pre_result_session"),
                                       px.get("last_session"), idx.get("dates"), idx.get("closes"))
@@ -7670,6 +7691,7 @@ def build_plus(store: EventStore, event: dict[str, Any], *, released: bool, resu
         "price": {k: v for k, v in px.items() if k != "hands"},   # 2.9.45: published once, as plus.hands
         "deliveryPct": store.value(event, "delivery_pct"),
         "surveillance": _surv,                                     # 2.9.87
+        "edge": edge,                                              # 2.9.90 (display only)
         "concall": event.get("concall"),
         "tradeLog": event.get("tradeLog") or None,
         "links": screener_links(sec),

@@ -292,9 +292,14 @@ def alerts_for(page: dict, prices: dict[str, dict]) -> list[tuple[str, str, str,
         risk = (price - sl) / price * 100
         stage = (plus.get("price") or {}).get("stage") or {}
         broken = pretrade_problems(page, it, price)                    # 2.9.77: the owner's own rules
-        out.append((f"{sym}:entry", f"{sym} at its trigger {inr(entry)} ({grade.get('tier')} {grade.get('score')})",
+        ed = plus.get("edge") or {}                                       # 2.9.90 edge score (display only)
+        edge_txt = (f" Edge {ed.get('score')}/3 (" + ", ".join(
+            {"rs": "beats the NIFTY 500", "vol": "quiet result-day volume", "risk": "risk 6% or less"}[c["key"]]
+            for c in ed.get("checks") or [] if c.get("ok")) + ")." if ed.get("checks") and ed.get("score") else
+            (" Edge 0/3." if ed.get("known") == 3 else ""))
+        out.append((f"{sym}:entry", f"{sym} at its trigger {inr(entry)} ({grade.get('tier')} {grade.get('score')}, edge {ed.get('score', '?')}/3)",
                     f"{sym} {inr(price)} is above its trigger {inr(entry)}. Stop {inr(sl)} (risk {risk:.1f}%)"
-                    + (", Stage 2" if stage.get("stage") == 2 else "") + ". Buy only 3:15-3:25 pm if it is still above, limit order."
+                    + (", Stage 2" if stage.get("stage") == 2 else "") + "." + edge_txt + " Buy only 3:15-3:25 pm if it is still above, limit order."
                     + (" RULE CHECK: " + "; ".join(broken) + "." if broken else " Rule check: passes."),
                     "default"))
     for r in ((page.get("darvas") or {}).get("rows") or []):              # 2.9.78 Darvas triggers

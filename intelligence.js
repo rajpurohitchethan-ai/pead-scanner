@@ -231,6 +231,13 @@
   // 2.9.45: "strong hands" checklist (how little a stock gives back after its
   // result). Display only: it does not change the plan or the Radar grade.
   const HANDS = { STRONG: ['Strong hands', 'good'], MIXED: ['Mixed hands', 'watch'], WEAK: ['Weak hands', 'bad'] };
+  // 2.9.90: PEAD edge score (display only): beating the NIFTY 500 over 1 month, quiet result-day volume, risk <= 6%.
+  const edgeTag = e => e ? ` <span class="tag ${e.score >= 2 && e.known === 3 ? 'good' : e.score === 0 && e.known === 3 ? 'bad' : 'warn'}" title="Edge score: ${esc(e.checks.map(c => (c.ok === true ? '✓ ' : c.ok === false ? '✗ ' : '? ') + c.text).join('; '))}">Edge ${e.score}/3${e.known < 3 ? '?' : ''}</span>` : '';
+  function edgeLine(e) {
+    if (!e) return '';
+    const mark = c => c.ok === true ? '<b class="up">✓</b>' : c.ok === false ? '<b class="down">✗</b>' : '<b>?</b>';
+    return `<p class="meta smart"><span class="tag ${e.score >= 2 && e.known === 3 ? 'good' : e.score === 0 && e.known === 3 ? 'bad' : 'warn'}">Edge ${e.score}/3</span> ${e.checks.map(c => `${mark(c)} ${esc(c.text)}`).join(' · ')}. <span class="meta">This season, entries with 2+ won 69% (+1.3R at 10 sessions), 3 of 3 won 86%; 0 of 3 lost. Display only.</span></p>`;
+  }
   function handsTag(h) {
     if (!h || !HANDS[h.label]) return '';
     return ` <span class="tag ${HANDS[h.label][1]}" title="Strong-hands checklist: ${h.passed} of ${h.known} pass">${HANDS[h.label][0]} ${h.passed}/${h.known}</span>`;
@@ -437,6 +444,7 @@
       <div class="tags">${(P(it).themes || []).map(t => `<span class="tag theme">${esc(t)}</span>`).join('')}${tags.join('')}</div>
       <div class="meta">Result ${dt(it.resultDate)}${it.reactionSession ? `, reaction ${it.reactionWindowStart && it.reactionWindowStart !== it.reactionSession ? dt(it.reactionWindowStart) + '–' : ''}${dt(it.reactionSession)}` : ''}${it.reactionWindowStart && it.reactionWindowStart !== it.reactionSession ? ' (filed in market hours)' : ''}${num(pc.lastClose) !== null ? `, ${p.live && num(p.live.price) !== null ? 'prev close' : 'last close'} ${inr(pc.lastClose)}${oldClose(it)}` : ''}</div>
       ${survLine(p.surveillance)}
+      ${edgeLine(p.edge)}
       ${concallLine(p.concall)}
       ${verdictLine(p.concallVerdict)}
       ${smartLine(p.smartMoney)}
@@ -536,6 +544,7 @@
     ['fav', 'Sector not out of favour', it => !['OUT_OF_FAVOUR', 'DETERIORATING'].includes(P(it).favour?.status)],
     ['nothold', 'Hide my trades', it => !heldPos(it)],
     ['nosurv', 'No exchange flags', it => !P(it).surveillance],
+    ['edge2', 'Edge 2+', it => (P(it).edge?.score ?? 0) >= 2],
     ['freesec', 'Sector free (one per sector)', it => !heldSectors().has(secOf(it))]
   ];
   // 2.9.85 (owner: "create a sector option in screener"): pick one sector, then optionally one industry in it.
@@ -557,6 +566,7 @@
   const SCR_COLS = [
     ['sym', 'Stock', it => it.symbol, 'text'],
     ['grade', 'Grade', it => grade(it).score],
+    ['edge', 'Edge', it => P(it).edge ? P(it).edge.score + (P(it).edge.known === 3 ? 0.1 : 0) : null],
     ['rs', 'RS', it => num(P(it).rsRating)],
     ['signal', 'Signal', it => -(RADAR[P(it).plan?.signal] ?? 99)],
     ['stage', 'Stage', it => px(it).stage?.stage === 2 ? 2 : px(it).stage?.stage === 4 ? -1 : px(it).stage ? 0 : null],
@@ -613,6 +623,7 @@
       switch (k) {
         case 'sym': return `<td class="scr-sym"><b>${esc(it.symbol)}</b>${heldPos(it) ? ' <span class="tag go">held</span>' : ''}<span>${esc(st.sec ? indOf(it) : secOf(it))}</span></td>`;
         case 'grade': return `<td><span class="gpill g${g.tier}">${g.tier} ${g.score}</span></td>`;
+        case 'edge': return `<td>${P(it).edge ? edgeTag(P(it).edge).trim() : '—'}</td>`;
         case 'rs': { const r = num(P(it).rsRating); return `<td class="n">${r === null ? '—' : `<b class="${r >= 80 ? 'up' : r < 40 ? 'down' : ''}">${r}</b>`}</td>`; }
         case 'signal': return `<td><span class="tag ${s[1]}">${esc(s[0])}</span></td>`;
         case 'stage': return `<td>${sg ? `<span class="tag ${sg.stage === 2 ? 'good' : sg.stage === 4 ? 'bad' : ''}">${sg.stage === 2 ? 'Stage 2' : sg.stage === 4 ? 'Stage 4' : 'No'}</span>` : '—'}</td>`;
@@ -675,7 +686,7 @@
         const trig = hp ? num(hp.oneR) : num(pl.entry), toTrig = last !== null && trig ? (trig / last - 1) * 100 : null;
         const open = S.open.has(it.eventId);
         return `<div class="row radar-row" role="button" tabindex="0" aria-expanded="${open}" data-id="${esc(it.eventId)}">
-          <div><div class="s">${esc(it.symbol)} <span class="gpill g${grade(it).tier}" title="Radar grade">${grade(it).tier} ${grade(it).score}</span></div><div class="nm"><span class="tag ${s[1]}">${esc(s[0])}</span>${(P(it).themes || []).map(t => ` <span class="tag theme">${esc(t)}</span>`).join('')}${stageTag(px(it).stage)}${handsTag(P(it).hands)}${hp ? ' <span class="tag go">You hold</span>' : ''}${pl.stage === 'STARTER' ? ' <span class="tag watch">Starter 1/3</span>' : ''}${bigEnough(it) ? '' : ` <span class="tag pending">${num(it.marketCapCr) !== null ? `₹${Math.round(num(it.marketCapCr)).toLocaleString('en-IN')} Cr` : 'Mcap unknown'}</span>`}</div></div>
+          <div><div class="s">${esc(it.symbol)} <span class="gpill g${grade(it).tier}" title="Radar grade">${grade(it).tier} ${grade(it).score}</span></div><div class="nm"><span class="tag ${s[1]}">${esc(s[0])}</span>${(P(it).themes || []).map(t => ` <span class="tag theme">${esc(t)}</span>`).join('')}${stageTag(px(it).stage)}${handsTag(P(it).hands)}${edgeTag(P(it).edge)}${hp ? ' <span class="tag go">You hold</span>' : ''}${pl.stage === 'STARTER' ? ' <span class="tag watch">Starter 1/3</span>' : ''}${bigEnough(it) ? '' : ` <span class="tag pending">${num(it.marketCapCr) !== null ? `₹${Math.round(num(it.marketCapCr)).toLocaleString('en-IN')} Cr` : 'Mcap unknown'}</span>`}</div></div>
           <div><div class="k">Reaction</div><div class="v ${cls(pc.resultDayPct)}">${pct(pc.resultDayPct)}${num(pc.relativeVolume) !== null ? ` <span class="meta">${num(pc.relativeVolume).toFixed(1)}x vol</span>` : ''}</div></div>
           <div><div class="k">${live?.price ? 'Live' : 'Last close'}</div><div class="v">${inr(last)}${oldClose(it)}</div></div>
           <div class="opt"><div class="k">Base (result-day low)</div><div class="v">${inr(low)}${toBase !== null ? ` <span class="meta">${pct(toBase)}</span>` : ''}</div></div>
@@ -1227,7 +1238,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.89';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.90';   // must match the engine version (install check)
   function installBanner() {
     const d = S.data || {}, ic = (d.health || {}).installCheck || {};
     const engine = ic.engine || (String(d.version || '').match(/(\d+\.\d+\.\d+)\s*$/) || [])[1];
