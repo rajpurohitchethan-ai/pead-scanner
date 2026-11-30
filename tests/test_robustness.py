@@ -4702,6 +4702,22 @@ class NseLibraryPinTests(unittest.TestCase):
         self.assertEqual(next(c for c in out["checks"] if c["check"].startswith("NSE library"))["status"], "OK")
 
 
+class WholeLiveQuarterTests(unittest.TestCase):
+    """2.9.86: the live quarter's declared results stay on the page until the quarter rolls."""
+
+    def _ev(self, sym, rdate, end="2026-09-30"):
+        return {"period": {"end": end, "quarter": "Q2 FY27"},
+                "security": {"symbol": sym, "nseSymbol": sym},
+                "fields": {"result_date": {"value": rdate, "status": "OK"}}}
+
+    def test_live_quarter_kept_previous_archived(self):
+        with mock.patch.object(p, "held_symbols", return_value=set()):
+            self.assertTrue(p.dashboard_activity(self._ev("TCS", "2026-10-08"), date(2026, 12, 20)))
+            self.assertFalse(p.dashboard_activity(self._ev("TCS", "2026-07-10", end="2026-06-30"), date(2026, 11, 30)))
+            # once Q3 is the live quarter (Jan), the Q2 results leave together
+            self.assertFalse(p.dashboard_activity(self._ev("TCS", "2026-10-08"), date(2027, 1, 20)))
+
+
 class HeldTradeStaysOnDashboardTests(unittest.TestCase):
     """2.9.84: on 30 Nov GROWW (result 14 Oct) and THELEELA (14 Oct) passed the
     45-day dashboard window, dropped out of intelligence.json and My trades showed
@@ -4721,9 +4737,13 @@ class HeldTradeStaysOnDashboardTests(unittest.TestCase):
                 {"symbol": "HCLTECH", "status": "CLOSED"}]}), encoding="utf-8")
             with mock.patch.object(p, "POSITIONS_PATH", path):
                 self.assertTrue(p.dashboard_activity(self._ev("GROWW", "2026-10-14"), today))
-                # a closed trade or any other old result still leaves the live page
-                self.assertFalse(p.dashboard_activity(self._ev("HCLTECH", "2026-10-12"), today))
-                self.assertFalse(p.dashboard_activity(self._ev("TCS", "2026-10-08"), today))
+                # 2.9.86: with the whole live quarter kept, any old live-quarter result stays too;
+                # without it (KEEP_WHOLE_LIVE_QUARTER off) a closed trade / other old result leaves
+                self.assertTrue(p.dashboard_activity(self._ev("TCS", "2026-10-08"), today))
+                with mock.patch.object(p, "KEEP_WHOLE_LIVE_QUARTER", False):
+                    self.assertTrue(p.dashboard_activity(self._ev("GROWW", "2026-10-14"), today))
+                    self.assertFalse(p.dashboard_activity(self._ev("HCLTECH", "2026-10-12"), today))
+                    self.assertFalse(p.dashboard_activity(self._ev("TCS", "2026-10-08"), today))
                 # a held stock's previous-quarter event stays archived
                 self.assertFalse(p.dashboard_activity(self._ev("GROWW", "2026-08-01", end="2026-06-30"), today))
                 # within the window nothing changes

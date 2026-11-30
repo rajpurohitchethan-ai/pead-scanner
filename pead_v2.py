@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.85"
+ENGINE_VERSION = "2.9.86"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -119,6 +119,7 @@ ACTIVE_ENRICH_DAYS = int(os.getenv("ACTIVE_ENRICH_DAYS", "75"))
 ACTIVE_PERIOD_DAYS = int(os.getenv("ACTIVE_PERIOD_DAYS", "120"))
 MAX_ACTIVE_ENRICH_EVENTS = int(os.getenv("MAX_ACTIVE_ENRICH_EVENTS", "120"))
 DASHBOARD_RESULT_DAYS = int(os.getenv("DASHBOARD_RESULT_DAYS", "45"))
+KEEP_WHOLE_LIVE_QUARTER = os.getenv("KEEP_WHOLE_LIVE_QUARTER", "1") != "0"   # 2.9.86: declared results stay for the whole live quarter
 DASHBOARD_UPCOMING_DAYS = int(os.getenv("DASHBOARD_UPCOMING_DAYS", "45"))
 PRICE_TRAIL_MAX_POINTS = int(os.getenv("PRICE_TRAIL_MAX_POINTS", "72"))
 RECENT_RESULT_PRICE_REFRESH_HOURS = float(os.getenv("RECENT_RESULT_PRICE_REFRESH_HOURS", "1"))
@@ -7120,6 +7121,11 @@ def dashboard_activity(event: dict[str, Any], today: date | None = None) -> bool
     if result_date is not None:
         delta = (result_date - today).days
         if -DASHBOARD_RESULT_DAYS <= delta <= DASHBOARD_UPCOMING_DAYS:
+            return True
+        # 2.9.86 (owner: "keep the whole quarter's results"): a declared result of the live
+        # quarter stays on the page until the quarter rolls (TCS 8 Oct, HCLTECH 12 Oct were
+        # dropping after 45 days while Q2 FY27 was still live). Older quarters stay archived.
+        if delta < 0 and target is not None and KEEP_WHOLE_LIVE_QUARTER:
             return True
         # 2.9.84: an open trade of the live quarter never leaves the page
         # (GROWW / THELEELA aged past the 45-day window on 30 Nov).

@@ -570,7 +570,10 @@
     const base = declared().filter(it => P(it).grade && liquidOk(it)).filter(matches);
     const chipped = base.filter(it => SCR_FILTERS.every(([k, , fn]) => !st.f[k] || fn(it)));
     const held = heldSectors();
-    const secCount = new Map(), allSecs = [...new Set(base.map(secOf))].sort((a, b) => a.localeCompare(b));
+    // 2.9.86: strongest sector first (median RS rating of its liquid stocks, from sectorHeat); no rating last, A-Z
+    const secRs = new Map((S.data.sectorHeat || []).filter(h => num(h.rs) !== null).map(h => [h.sector, num(h.rs)]));
+    const secCount = new Map(), allSecs = [...new Set(base.map(secOf))]
+      .sort((a, b) => (secRs.has(b) - secRs.has(a)) || ((secRs.get(b) ?? 0) - (secRs.get(a) ?? 0)) || a.localeCompare(b));
     chipped.forEach(it => secCount.set(secOf(it), (secCount.get(secOf(it)) || 0) + 1));
     if (st.sec && !allSecs.includes(st.sec)) st.sec = st.ind = '';
     const inSec = chipped.filter(it => !st.sec || secOf(it) === st.sec);
@@ -589,9 +592,9 @@
     const secFav = st.sec ? (base.find(it => secOf(it) === st.sec && P(it).favour?.status) ? P(base.find(it => secOf(it) === st.sec && P(it).favour?.status)).favour.status : null) : null;
     const opt = (v, label, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(label)}</option>`;
     const picker = `<div class="scr-pick">
-        <label><span>Sector</span><select class="scr-sel" data-scrsel="sec" aria-label="Sector">${opt('', `All sectors (${chipped.length})`, !st.sec)}${allSecs.map(x => opt(x, `${x} (${secCount.get(x) || 0})${held.has(x) ? ' · held' : ''}`, st.sec === x)).join('')}</select></label>
+        <label><span>Sector, strongest first</span><select class="scr-sel" data-scrsel="sec" aria-label="Sector">${opt('', `All sectors (${chipped.length})`, !st.sec)}${allSecs.map(x => opt(x, `${secRs.has(x) ? `RS ${Math.round(secRs.get(x))} · ` : ''}${x} (${secCount.get(x) || 0})${held.has(x) ? ' · held' : ''}`, st.sec === x)).join('')}</select></label>
         ${st.sec ? `<label><span>Industry</span><select class="scr-sel" data-scrsel="ind" aria-label="Industry">${opt('', `All in ${st.sec} (${inSec.length})`, !st.ind)}${allInds.map(x => opt(x, `${x} (${indCount.get(x) || 0})`, st.ind === x)).join('')}</select></label>` : ''}
-      </div>${st.sec ? `<p class="note scr-secnote">${held.has(st.sec) ? `<span class="tag watch">You hold ${esc(held.get(st.sec).join(', '))} here</span> One trade per sector: a new one in ${esc(st.sec)} breaks that rule.` : `<span class="tag go">No open trade here</span> A new trade in ${esc(st.sec)} keeps one per sector.`}${secFav && FAV[secFav] ? ` Sector favour: <b>${esc(FAV[secFav][0])}</b>.` : ''}</p>` : ''}`;
+      </div>${st.sec ? `<p class="note keep scr-secnote">${held.has(st.sec) ? `<span class="tag watch">You hold ${esc(held.get(st.sec).join(', '))} here</span> One trade per sector: a new one in ${esc(st.sec)} breaks that rule.` : `<span class="tag go">No open trade here</span> A new trade in ${esc(st.sec)} keeps one per sector.`}${secFav && FAV[secFav] ? ` Sector favour: <b>${esc(FAV[secFav][0])}</b>.` : ''}${(() => { const h = (S.data.sectorHeat || []).find(x => x.sector === st.sec), r = [...secRs.keys()].indexOf(st.sec); return h ? ` Strength: rank <b>${r + 1} of ${secRs.size}</b>, median RS ${Math.round(num(h.rs))}, 1 month ${pct(h.m1)}, 3 months ${pct(h.m3)}.` : ''; })()}</p>` : ''}`;
     const cell = (it, k) => {
       const pl = P(it).plan || {}, g = grade(it), h = P(it).hands, sg = px(it).stage, last = scrLast(it), e = num(pl.entry), sl = num(pl.sl), s = sig(it);
       switch (k) {
@@ -1187,7 +1190,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.85';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.86';   // must match the engine version (install check)
   function installBanner() {
     const d = S.data || {}, ic = (d.health || {}).installCheck || {};
     const engine = ic.engine || (String(d.version || '').match(/(\d+\.\d+\.\d+)\s*$/) || [])[1];
@@ -1243,7 +1246,7 @@
 
   // 2.9.68: a long explanation at the top of a tab folds into "How to read this" (one tap to open).
   function foldNotes(root) {
-    const p = [...root.children].slice(0, 4).find(el => el.matches('p.note:not(.warn-t)'));
+    const p = [...root.children].slice(0, 4).find(el => el.matches('p.note:not(.warn-t):not(.keep)'));
     if (!p || p.textContent.length < 140) return;
     const d = document.createElement('details');
     d.className = 'about';
