@@ -1,0 +1,44 @@
+name: Surveillance probe
+# Temporary: shape of NSE surveillance lists and price bands (public data).
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: |
+            pead_v2.py
+            pead_plus.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --quiet pandas yfinance requests "httpx[http2]~=0.28.1" h2 "nse[http2]~=5.2" bse
+      - name: Probe
+        run: |
+          python - <<'PY'
+          import json, pead_v2
+          ctx = pead_v2.RunContext() if hasattr(pead_v2, 'RunContext') else None
+          def show(tag, p):
+              s = json.dumps(p, default=str)
+              print("==", tag, type(p).__name__, (list(p.keys())[:15] if isinstance(p, dict) else len(p) if isinstance(p, list) else None), len(s))
+              print("   ", s[:1500])
+          with pead_v2.NSEAdapter(ctx) as nse:
+              for ep in ("reportASM", "reportGSM", "reportESM", "reportShortTermASM", "reportLongTermASM"):
+                  try: show(ep, nse._api_get(ep, {}))
+                  except Exception as e: print("==", ep, "ERR", type(e).__name__, str(e)[:200])
+              q = nse.client.quote("DCI") if hasattr(nse.client, "quote") else None
+              if isinstance(q, dict):
+                  for k in ("securityInfo", "priceInfo", "info", "metadata"):
+                      if k in q: print("== quote", k, json.dumps(q[k], default=str)[:900])
+                  print("== quote keys", list(q.keys()))
+          for u in ("https://nsearchives.nseindia.com/content/equities/sec_list.csv",):
+              try:
+                  t = pead_v2._eod_get(u); print("== sec_list", len(t)); print(t[:600])
+              except Exception as e: print("== sec_list ERR", e)
+          PY
