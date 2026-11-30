@@ -2,7 +2,7 @@
   "schemaVersion": "pead-event-v2.1",
   "eventId": "INE2IXO01012|2026-09-30",
   "createdAt": "2026-11-19T19:39:06Z",
-  "updatedAt": "2026-11-30T12:23:55Z",
+  "updatedAt": "2026-11-30T12:48:42Z",
   "security": {
     "symbol": "MKJEWELS",
     "nseSymbol": "MKJEWELS",
@@ -65,7 +65,7 @@
     "result_date": {
       "value": "2026-11-24",
       "source": "BSE_RESULT_ANNOUNCEMENT",
-      "fetchedAt": "2026-11-30T12:16:40Z",
+      "fetchedAt": "2026-11-30T12:34:13Z",
       "status": "OK",
       "rank": 110,
       "rawRef": "raw/bse/DISCOVERY/result_announcements-02dd09ff294f4066.json",
@@ -108,31 +108,31 @@
       "note": null
     },
     "distance_52w_high_pct": {
-      "value": -15.77,
+      "value": -17.51,
       "source": "NSE_PRICE",
-      "fetchedAt": "2026-11-27T17:15:40Z",
+      "fetchedAt": "2026-11-30T12:44:01Z",
       "status": "OK",
       "rank": 105,
-      "rawRef": "raw/nse_price/INE2IXO01012_2026-09-30/equity_history-3bbc98ce926a3f42.json",
-      "note": null
+      "rawRef": null,
+      "note": "replayed from saved price data"
     },
     "last_price": {
-      "value": 158.07,
+      "value": 154.8,
       "source": "NSE_PRICE",
-      "fetchedAt": "2026-11-27T17:15:40Z",
+      "fetchedAt": "2026-11-30T12:44:01Z",
       "status": "OK",
       "rank": 105,
-      "rawRef": "raw/nse_price/INE2IXO01012_2026-09-30/equity_history-3bbc98ce926a3f42.json",
-      "note": null
+      "rawRef": null,
+      "note": "replayed from saved price data"
     },
     "avg_turnover_20d_cr": {
-      "value": 46.6828,
+      "value": 44.3279,
       "source": "NSE_PRICE",
-      "fetchedAt": "2026-11-27T17:15:40Z",
+      "fetchedAt": "2026-11-30T12:44:01Z",
       "status": "OK",
       "rank": 105,
-      "rawRef": "raw/nse_price/INE2IXO01012_2026-09-30/equity_history-3bbc98ce926a3f42.json",
-      "note": null
+      "rawRef": null,
+      "note": "replayed from saved price data"
     },
     "market_cap_cr": {
       "value": 889.79,
@@ -209,7 +209,7 @@
     "results_released": {
       "value": true,
       "source": "BSE_RESULT_ANNOUNCEMENT",
-      "fetchedAt": "2026-11-30T12:16:40Z",
+      "fetchedAt": "2026-11-30T12:34:13Z",
       "status": "OK",
       "rank": 110,
       "rawRef": "raw/bse/DISCOVERY/result_announcements-02dd09ff294f4066.json",
@@ -218,7 +218,7 @@
     "filing_timestamp": {
       "value": "2026-11-24T22:52:35.087000+05:30",
       "source": "BSE_RESULT_ANNOUNCEMENT",
-      "fetchedAt": "2026-11-30T12:16:40Z",
+      "fetchedAt": "2026-11-30T12:34:13Z",
       "status": "OK",
       "rank": 110,
       "rawRef": "raw/bse/DISCOVERY/result_announcements-02dd09ff294f4066.json",
@@ -227,10 +227,10 @@
     "result_source": {
       "value": "BSE_RESULT_ANNOUNCEMENT",
       "source": "BSE_RESULT_ANNOUNCEMENT",
-      "fetchedAt": "2026-11-30T12:16:40Z",
+      "fetchedAt": "2026-11-30T12:34:13Z",
       "status": "OK",
       "rank": 98,
-      "rawRef": "raw/bse/DISCOVERY/result_announcements-a93459be22e999d4.json",
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-8ecbbc3767dab293.json",
       "note": null
     },
     "basis": {
@@ -485,18 +485,56 @@
         "prevProfitYoY": null
       },
       "lens": null,
-      "relativeStrength": {
-        "indexReturnPct": 0.85,
-        "relativePct": -1.03,
-        "indexAsOf": "2026-11-27"
-      },
+      "relativeStrength": null,
       "hands": {
-        "label": null,
-        "passed": 0,
-        "known": 0,
-        "sessions": 2,
-        "checks": [],
-        "note": "Too early: needs 3 sessions after the result."
+        "sessions": 3,
+        "checks": [
+          {
+            "key": "held",
+            "label": "Holds the gain",
+            "status": "bad",
+            "note": "Lowest close since the result kept -166% of the result-day gain (needs 50%)."
+          },
+          {
+            "key": "volume",
+            "label": "Volume on up days",
+            "status": "na",
+            "note": "Not enough up and down days yet."
+          },
+          {
+            "key": "ema",
+            "label": "Respects the 21 EMA",
+            "status": "na",
+            "note": "Not enough price history."
+          },
+          {
+            "key": "nearHigh",
+            "label": "Near its post-result high",
+            "status": "ok",
+            "note": "3.6% below its highest close since the result (needs within 5%)."
+          },
+          {
+            "key": "closes",
+            "label": "Closes in the upper half",
+            "status": "bad",
+            "note": "0% of the last 3 sessions closed in the upper half of the day's range (needs 60%)."
+          },
+          {
+            "key": "higherLows",
+            "label": "Higher lows",
+            "status": "na",
+            "note": "Needs 10 sessions after the result."
+          },
+          {
+            "key": "rs",
+            "label": "Beats the index",
+            "status": "na",
+            "note": "Index data not current."
+          }
+        ],
+        "passed": 1,
+        "known": 3,
+        "label": null
       },
       "live": null,
       "strength": null,
@@ -523,7 +561,7 @@
       },
       "liquidity": {
         "pass": true,
-        "label": "₹46.7 Cr/day"
+        "label": "₹44.3 Cr/day"
       },
       "valuation": {
         "label": "FAIR",
@@ -552,11 +590,11 @@
       "sector": {
         "sector": "Consumer Durables",
         "stocks": 266,
-        "momentum63dMedian": -7.6,
-        "relativeToMarket": 0.11,
-        "declared": 92,
-        "strongResults": 42,
-        "avgReaction": -1.43,
+        "momentum63dMedian": -7.77,
+        "relativeToMarket": -0.68,
+        "declared": 96,
+        "strongResults": 45,
+        "avgReaction": -1.42,
         "tailwind": "NEUTRAL"
       },
       "identity": {
@@ -568,24 +606,24 @@
         "bseGroup": "B"
       },
       "price": {
-        "ema10": 164.16,
-        "ema21": 164.95,
+        "ema10": 162.45,
+        "ema21": 164.03,
         "ema63": null,
-        "ema20": 164.97,
+        "ema20": 164.0,
         "stage": null,
-        "prev_close": 158.88,
-        "prev_ema10": 165.51,
+        "prev_close": 158.07,
+        "prev_ema10": 164.16,
         "prev_ema21": null,
-        "ret_5d_pct": -8.29,
-        "d5_from": "2026-11-19",
+        "ret_5d_pct": -4.98,
+        "d5_from": "2026-11-20",
         "d21_from": null,
         "ret_21d_pct": null,
         "ret_63d_pct": null,
         "ret_126d_pct": null,
         "high_52w": 187.66,
         "low_52w": 154.56,
-        "last_session": "2026-11-27",
-        "atr14": 9.24,
+        "last_session": "2026-11-30",
+        "atr14": 9.72,
         "hvq": null,
         "hvy": null,
         "hve": null,
@@ -596,16 +634,16 @@
         "gap_pct": 3.83,
         "gap_held": false,
         "close_in_range_pct": 42.38,
-        "sessions_since_reaction": 2,
-        "return_since_result_pct": -0.18,
+        "sessions_since_reaction": 3,
+        "return_since_result_pct": -2.25,
         "pre_result_session": "2026-11-23",
         "post_result_high": 165.75,
-        "post_result_low": 157.22,
-        "prev_session_high": 165.31,
-        "day_before_high": 165.75,
+        "post_result_low": 151.97,
+        "prev_session_high": 161.81,
+        "day_before_high": 165.31,
         "reclaimed_prev_high": false,
-        "drawdown_from_post_high_pct": -4.63,
-        "base_broken": false,
+        "drawdown_from_post_high_pct": -6.61,
+        "base_broken": true,
         "fwd_5d_pct": null,
         "fwd_20d_pct": null,
         "fwd_60d_pct": null,
@@ -617,7 +655,7 @@
           "timeframe": "weekly",
           "rsi": null,
           "divergence": null,
-          "note": "Not enough weekly history (4 bars; needs 20)."
+          "note": "Not enough weekly history (5 bars; needs 20)."
         },
         "pressure": null
       },
@@ -649,7 +687,8 @@
     ],
     "risks": [
       "Result-session RVOL only 0.39x.",
-      "Market cap ₹890 Cr is below ₹1,000 Cr rule."
+      "Market cap ₹890 Cr is below ₹1,000 Cr rule.",
+      "Closed below the result-day low: post-result base broken."
     ]
   },
   "priceTrail": [
@@ -831,24 +870,24 @@
   ],
   "plus": {
     "price": {
-      "ema10": 164.16,
-      "ema21": 164.95,
+      "ema10": 162.45,
+      "ema21": 164.03,
       "ema63": null,
-      "ema20": 164.97,
+      "ema20": 164.0,
       "stage": null,
-      "prev_close": 158.88,
-      "prev_ema10": 165.51,
+      "prev_close": 158.07,
+      "prev_ema10": 164.16,
       "prev_ema21": null,
-      "ret_5d_pct": -8.29,
-      "d5_from": "2026-11-19",
+      "ret_5d_pct": -4.98,
+      "d5_from": "2026-11-20",
       "d21_from": null,
       "ret_21d_pct": null,
       "ret_63d_pct": null,
       "ret_126d_pct": null,
       "high_52w": 187.66,
       "low_52w": 154.56,
-      "last_session": "2026-11-27",
-      "atr14": 9.24,
+      "last_session": "2026-11-30",
+      "atr14": 9.72,
       "hvq": null,
       "hvy": null,
       "hve": null,
@@ -859,26 +898,62 @@
       "gap_pct": 3.83,
       "gap_held": false,
       "close_in_range_pct": 42.38,
-      "sessions_since_reaction": 2,
-      "return_since_result_pct": -0.18,
+      "sessions_since_reaction": 3,
+      "return_since_result_pct": -2.25,
       "pre_result_session": "2026-11-23",
       "post_result_high": 165.75,
-      "post_result_low": 157.22,
-      "prev_session_high": 165.31,
-      "day_before_high": 165.75,
+      "post_result_low": 151.97,
+      "prev_session_high": 161.81,
+      "day_before_high": 165.31,
       "reclaimed_prev_high": false,
-      "drawdown_from_post_high_pct": -4.63,
-      "base_broken": false,
+      "drawdown_from_post_high_pct": -6.61,
+      "base_broken": true,
       "fwd_5d_pct": null,
       "fwd_20d_pct": null,
       "fwd_60d_pct": null,
       "hands": {
-        "label": null,
-        "passed": 0,
-        "known": 0,
-        "sessions": 2,
-        "checks": [],
-        "note": "Too early: needs 3 sessions after the result."
+        "sessions": 3,
+        "checks": [
+          {
+            "key": "held",
+            "label": "Holds the gain",
+            "status": "bad",
+            "note": "Lowest close since the result kept -166% of the result-day gain (needs 50%)."
+          },
+          {
+            "key": "volume",
+            "label": "Volume on up days",
+            "status": "na",
+            "note": "Not enough up and down days yet."
+          },
+          {
+            "key": "ema",
+            "label": "Respects the 21 EMA",
+            "status": "na",
+            "note": "Not enough price history."
+          },
+          {
+            "key": "nearHigh",
+            "label": "Near its post-result high",
+            "status": "ok",
+            "note": "3.6% below its highest close since the result (needs within 5%)."
+          },
+          {
+            "key": "closes",
+            "label": "Closes in the upper half",
+            "status": "bad",
+            "note": "0% of the last 3 sessions closed in the upper half of the day's range (needs 60%)."
+          },
+          {
+            "key": "higherLows",
+            "label": "Higher lows",
+            "status": "na",
+            "note": "Needs 10 sessions after the result."
+          }
+        ],
+        "passed": 1,
+        "known": 3,
+        "label": null
       },
       "breakout_recent": null,
       "breakout_failed": null,
@@ -888,13 +963,13 @@
         "timeframe": "weekly",
         "rsi": null,
         "divergence": null,
-        "note": "Not enough weekly history (4 bars; needs 20)."
+        "note": "Not enough weekly history (5 bars; needs 20)."
       },
       "pressure": null
     },
     "chart": {
       "from": "2026-11-04",
-      "to": "2026-11-27",
+      "to": "2026-11-30",
       "close": [
         162.2,
         160.54,
@@ -912,7 +987,8 @@
         158.36,
         160.5,
         158.88,
-        158.07
+        158.07,
+        154.8
       ],
       "ema21": [
         162.2,
@@ -931,7 +1007,8 @@
         166.9,
         166.32,
         165.64,
-        164.95
+        164.95,
+        164.03
       ],
       "reactionIndex": 14,
       "volume": [
@@ -951,7 +1028,8 @@
         637749,
         1498746,
         372145,
-        612140
+        612140,
+        277417
       ],
       "days": [
         0,
@@ -970,13 +1048,21 @@
         19,
         21,
         22,
-        23
+        23,
+        26
       ]
     },
     "priceSource": "NSE_PRICE",
-    "computedAt": "2026-11-27T17:15:40Z",
+    "computedAt": "2026-11-30T12:44:01Z",
+    "replayedFromRaw": true,
     "plusVersion": "2.9.48",
-    "corporateActions": null
+    "corporateActions": null,
+    "eod": {
+      "appended": 1,
+      "filled": 0
+    },
+    "eodTried": "2026-11-30+2026-11-08",
+    "eodRev": "2.9.67"
   },
   "nseResultListing": {
     "fetchedAt": "2026-11-30T03:28:59Z",
@@ -1082,14 +1168,6 @@
       {
         "value": -15.2,
         "source": "BSE_PRICE",
-        "fetchedAt": "2026-11-27T05:55:33Z",
-        "status": "OK",
-        "note": null,
-        "replacedAt": "2026-11-27T06:09:54Z"
-      },
-      {
-        "value": -15.2,
-        "source": "BSE_PRICE",
         "fetchedAt": "2026-11-27T07:14:31Z",
         "status": "OK",
         "note": null,
@@ -1118,17 +1196,17 @@
         "status": "OK",
         "note": "replayed from saved price data",
         "replacedAt": "2026-11-27T13:11:12Z"
+      },
+      {
+        "value": -15.77,
+        "source": "NSE_PRICE",
+        "fetchedAt": "2026-11-27T17:15:40Z",
+        "status": "OK",
+        "note": null,
+        "replacedAt": "2026-11-30T12:44:01Z"
       }
     ],
     "last_price": [
-      {
-        "value": 159.05,
-        "source": "BSE_PRICE",
-        "fetchedAt": "2026-11-27T05:55:33Z",
-        "status": "OK",
-        "note": null,
-        "replacedAt": "2026-11-27T06:09:54Z"
-      },
       {
         "value": 159.05,
         "source": "BSE_PRICE",
@@ -1160,17 +1238,17 @@
         "status": "OK",
         "note": "replayed from saved price data",
         "replacedAt": "2026-11-27T13:11:12Z"
+      },
+      {
+        "value": 158.07,
+        "source": "NSE_PRICE",
+        "fetchedAt": "2026-11-27T17:15:40Z",
+        "status": "OK",
+        "note": null,
+        "replacedAt": "2026-11-30T12:44:01Z"
       }
     ],
     "avg_turnover_20d_cr": [
-      {
-        "value": 4.0692,
-        "source": "BSE_PRICE",
-        "fetchedAt": "2026-11-27T05:55:33Z",
-        "status": "OK",
-        "note": null,
-        "replacedAt": "2026-11-27T06:09:54Z"
-      },
       {
         "value": 4.0692,
         "source": "BSE_PRICE",
@@ -1202,6 +1280,14 @@
         "status": "OK",
         "note": "replayed from saved price data",
         "replacedAt": "2026-11-27T13:11:12Z"
+      },
+      {
+        "value": 46.6828,
+        "source": "NSE_PRICE",
+        "fetchedAt": "2026-11-27T17:15:40Z",
+        "status": "OK",
+        "note": null,
+        "replacedAt": "2026-11-30T12:44:01Z"
       }
     ]
   },
@@ -1219,7 +1305,7 @@
       "xbrlUrl": null,
       "headline": "Results for the quarter and half year ended 30th September 2026 M. K. Sons Fine Jewels Ltd - 545017 - Results - For The Quarter And Half Year Ended 30Th September 2026",
       "rawRef": "raw/bse/DISCOVERY/result_announcements-feb6fe7a7de21877.json",
-      "seenAt": "2026-11-30T12:22:57Z"
+      "seenAt": "2026-11-30T12:42:27Z"
     },
     {
       "source": "NSE_INTEGRATED_FILING",
@@ -1231,7 +1317,7 @@
       "xbrlUrl": "https://nsearchives.nseindia.in/corporate/xbrl/INTEGRATED_FILING_INDAS_1761121_25112026013322_WEB.xml",
       "headline": "Integrated Filing - Financials Standalone Original",
       "rawRef": "raw/nse/INE2IXO01012_2026-09-30/integrated_filings-e2bd1ee45499cc4d.json",
-      "seenAt": "2026-11-30T12:22:57Z"
+      "seenAt": "2026-11-30T12:42:27Z"
     }
   ],
   "financialSnapshots": {
@@ -1264,7 +1350,7 @@
     }
   },
   "financialIntegrity": {
-    "checkedAt": "2026-11-30T12:22:57Z",
+    "checkedAt": "2026-11-30T12:42:27Z",
     "snapshotsConsidered": 1,
     "status": "VERIFIED",
     "issues": [],

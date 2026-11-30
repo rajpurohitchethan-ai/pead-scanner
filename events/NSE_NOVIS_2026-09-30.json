@@ -2,7 +2,7 @@
   "schemaVersion": "pead-event-v2.1",
   "eventId": "NSE:NOVIS|2026-09-30",
   "createdAt": "2026-10-07T04:23:52Z",
-  "updatedAt": "2026-11-30T12:24:00Z",
+  "updatedAt": "2026-11-30T12:48:47Z",
   "security": {
     "symbol": "NOVIS",
     "bseSymbol": "NOVIS",
@@ -23,7 +23,7 @@
     "end": "2026-09-30",
     "quarter": "Q2 FY27"
   },
-  "state": "SCHEDULED",
+  "state": "REACTION_PENDING",
   "stateHistory": [
     {
       "state": "DISCOVERED",
@@ -49,50 +49,54 @@
       "state": "SCHEDULED",
       "at": "2026-11-05T23:43:03Z",
       "reason": "board meeting/result calendar discovered"
+    },
+    {
+      "state": "RESULT_FILED",
+      "at": "2026-11-30T12:34:13Z",
+      "reason": "official exchange result filing/announcement detected"
+    },
+    {
+      "state": "REACTION_PENDING",
+      "at": "2026-11-30T12:48:47Z",
+      "reason": "waiting for reaction session"
     }
   ],
   "fields": {
     "results_released": {
       "value": true,
       "source": "BSE_RESULT_ANNOUNCEMENT",
-      "fetchedAt": "2026-10-07T08:19:47Z",
-      "status": "REVOKED",
+      "fetchedAt": "2026-11-30T12:34:13Z",
+      "status": "OK",
       "rank": 110,
-      "rawRef": null,
-      "note": "migrated last-known-good v1 release proof",
-      "revokedAt": "2026-10-08T04:31:07Z",
-      "revokedReason": "release evidence invalid: FUTURE_FILING_DATE; UNVERIFIED_MIGRATED_RELEASE; EVIDENCE_IS_FOR_OTHER_PERIOD:2026-03-31,2026-06-30"
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-8ecbbc3767dab293.json",
+      "note": "re-verified from saved exchange evidence"
     },
     "result_date": {
       "value": "2026-11-30",
       "source": "BSE_RESULT_ANNOUNCEMENT",
-      "fetchedAt": "2026-11-30T12:16:54Z",
+      "fetchedAt": "2026-11-30T12:34:27Z",
       "status": "OK",
       "rank": 110,
-      "rawRef": "raw/bse/DISCOVERY/result_calendar-af5d0c7c47586e97.json",
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-8ecbbc3767dab293.json",
       "note": null
     },
     "filing_timestamp": {
-      "value": "2026-11-09T19:06:04.770000+05:30",
+      "value": "2026-11-30T17:58:29.173000+05:30",
       "source": "BSE_RESULT_ANNOUNCEMENT",
-      "fetchedAt": "2026-10-07T04:23:52Z",
-      "status": "REVOKED",
+      "fetchedAt": "2026-11-30T12:34:13Z",
+      "status": "OK",
       "rank": 110,
-      "rawRef": "raw/bse/DISCOVERY/result_announcements-e39d1b0043af9dcb.json",
-      "note": null,
-      "revokedAt": "2026-10-08T04:31:07Z",
-      "revokedReason": "release evidence invalid: FUTURE_FILING_DATE; UNVERIFIED_MIGRATED_RELEASE; EVIDENCE_IS_FOR_OTHER_PERIOD:2026-03-31,2026-06-30"
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-8ecbbc3767dab293.json",
+      "note": null
     },
     "result_source": {
       "value": "BSE_RESULT_ANNOUNCEMENT",
       "source": "BSE_RESULT_ANNOUNCEMENT",
-      "fetchedAt": "2026-10-07T04:23:52Z",
-      "status": "REVOKED",
+      "fetchedAt": "2026-11-30T12:34:13Z",
+      "status": "OK",
       "rank": 98,
-      "rawRef": "raw/bse/DISCOVERY/result_announcements-e39d1b0043af9dcb.json",
-      "note": null,
-      "revokedAt": "2026-10-08T04:31:07Z",
-      "revokedReason": "release evidence invalid: FUTURE_FILING_DATE; UNVERIFIED_MIGRATED_RELEASE; EVIDENCE_IS_FOR_OTHER_PERIOD:2026-03-31,2026-06-30"
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-8ecbbc3767dab293.json",
+      "note": null
     },
     "reaction_session": {
       "value": "2026-12-01",
@@ -376,23 +380,29 @@
   },
   "derived": {
     "score": 11,
-    "completenessPct": 66.7,
+    "completenessPct": 12.5,
     "completeness": {
-      "present": 2,
-      "required": 3
+      "present": 1,
+      "required": 8
     },
-    "resultReality": "AWAITING RESULT",
+    "resultReality": "UNVERIFIED",
     "expectationReality": "LOW EXPECTATIONS",
-    "priceResponse": "AWAITING RESULT",
+    "priceResponse": "UNVERIFIED",
     "valuationReality": "LOSS-MAKING",
-    "verdict": "AWAIT RESULT — WATCHLIST",
+    "verdict": "DATA PENDING — RESULT VERIFIED",
     "highConviction": false,
     "entryWatch": false,
-    "entrySignal": "WAIT_RESULT",
+    "entrySignal": "WAIT_REACTION",
     "entryTriggerPrice": null,
     "entryDistancePct": null,
     "plus": {
-      "growth": null,
+      "growth": {
+        "label": null,
+        "revenueDeltaPp": null,
+        "profitDeltaPp": null,
+        "prevRevenueYoY": null,
+        "prevProfitYoY": null
+      },
       "lens": null,
       "relativeStrength": null,
       "hands": null,
@@ -401,13 +411,13 @@
       "q1Strength": null,
       "q1Setup": false,
       "bucket": {
-        "code": "WATCH_FRESH",
-        "label": "Watch: fresh",
-        "why": "No Q1 setup. Only a sudden Q2 pivot counts."
+        "code": "PENDING",
+        "label": "Q2 data pending",
+        "why": "Q2 numbers not verified yet."
       },
       "plan": {
-        "signal": "WAIT_RESULT",
-        "why": "Results not declared yet.",
+        "signal": "WAIT_REACTION",
+        "why": "Waiting for the first trading session after the result.",
         "entry": null,
         "sl": null,
         "riskPct": null,
@@ -450,11 +460,11 @@
       "sector": {
         "sector": "Capital Goods",
         "stocks": 753,
-        "momentum63dMedian": -8.27,
-        "relativeToMarket": -0.56,
-        "declared": 285,
-        "strongResults": 134,
-        "avgReaction": -1.58,
+        "momentum63dMedian": -7.58,
+        "relativeToMarket": -0.5,
+        "declared": 287,
+        "strongResults": 137,
+        "avgReaction": -1.54,
         "tailwind": "NEUTRAL"
       },
       "identity": {
@@ -1365,5 +1375,19 @@
         "replacedAt": "2026-11-23T13:18:04Z"
       }
     ]
-  }
+  },
+  "filings": [
+    {
+      "source": "BSE_RESULT_ANNOUNCEMENT",
+      "filedAt": "2026-11-30T17:58:29.173000+05:30",
+      "periodEnd": "2026-09-30",
+      "periodSource": "FILING_TEXT",
+      "basis": "UNKNOWN",
+      "cumulative": null,
+      "xbrlUrl": null,
+      "headline": "Un-Audited Financial Result for the quarter and half year ended 30 September, 2026 Nova Iron & Steel Ltd - 513566 - Results- Financial Result For 30 September, 2026",
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-8ecbbc3767dab293.json",
+      "seenAt": "2026-11-30T12:43:17Z"
+    }
+  ]
 }
