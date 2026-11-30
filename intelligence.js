@@ -808,6 +808,24 @@
           </tbody></table></div>` : '<p class="meta">No stock passed the screen at this close.</p>'}</details>`;
       }).join('')}</div>`;
   }
+  // 2.9.88: the strategy's own record, from your exact rules replayed on daily bars.
+  function darvasRecord(bt) {
+    if (!bt) return '';
+    if (!bt.trades) return `<p class="note">Track record: no completed trade yet on these rules.</p>`;
+    const n1 = v => num(v) === null ? '—' : num(v).toFixed(2);
+    const verdict = num(bt.avgR) > 0.15 ? ['Making money', 'good'] : num(bt.avgR) >= 0 ? ['About break-even', 'warn'] : ['Losing money', 'bad'];
+    const tile = (l, v, k = '') => `<div class="lv ${k}"><span>${l}</span><b>${v}</b></div>`;
+    return `<section class="card dv-rec"><h3>Track record <span class="tag ${verdict[1]}">${verdict[0]}</span> <span class="meta">${dt(bt.from)} – ${dt(bt.to)}</span></h3>
+      <div class="levels">${tile('Trades', bt.trades)}${tile('Won', num(bt.winRate).toFixed(0) + '%')}${tile('Average per trade', n1(bt.avgR) + 'R', num(bt.avgR) < 0 ? 's' : 'e')}${tile('Profit factor', n1(bt.profitFactor))}
+        ${tile('Average win', n1(bt.avgWinR) + 'R')}${tile('Average loss', n1(bt.avgLossR) + 'R')}${tile('Held', num(bt.avgSessions) === null ? '—' : num(bt.avgSessions).toFixed(1) + ' sessions')}${tile('Worst losing run', bt.worstStreak)}</div>
+      <p class="meta">Every 10 EMA reversal after a 4% screen hit, bought next day above the candle's high (not more than 3% above), stop below its low, out on the first close below the 10 EMA trail. Risk at most 5%. R = profit ÷ the risk to the stop. The sector filter, surveillance and results dates are not replayed, and the stocks are today's ₹1,000 Cr+ list. Recomputed at every close.</p>
+      <details class="td"><summary>By month and the last ${bt.recent.length} trades</summary>
+        <div class="tscroll"><table class="scr"><thead><tr><th>Month</th><th>Trades</th><th>Won</th><th>Average</th></tr></thead><tbody>${(bt.byMonth || []).map(m => `<tr><td>${esc(m.month)}</td><td class="n">${m.trades}</td><td class="n">${num(m.winRate).toFixed(0)}%</td><td class="n ${cls(m.avgR)}">${n1(m.avgR)}R</td></tr>`).join('')}</tbody></table></div>
+        <div class="tscroll"><table class="scr"><thead><tr><th>Stock</th><th>Bought</th><th>Entry</th><th>Stop</th><th>Sold</th><th>Exit</th><th>R</th></tr></thead><tbody>${(bt.recent || []).map(t => `<tr><td><b>${esc(t.symbol)}</b></td><td class="n">${dt(t.entryDate)}</td><td class="n">${inr(t.entry)}</td><td class="n">${inr(t.stop)}</td><td class="n">${dt(t.exitDate)}</td><td class="n">${inr(t.exit)}</td><td class="n ${cls(t.r)}">${n1(t.r)}</td></tr>`).join('')}</tbody></table></div>
+        ${(bt.open || []).length ? `<p class="meta">Still open: ${bt.open.map(t => `${esc(t.symbol)} from ${dt(t.entryDate)} (${n1(t.r)}R)`).join(', ')}.</p>` : ''}</details></section>`;
+  }
+  const dvBlock = r => (r.noEntry || []).length ? `<div class="dv-sub"><span class="tag bad">No entry</span> ${esc(r.noEntry.join('; '))}</div>` : '';
+  const dvFlags = r => `${r.surveillance && r.surveillance.level !== 'BLOCK' ? `<div class="dv-sub"><span class="tag warn">Exchange caution</span> ${esc(r.surveillance.tags.join(', '))}</div>` : ''}${r.nextResult && !(r.noEntry || []).length ? `<div class="dv-sub">Results ${dt(r.nextResult.date)} (${r.nextResult.sessions} sessions)</div>` : ''}`;
   function viewDarvas() {
     const dv = S.data.darvas;
     if (!dv || !(dv.rows || []).length) return `<p class="empty">The Darvas radar fills after the next closing-price file (about 7 pm on trading days).</p>`;
@@ -820,12 +838,14 @@
     const rs = l => l ? `<span class="tag ${{ STRONG: 'good', POSITIVE: 'good', WEAK: 'bad' }[l] || ''}">${l.charAt(0) + l.slice(1).toLowerCase()}</span>` : '';
     return `<p class="note">Your 4% screen (up 4%+ on higher volume, top quarter of the range after a red day, at a 20-day high, above the 50-day average, market cap over ₹1,000 Cr) run on every stock at each close. Stocks stay ${8} sessions after a hit. Signals use your 10 EMA rules: buy the day after a reversal candle, only above its high, with risk to the stop at most 5% and the sector not weak. Trail with the 10 EMA. Data as of the ${dt(dv.asOf)} close; ${dv.scanned} stocks scanned.</p>
       <div class="chips">${Object.entries(counts).map(([k, n]) => `<span class="dv-sig ${k}">${DV_LABEL[k]} ${n}</span>`).join(' ')}</div>
+      ${darvasRecord(dv.backtest)}
       ${darvasSessions(dv, rows)}
       <h2 class="day">Tomorrow's triggers</h2>
-      ${trig.length ? trig.map(r => `<div class="dv-trig"><h3>${esc(r.symbol)} <span class="meta">${esc(r.name || '')}</span></h3>
+      ${trig.length ? trig.map(r => `<div class="dv-trig"><h3>${esc(r.symbol)} <span class="meta">${esc(r.name || '')}</span></h3>${dvFlags(r)}
         <div class="levels"><div class="lv e"><span>Buy above</span><b>${inr(r.entry)}</b></div><div class="lv s"><span>Stop</span><b>${inr(r.stop)}</b></div><div class="lv"><span>Risk</span><b>${num(r.riskPct).toFixed(1)}%</b></div><div class="lv"><span>Trail (10 EMA)</span><b>${inr(r.trail)}</b></div></div>
         <p class="meta">${esc(r.sector || '')} ${rs(r.sectorRs)} · screener hit ${r.hits.map(dt).join(', ')} · 1 month ${pct(r.ret1mPct)}${live(r.symbol) !== null ? ` · live ${inr(live(r.symbol))}` : ''}</p></div>`).join('')
         : '<p class="meta">No reversal candle with risk at most 5% in a sector that is not weak. Nothing to buy tomorrow on this strategy.</p>'}
+      ${rows.filter(r => (r.noEntry || []).length && r.blockedEntry).map(r => `<p class="note"><span class="tag bad">Blocked</span> <b>${esc(r.symbol)}</b> would trigger above ${inr(r.blockedEntry)}, but: ${esc(r.noEntry.join('; '))}.</p>`).join('')}
       ${fired.length ? `<p class="note"><b>Triggered today:</b> ${fired.map(r => `${esc(r.symbol)} broke ${inr(r.triggerOf)} (stop ${inr(r.triggerStop)})`).join('; ')}.</p>` : ''}
       <h2 class="day">Radar (${rows.length})</h2>
       <div class="dv-list">${rows.map(r => `<div class="dv-row">
@@ -833,7 +853,7 @@
           <span class="dv-px n">${inr(r.close)} <small class="${cls(r.ret1mPct)}">1M ${pct(r.ret1mPct)}</small></span></div>
         <div class="dv-sub">${esc(DV_ACTION[r.signal])}</div>
         <div class="dv-sub n">10 EMA ${inr(r.ema10)} (${pct(r.distPct)}) · PDH ${inr(r.pdh)} · stop ${inr(r.stop)} (${num(r.riskPct).toFixed(1)}%)</div>
-        <div class="dv-sub">${esc(r.sector || '—')} ${rs(r.sectorRs)} · hit ${r.hits.map(dt).join(', ')}${r.newListing ? ' · recent listing' : ''}</div></div>`).join('')}</div>`;
+        <div class="dv-sub">${esc(r.sector || '—')} ${rs(r.sectorRs)} · hit ${r.hits.map(dt).join(', ')}${r.newListing ? ' · recent listing' : ''}</div>${dvBlock(r)}${dvFlags(r)}</div>`).join('')}</div>`;
   }
   function viewTrades() {
     const list = S.data.positions || [];
@@ -1204,7 +1224,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.87';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.88';   // must match the engine version (install check)
   function installBanner() {
     const d = S.data || {}, ic = (d.health || {}).installCheck || {};
     const engine = ic.engine || (String(d.version || '').match(/(\d+\.\d+\.\d+)\s*$/) || [])[1];

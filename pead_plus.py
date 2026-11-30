@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.87"
+MODULE_VERSION = "2.9.88"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -3814,3 +3814,105 @@ def next_result_view(rdate: Any, today: date, sessions_to: int | None) -> dict[s
         return None
     return {"date": d.isoformat(), "days": (d - today).days, "sessions": sessions_to,
             "warn": sessions_to is not None and sessions_to <= 5}
+
+
+# ---------------------------------------------------------------------------
+# 2.9.88 (owner: "1 and 2" for Darvas): a track record from the owner's exact rules,
+# and the same safety checks as PEAD (surveillance, results soon).
+# ---------------------------------------------------------------------------
+DARVAS_MAX_CHASE_PCT = 3.0      # no fill more than 3% above the reversal candle's high
+DARVAS_RESULT_BLOCK_SESSIONS = 5
+
+
+def darvas_backtest_stock(symbol: str, dates: list[str], o, h, l, c, v, trail_from_r: float | None = None) -> list[dict[str, Any]]:
+    """Replays the owner's Darvas rules on one stock's daily bars, oldest first:
+    a 4% screen hit within the last DARVAS_KEEP_SESSIONS sessions, then a REVERSAL candle
+    (darvas_signal, 200-day average known) with risk to its stop at most DARVAS_MAX_RISK_PCT;
+    next session, a buy when the high passes the candle's high (fill = the higher of the
+    open and that high; skipped if above it by more than DARVAS_MAX_CHASE_PCT); then out on
+    the first CLOSE below the trail = max(stop, 10 EMA) (as My trades judges a Darvas trade).
+    Not replayed (no history kept): the sector filter, surveillance, upcoming results."""
+    n = len(c)
+    if n < 60 or any(x is None for x in c):
+        return []
+    e10 = _ema_series(c, 10)
+    hits = [darvas_hit(o, h, l, c, v, i) for i in range(n)]
+    trades: list[dict[str, Any]] = []
+    pend, pos = None, None
+    for i in range(21, n):
+        if pos is None and pend is not None:
+            s, pdh = pend, pend["pdh"]
+            pend = None
+            if h[i] is not None and pdh and h[i] > pdh:
+                fill = max(o[i] or pdh, pdh)
+                if fill <= pdh * (1 + DARVAS_MAX_CHASE_PCT / 100) and fill > s["stop"]:
+                    pos = {"symbol": symbol, "signalDate": dates[i - 1], "entryDate": dates[i], "entry": _r2(fill),
+                           "stop": s["stop"], "risk": fill - s["stop"], "i": i}
+        if pos is not None:
+            if trail_from_r is not None and c[i] >= pos["entry"] + trail_from_r * pos["risk"]:
+                pos["armed"] = True
+            # trail_from_r (what-if only): the 10 EMA trail starts after a close at +trail_from_r R
+            trail = max(pos["stop"], e10[i]) if trail_from_r is None or pos.get("armed") else pos["stop"]
+            if c[i] < trail:
+                r = (c[i] - pos["entry"]) / pos["risk"]
+                trades.append({k: pos[k] for k in ("symbol", "signalDate", "entryDate", "entry", "stop")}
+                              | {"exitDate": dates[i], "exit": _r2(c[i]), "r": _r2(r), "sessions": i - pos["i"],
+                                 "pct": _r2((c[i] / pos["entry"] - 1) * 100)})
+                pos = None
+            continue
+        if any(hits[j] for j in range(max(21, i - DARVAS_KEEP_SESSIONS + 1), i + 1)):
+            s = darvas_signal(o, h, l, c, i)
+            if (s and s["signal"] == "REVERSAL" and s.get("sma200") is not None and s.get("riskPct") is not None
+                    and s["riskPct"] <= DARVAS_MAX_RISK_PCT):
+                pend = s
+    if pos is not None:
+        r = (c[-1] - pos["entry"]) / pos["risk"]
+        trades.append({k: pos[k] for k in ("symbol", "signalDate", "entryDate", "entry", "stop")}
+                      | {"exitDate": None, "exit": None, "last": _r2(c[-1]), "r": _r2(r), "sessions": n - 1 - pos["i"],
+                         "pct": _r2((c[-1] / pos["entry"] - 1) * 100), "open": True})
+    return trades
+
+
+def darvas_backtest_summary(trades: list[dict[str, Any]], recent: int = 25) -> dict[str, Any]:
+    """Closed trades -> win rate, average R, profit factor, holding time, worst losing streak
+    (in exit-date order); open ones are listed apart."""
+    closed = sorted([t for t in trades if not t.get("open")], key=lambda t: (t["exitDate"], t["symbol"]))
+    open_ = sorted([t for t in trades if t.get("open")], key=lambda t: t["entryDate"], reverse=True)
+    rs = [t["r"] for t in closed if t.get("r") is not None]
+    wins, losses = [x for x in rs if x > 0], [x for x in rs if x <= 0]
+    streak = worst = 0
+    for x in rs:
+        streak = streak + 1 if x <= 0 else 0
+        worst = max(worst, streak)
+    first = min((t["entryDate"] for t in trades), default=None)
+    months: dict[str, list[float]] = {}
+    for t in closed:
+        months.setdefault(t["exitDate"][:7], []).append(t["r"])
+    return {
+        "trades": len(rs), "from": first, "to": max((t["exitDate"] for t in closed), default=None),
+        "winRate": _r2(len(wins) / len(rs) * 100) if rs else None,
+        "avgR": _r2(sum(rs) / len(rs)) if rs else None,
+        "avgWinR": _r2(sum(wins) / len(wins)) if wins else None,
+        "avgLossR": _r2(sum(losses) / len(losses)) if losses else None,
+        "profitFactor": _r2(sum(wins) / -sum(losses)) if losses and sum(losses) < 0 else None,
+        "totalR": _r2(sum(rs)) if rs else None,
+        "bigWins": sum(1 for x in rs if x >= 2),
+        "avgSessions": _r2(sum(t["sessions"] for t in closed) / len(closed)) if closed else None,
+        "worstStreak": worst,
+        "byMonth": [{"month": m, "trades": len(v), "avgR": _r2(sum(v) / len(v)), "winRate": _r2(sum(1 for x in v if x > 0) / len(v) * 100)}
+                    for m, v in sorted(months.items())],
+        "recent": list(reversed(closed[-recent:])),
+        "open": open_[:recent], "openCount": len(open_),
+    }
+
+
+def darvas_no_entry(row: dict[str, Any]) -> list[str]:
+    """Why a Darvas row must not be bought now (safety checks, same as PEAD's)."""
+    out = []
+    sv = row.get("surveillance") or {}
+    if sv.get("level") == "BLOCK":
+        out.append("exchange surveillance: " + ", ".join(sv.get("tags") or []))
+    nr = row.get("nextResult") or {}
+    if nr.get("sessions") is not None and nr["sessions"] <= DARVAS_RESULT_BLOCK_SESSIONS:
+        out.append(f"results on {nr['date']} ({nr['sessions']} session{'s' if nr['sessions'] != 1 else ''} away)")
+    return out

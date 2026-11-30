@@ -4881,3 +4881,62 @@ class HoldingRiskTests(unittest.TestCase):
             out = p.held_next_results(FakeStore(), _d(2026, 12, 1))
         self.assertEqual(list(out), ["GROWW"])
         self.assertEqual(out["GROWW"]["date"], "2027-01-14")
+
+
+class DarvasTrackRecordTests(unittest.TestCase):
+    """2.9.88: the owner's Darvas rules replayed on daily bars, and the safety checks."""
+
+    def _bars(self, n=80):
+        c = [100.0] * n
+        return [f"2026-08-{i:03d}" for i in range(n)], [100.0] * n, [101.0] * n, [99.0] * n, c[:], [200000.0] * n
+
+    def test_entry_trail_exit_and_chase(self):
+        import pead_plus as pp
+        dates, o, h, l, c, v = self._bars()
+        sig = {"signal": "REVERSAL", "sma200": 90.0, "riskPct": 3.0, "pdh": 101.0, "stop": 98.0}
+        # hit on 40, reversal on 42; 43 trades above 101 (open 100.5 -> fill 101); rises, then closes under the 10 EMA on 50
+        h[43], c[43] = 103.0, 102.5
+        for i in range(44, 50):
+            c[i] = c[i - 1] + 1.5
+            h[i] = c[i] + 0.5
+        c[50] = 98.5
+        with mock.patch.object(pp, "darvas_hit", side_effect=lambda o_, h_, l_, c_, v_, i: i == 40), \
+                mock.patch.object(pp, "darvas_signal", side_effect=lambda o_, h_, l_, c_, i: sig if i == 42 else {"signal": "WATCH"}):
+            t = pp.darvas_backtest_stock("X", dates, o, h, l, c, v)
+        self.assertEqual(len(t), 1)
+        self.assertEqual((t[0]["entryDate"], t[0]["entry"], t[0]["exitDate"]), (dates[43], 101.0, dates[50]))
+        self.assertAlmostEqual(t[0]["r"], (98.5 - 101) / 3, places=2)
+        # a gap above the high by more than 3% is not chased
+        o2 = o[:]
+        o2[43] = 104.5
+        with mock.patch.object(pp, "darvas_hit", side_effect=lambda o_, h_, l_, c_, v_, i: i == 40), \
+                mock.patch.object(pp, "darvas_signal", side_effect=lambda o_, h_, l_, c_, i: sig if i == 42 else {"signal": "WATCH"}):
+            h2 = h[:]
+            h2[43] = 105
+            self.assertEqual(pp.darvas_backtest_stock("X", dates, o2, h2, l, c, v), [])
+
+    def test_summary(self):
+        import pead_plus as pp
+        tr = [{"symbol": "A", "entryDate": "2026-08-02", "exitDate": "2026-08-10", "r": 2.0, "sessions": 6},
+              {"symbol": "B", "entryDate": "2026-08-04", "exitDate": "2026-08-12", "r": -1.0, "sessions": 2},
+              {"symbol": "C", "entryDate": "2026-09-01", "exitDate": "2026-09-03", "r": -0.5, "sessions": 2},
+              {"symbol": "D", "entryDate": "2026-11-20", "exitDate": None, "r": 0.4, "sessions": 3, "open": True}]
+        s = pp.darvas_backtest_summary(tr)
+        self.assertEqual((s["trades"], s["winRate"], s["worstStreak"], s["openCount"]), (3, 33.33, 2, 1))
+        self.assertEqual(s["profitFactor"], 1.33)
+        self.assertEqual(s["avgR"], 0.17)
+        self.assertEqual([m["month"] for m in s["byMonth"]], ["2026-08", "2026-09"])
+
+    def test_safety(self):
+        import pead_plus as pp
+        import live_prices as lp
+        r = {"symbol": "X", "sector": "Healthcare", "stop": 95, "sectorRs": "POSITIVE",
+             "surveillance": {"level": "BLOCK", "tags": ["GSM stage 0"]}, "nextResult": {"date": "2027-01-14", "sessions": 3}}
+        self.assertEqual(len(pp.darvas_no_entry(r)), 2)
+        self.assertEqual(pp.darvas_no_entry({"nextResult": {"date": "2027-01-14", "sessions": 9}}), [])
+        page = {"positions": [{"symbol": "LALPATHLAB", "sector": "Healthcare"}], "regime": {"label": "RISK-OFF"}}
+        out = lp.darvas_problems(page, {**r, "surveillance": {"level": "WARN", "tags": ["5% price band"]}}, 100)
+        self.assertTrue(any("LALPATHLAB" in x for x in out))
+        self.assertTrue(any("risk-off" in x for x in out))
+        self.assertTrue(any("5% price band" in x for x in out))
+        self.assertTrue(any("results on 2027-01-14" in x for x in out))

@@ -126,6 +126,35 @@ def pretrade_problems(page: dict, it: dict, price: float | None, now: datetime |
     return out
 
 
+DARVAS_MAX_RISK = 5.0
+
+
+def darvas_problems(page: dict, r: dict, price: float | None) -> list[str]:
+    """2.9.88: which of the owner's rules a Darvas buy at this price would break."""
+    pos = page.get("positions") or []
+    out = []
+    if len(pos) >= MAX_OPEN_TRADES:
+        out.append(f"{len(pos)} trades already open (limit {MAX_OPEN_TRADES})")
+    sector = r.get("sector")
+    same = [p_.get("symbol") for p_ in pos if sector and p_.get("sector") == sector]
+    if same:
+        out.append(f"already holding {', '.join(same)} in {sector}")
+    sl = _f(r.get("stop"))
+    if price is not None and sl is not None and price > sl and (price - sl) / price * 100 > DARVAS_MAX_RISK:
+        out.append(f"risk {(price - sl) / price * 100:.1f}% to the stop (max {DARVAS_MAX_RISK:.0f}%)")
+    if str(r.get("sectorRs") or "").upper() == "WEAK":
+        out.append("sector weak")
+    if ((page.get("regime") or {}).get("label")) == "RISK-OFF":
+        out.append("market is risk-off: half size at most")
+    sv = r.get("surveillance") or {}
+    if sv.get("tags"):
+        out.append("exchange caution: " + ", ".join(sv["tags"]))
+    nr = r.get("nextResult") or {}
+    if nr.get("sessions") is not None and nr["sessions"] <= 10:
+        out.append(f"results on {nr['date']} ({nr['sessions']} sessions away)")
+    return out
+
+
 def close_summary(page: dict, prices: dict[str, dict]) -> tuple[str, str] | None:
     """2.9.77: one message after 3:30 pm with what the rule says on the closing price for every trade."""
     acts, holds = [], []
@@ -225,18 +254,18 @@ def alerts_for(page: dict, prices: dict[str, dict]) -> list[tuple[str, str, str,
                     "default"))
     for r in ((page.get("darvas") or {}).get("rows") or []):              # 2.9.78 Darvas triggers
         sym, entry, sl = str(r.get("symbol") or "").upper(), _f(r.get("entry")), _f(r.get("stop"))
-        if sym in held or entry is None or sl is None:
+        if sym in held or entry is None or sl is None or r.get("noEntry"):
             continue
         q = prices.get(sym)
         price = _f(q and q.get("price"))
         if price is None or price < entry or price > entry * 1.03:
             continue
         risk = (price - sl) / price * 100
+        broken = darvas_problems(page, r, price)                          # 2.9.88: the same checks as PEAD
         out.append((f"{sym}:darvas", f"Darvas: {sym} broke its reversal high {inr(entry)}",
                     f"{sym} {inr(price)} is above the reversal candle's high {inr(entry)}. Stop {inr(sl)} (risk {risk:.1f}%), "
                     f"trail the 10 EMA {inr(r.get('trail'))}. Sector {str(r.get('sectorRs') or 'n/a').lower()}."
-                    + (f" RULE CHECK: {len(page.get('positions') or [])} trades already open (limit {MAX_OPEN_TRADES})."
-                       if len(page.get("positions") or []) >= MAX_OPEN_TRADES else ""), "default"))
+                    + (" RULE CHECK: " + "; ".join(broken) + "." if broken else " Rule check: passes."), "default"))
     return out
 
 

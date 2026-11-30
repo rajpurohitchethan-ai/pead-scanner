@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.87"
+ENGINE_VERSION = "2.9.88"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -6008,7 +6008,12 @@ def trading_sessions_between(start: date, end: date) -> int:
 
 def held_next_results(store: "EventStore", today: date) -> dict[str, dict[str, Any]]:
     """2.9.87: for each open trade, its next announced (not yet declared) result date."""
-    held = held_symbols()
+    return next_results_for(store, held_symbols(), today)
+
+
+def next_results_for(store: "EventStore", symbols: Any, today: date) -> dict[str, dict[str, Any]]:
+    """2.9.88: next announced (not yet declared) result date for each of these symbols."""
+    held = {normalize_symbol(x) for x in symbols or []} - {""}
     best: dict[str, date] = {}
     for e in store.all():
         sec = e.get("security") or {}
@@ -8405,7 +8410,7 @@ def event_nse_frame(event: dict[str, Any], days: list[dict[str, Any]], raw_root:
 
 
 DARVAS_PATH = MASTER_DIR / "darvas.json"
-DARVAS_REV = "2.9.79"   # a new rev re-runs the scan on the same close
+DARVAS_REV = "2.9.88"   # a new rev re-runs the scan on the same close (2.9.88: track record)
 
 
 def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -8418,7 +8423,7 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
     state = _eod_read(DARVAS_PATH) or {} if DARVAS_PATH.exists() else {}
     if state.get("asOf") == latest and state.get("rev") == DARVAS_REV:
         return state
-    started, rows, scanned = time.time(), [], 0
+    started, rows, scanned, bt_trades = time.time(), [], 0, []
     for it in items:
         mc = safe_num(it.get("marketCapCr"))
         if mc is None or mc < pead_plus.DARVAS_MIN_MCAP_CR or not it.get("symbol"):
@@ -8431,16 +8436,21 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
             continue
         scanned += 1
         col = lambda k: [None if x != x else float(x) for x in fr[k].tolist()]
+        bars = ([d.date().isoformat() for d in fr["Date"]], col("Open"), col("High"), col("Low"), col("Close"), col("Volume"))
         row = pead_plus.darvas_radar({"symbol": it["symbol"], "name": it.get("name"),
                                       "sector": (it.get("plus") or {}).get("sectorKey") or it.get("sector"),
-                                      "marketCapCr": mc, "eventId": it.get("eventId")},
-                                     [d.date().isoformat() for d in fr["Date"]], col("Open"), col("High"), col("Low"), col("Close"), col("Volume"))
+                                      "marketCapCr": mc, "eventId": it.get("eventId")}, *bars)
         if row:
             rows.append(row)
+        try:                                                          # 2.9.88 track record
+            bt_trades += pead_plus.darvas_backtest_stock(it["symbol"], *bars)
+        except Exception as exc:
+            print(f"Darvas backtest {it['symbol']}: {type(exc).__name__}: {exc}")
     rs = pead_plus.darvas_sector_rs(heat)
     out = {"rev": DARVAS_REV, "asOf": latest, "at": iso_now(), "scanned": scanned, "seconds": round(time.time() - started),
            "sessions": [d["date"].isoformat() for d in days[-pead_plus.DARVAS_KEEP_SESSIONS:]],
-           "sectorRs": rs, "rows": pead_plus.darvas_finish(rows, rs)}
+           "sectorRs": rs, "rows": pead_plus.darvas_finish(rows, rs),
+           "backtest": pead_plus.darvas_backtest_summary(bt_trades)}
     json_dump_atomic(DARVAS_PATH, out)
     print(f"Darvas radar: {len(rows)} stocks from {scanned} scanned in {out['seconds']}s (as of {latest})")
     return out
@@ -9268,6 +9278,17 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
         darvas = darvas_scan(store, items, sector_heat)
     except Exception as exc:
         print(f"Darvas radar skipped: {type(exc).__name__}: {exc}")
+    try:                                                              # 2.9.88 Darvas safety checks (every run)
+        if darvas and darvas.get("rows"):
+            nxt_dv = next_results_for(store, [r.get("symbol") for r in darvas["rows"]], now_ist().date())
+            for r_ in darvas["rows"]:
+                r_["surveillance"] = surveillance_for(r_.get("symbol"))
+                r_["nextResult"] = nxt_dv.get(normalize_symbol(r_.get("symbol")))
+                r_["noEntry"] = pead_plus.darvas_no_entry(r_) or None
+                if r_["noEntry"] and r_.get("entry") is not None:
+                    r_["blockedEntry"], r_["entry"] = r_["entry"], None
+    except Exception as exc:
+        print(f"Darvas safety checks skipped: {type(exc).__name__}: {exc}")
     try:                                                              # 2.9.71 shadow portfolio
         slog = _eod_read(SHADOW_LOG_PATH) or {} if SHADOW_LOG_PATH.exists() else {}
         if pead_plus.shadow_update(slog, items, now_ist().date()):
