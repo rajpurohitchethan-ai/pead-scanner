@@ -522,8 +522,24 @@
     ['risk5', 'Risk up to 5%', it => num(grade(it).riskNowPct) !== null && grade(it).riskNowPct <= 5],
     ['high', 'Near 52-week high', it => num(it.priceContext?.distanceFrom52wHighPct) !== null && it.priceContext.distanceFrom52wHighPct >= -10],
     ['fav', 'Sector not out of favour', it => !['OUT_OF_FAVOUR', 'DETERIORATING'].includes(P(it).favour?.status)],
-    ['nothold', 'Hide my trades', it => !heldPos(it)]
+    ['nothold', 'Hide my trades', it => !heldPos(it)],
+    ['freesec', 'Sector free (one per sector)', it => !heldSectors().has(secOf(it))]
   ];
+  // 2.9.85 (owner: "create a sector option in screener"): pick one sector, then optionally one industry in it.
+  const secOf = it => (it.sector && it.sector !== '-' ? it.sector : P(it).sectorKey) || 'Other';
+  const indOf = it => {                                            // NSE mixes 'HOSPITAL' and 'Hospital'
+    const x = it.industry && it.industry !== '-' ? String(it.industry).trim() : 'Other';
+    return x === x.toUpperCase() ? x.toLowerCase().replace(/(^|[\s&(/-])\w/g, c => c.toUpperCase()) : x;
+  };
+  function heldSectors() {                                         // sector -> the open trades in it
+    const by = new Map((S.data?.items || []).map(it => [String(it.symbol).toUpperCase(), it]));
+    const m = new Map();
+    for (const p of S.data?.positions || []) {
+      const it = by.get(String(p.symbol).toUpperCase()), sec = it ? secOf(it) : p.sector;
+      if (sec) m.set(sec, [...(m.get(sec) || []), p.symbol]);
+    }
+    return m;
+  }
   const scrLast = it => num(P(it).live?.price) ?? num(it.priceContext?.lastClose);
   const SCR_COLS = [
     ['sym', 'Stock', it => it.symbol, 'text'],
@@ -545,13 +561,23 @@
   ];
   function scrState() {
     if (!S.scr) { let f = {}; try { f = JSON.parse(store.get('scr', '{"alive":true}')) || {}; } catch (e) { f = { alive: true }; }
-      S.scr = { f, sort: store.get('scrSort', 'grade'), dir: store.get('scrDir', 'desc'), shown: 60 }; }
+      S.scr = { f, sort: store.get('scrSort', 'grade'), dir: store.get('scrDir', 'desc'), shown: 60,
+                sec: store.get('scrSec', ''), ind: store.get('scrInd', '') }; }
     return S.scr;
   }
   function viewScreen() {
     const st = scrState();
     const base = declared().filter(it => P(it).grade && liquidOk(it)).filter(matches);
-    let list = base.filter(it => SCR_FILTERS.every(([k, , fn]) => !st.f[k] || fn(it)));
+    const chipped = base.filter(it => SCR_FILTERS.every(([k, , fn]) => !st.f[k] || fn(it)));
+    const held = heldSectors();
+    const secCount = new Map(), allSecs = [...new Set(base.map(secOf))].sort((a, b) => a.localeCompare(b));
+    chipped.forEach(it => secCount.set(secOf(it), (secCount.get(secOf(it)) || 0) + 1));
+    if (st.sec && !allSecs.includes(st.sec)) st.sec = st.ind = '';
+    const inSec = chipped.filter(it => !st.sec || secOf(it) === st.sec);
+    const indCount = new Map(), allInds = st.sec ? [...new Set(base.filter(it => secOf(it) === st.sec).map(indOf))].sort((a, b) => a.localeCompare(b)) : [];
+    inSec.forEach(it => indCount.set(indOf(it), (indCount.get(indOf(it)) || 0) + 1));
+    if (st.ind && !allInds.includes(st.ind)) st.ind = '';
+    let list = inSec.filter(it => !st.ind || indOf(it) === st.ind);
     const col = SCR_COLS.find(c => c[0] === st.sort) || SCR_COLS[1], sgn = st.dir === 'asc' ? 1 : -1;
     list = list.slice().sort((a, b) => {
       const x = col[2](a), y = col[2](b);
@@ -559,11 +585,17 @@
       if (y === null || y === undefined) return -1;
       return (col[3] === 'text' ? String(x).localeCompare(String(y)) : x - y) * sgn || grade(b).score - grade(a).score;
     });
-    const n = SCR_FILTERS.filter(([k]) => st.f[k]).length;
+    const n = SCR_FILTERS.filter(([k]) => st.f[k]).length + (st.sec ? 1 : 0) + (st.ind ? 1 : 0);
+    const secFav = st.sec ? (base.find(it => secOf(it) === st.sec && P(it).favour?.status) ? P(base.find(it => secOf(it) === st.sec && P(it).favour?.status)).favour.status : null) : null;
+    const opt = (v, label, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(label)}</option>`;
+    const picker = `<div class="scr-pick">
+        <label><span>Sector</span><select class="scr-sel" data-scrsel="sec" aria-label="Sector">${opt('', `All sectors (${chipped.length})`, !st.sec)}${allSecs.map(x => opt(x, `${x} (${secCount.get(x) || 0})${held.has(x) ? ' · held' : ''}`, st.sec === x)).join('')}</select></label>
+        ${st.sec ? `<label><span>Industry</span><select class="scr-sel" data-scrsel="ind" aria-label="Industry">${opt('', `All in ${st.sec} (${inSec.length})`, !st.ind)}${allInds.map(x => opt(x, `${x} (${indCount.get(x) || 0})`, st.ind === x)).join('')}</select></label>` : ''}
+      </div>${st.sec ? `<p class="note scr-secnote">${held.has(st.sec) ? `<span class="tag watch">You hold ${esc(held.get(st.sec).join(', '))} here</span> One trade per sector: a new one in ${esc(st.sec)} breaks that rule.` : `<span class="tag go">No open trade here</span> A new trade in ${esc(st.sec)} keeps one per sector.`}${secFav && FAV[secFav] ? ` Sector favour: <b>${esc(FAV[secFav][0])}</b>.` : ''}</p>` : ''}`;
     const cell = (it, k) => {
       const pl = P(it).plan || {}, g = grade(it), h = P(it).hands, sg = px(it).stage, last = scrLast(it), e = num(pl.entry), sl = num(pl.sl), s = sig(it);
       switch (k) {
-        case 'sym': return `<td class="scr-sym"><b>${esc(it.symbol)}</b>${heldPos(it) ? ' <span class="tag go">held</span>' : ''}<span>${esc(P(it).sectorKey || it.sector || '')}</span></td>`;
+        case 'sym': return `<td class="scr-sym"><b>${esc(it.symbol)}</b>${heldPos(it) ? ' <span class="tag go">held</span>' : ''}<span>${esc(st.sec ? indOf(it) : secOf(it))}</span></td>`;
         case 'grade': return `<td><span class="gpill g${g.tier}">${g.tier} ${g.score}</span></td>`;
         case 'rs': { const r = num(P(it).rsRating); return `<td class="n">${r === null ? '—' : `<b class="${r >= 80 ? 'up' : r < 40 ? 'down' : ''}">${r}</b>`}</td>`; }
         case 'signal': return `<td><span class="tag ${s[1]}">${esc(s[0])}</span></td>`;
@@ -586,7 +618,7 @@
       const open = S.open.has(it.eventId);
       return `<tr class="scr-row" role="button" tabindex="0" aria-expanded="${open}" data-id="${esc(it.eventId)}">${SCR_COLS.map(c => cell(it, c[0])).join('')}</tr>${open ? `<tr class="scr-detail"><td colspan="${SCR_COLS.length}"><div class="scr-detail-in">${radarLevels(it)}${card(it)}</div></td></tr>` : ''}`;
     }).join('');
-    return `<div class="scr-chips" role="group" aria-label="Quick filters">${SCR_FILTERS.map(([k, label]) => `<button type="button" class="scr-chip" data-scr="${k}" aria-pressed="${!!st.f[k]}">${label}</button>`).join('')}${n ? '<button type="button" class="scr-chip clear" data-scr="__clear">Clear</button>' : ''}</div>
+    return `${picker}<div class="scr-chips" role="group" aria-label="Quick filters">${SCR_FILTERS.map(([k, label]) => `<button type="button" class="scr-chip" data-scr="${k}" aria-pressed="${!!st.f[k]}">${label}</button>`).join('')}${n ? '<button type="button" class="scr-chip clear" data-scr="__clear">Clear</button>' : ''}</div>
       <p class="note"><b>${list.length}</b> of ${base.length} liquid results${n ? ` match ${n} filter${n > 1 ? 's' : ''}` : ''}. Tap a column to sort, tap a stock for its plan and chart. Swipe the table sideways for more columns.</p>
       ${copyBar(list, 'screen')}
       ${list.length ? `<div class="tscroll scr-wrap"><table class="scr"><thead><tr>${SCR_COLS.map(c => `<th data-scrsort="${c[0]}" role="button" tabindex="0" aria-sort="${st.sort === c[0] ? (st.dir === 'asc' ? 'ascending' : 'descending') : 'none'}">${c[1]}${st.sort === c[0] ? (st.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
@@ -962,6 +994,13 @@
       ${noteBlock(S.data.marketNote, 'Market tonight')}<h4>Market &amp; policy headlines</h4>${headlines(g.news, 'No headlines found.')}</section>`;
   }
   document.addEventListener('change', e => {
+    const ss = e.target.closest?.('.scr-sel');
+    if (ss) {                                                       // 2.9.85 Screener sector / industry
+      const st = scrState(), y = window.scrollY;
+      if (ss.dataset.scrsel === 'sec') { st.sec = ss.value; st.ind = ''; } else st.ind = ss.value;
+      st.shown = 60; store.set('scrSec', st.sec); store.set('scrInd', st.ind);
+      render(); window.scrollTo(0, y); return;
+    }
     const q = e.target.closest?.('.pos-qty');
     if (!q) return;
     try { localStorage.setItem('qty:' + q.dataset.sym, q.value || ''); } catch (err) { /* storage blocked */ }
@@ -1148,7 +1187,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.84';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.85';   // must match the engine version (install check)
   function installBanner() {
     const d = S.data || {}, ic = (d.health || {}).installCheck || {};
     const engine = ic.engine || (String(d.version || '').match(/(\d+\.\d+\.\d+)\s*$/) || [])[1];
@@ -1275,7 +1314,7 @@
     const sc = e.target.closest('[data-scr]');
     if (sc) {
       const st = scrState(), k = sc.dataset.scr;
-      if (k === '__more') st.shown += 60; else { if (k === '__clear') st.f = {}; else st.f[k] = !st.f[k]; st.shown = 60; store.set('scr', JSON.stringify(st.f)); }
+      if (k === '__more') st.shown += 60; else { if (k === '__clear') { st.f = {}; st.sec = st.ind = ''; store.set('scrSec', ''); store.set('scrInd', ''); } else st.f[k] = !st.f[k]; st.shown = 60; store.set('scr', JSON.stringify(st.f)); }
       const cl = document.querySelector('.scr-chips')?.scrollLeft || 0, y = window.scrollY;
       render(); const c2 = document.querySelector('.scr-chips'); if (c2) c2.scrollLeft = cl; window.scrollTo(0, y); return;
     }
