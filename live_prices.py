@@ -115,6 +115,9 @@ def pretrade_problems(page: dict, it: dict, price: float | None, now: datetime |
             out.append(f"{(price / entry - 1) * 100:.1f}% above the trigger (max {MAX_ABOVE_TRIGGER_PCT:.0f}%)")
     if price is not None and sl is not None and price > sl and (price - sl) / price * 100 > MAX_RISK_PCT:
         out.append(f"risk {(price - sl) / price * 100:.1f}% to the stop (max {MAX_RISK_PCT:.0f}%)")
+    sv = plus.get("surveillance") or {}                                   # 2.9.87
+    if sv.get("tags"):
+        out.append(("exchange surveillance: " if sv.get("level") == "BLOCK" else "exchange caution: ") + ", ".join(sv["tags"]))
     if ((page.get("regime") or {}).get("label")) == "RISK-OFF":
         out.append("market is risk-off: half size at most")
     now = now or datetime.now(IST)
@@ -285,9 +288,69 @@ def push(now: datetime) -> None:
     print("Push failed after 5 attempts.")
 
 
+# ---------------------------------------------------------------------------
+# 2.9.87 (owner: "alert when the system breaks"): the live job reports its own
+# failures and a page that stopped updating. Each health key is sent once a day.
+# ---------------------------------------------------------------------------
+PAGE_STALE_MIN = int(os.getenv("PAGE_STALE_MIN", "90"))
+FAIL_ROUNDS = 3
+
+
+def page_age_min(page: dict, now: datetime) -> float | None:
+    try:
+        t = datetime.fromisoformat(str(page.get("generatedAt")).replace("Z", "+00:00"))
+        return (now - t).total_seconds() / 60
+    except (TypeError, ValueError):
+        return None
+
+
+def health_messages(now: datetime, page: dict, fails: int, last_error: str = "") -> list[tuple[str, str, str, str]]:
+    """Pure: (key, title, body, prio) for the live job's own health."""
+    out = []
+    age = page_age_min(page, now)
+    if age is not None and age > PAGE_STALE_MIN and market_open(now):
+        out.append(("health:page", "PEAD page not updating",
+                    f"The scan last published {age / 60:.1f} hours ago. Results, plans and stops on the page are old; "
+                    "check the scan before trading on it.", "high"))
+    if fails >= FAIL_ROUNDS:
+        out.append(("health:prices", "Live prices failing",
+                    f"{fails} price checks in a row failed ({last_error or 'unknown error'}). Exit and entry alerts are not "
+                    "running until it recovers.", "high"))
+    return out
+
+
+def _sent_today() -> set[str]:
+    try:
+        prev = json.loads(LIVE_PATH.read_text(encoding="utf-8")).get("alerts") or {}
+        if prev.get("date") == datetime.now(IST).date().isoformat():
+            return set(prev.get("sent") or [])
+    except (OSError, ValueError, AttributeError):
+        pass
+    return set()
+
+
+def report_once(key: str, title: str, body: str, topic: str | None) -> None:
+    """A health message outside the price loop, once a day (recorded in live.json)."""
+    sent = _sent_today()
+    if key in sent or not (topic or tg.configured()):
+        return
+    if send_alerts([(key, title, body, "high")], sent, topic):
+        try:
+            doc = json.loads(LIVE_PATH.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            doc = {}
+        doc["alerts"] = {"date": datetime.now(IST).date().isoformat(), "sent": sorted(sent | {key})}
+        LIVE_PATH.write_text(json.dumps(doc, separators=(",", ":")) + "\n", encoding="utf-8")
+        push(datetime.now(IST))
+
+
 def main() -> int:
     if not p.upstox_token():
         print("UPSTOX_TOKEN is not set: no live prices.")
+        if market_open(datetime.now(IST)):
+            report_once("health:upstox-missing", "Live prices off: no Upstox token",
+                        "The UPSTOX_TOKEN secret is empty, so live prices and exit / entry alerts are off. "
+                        "Add a new token in the repo's Actions secrets.", (os.getenv("NTFY_TOPIC") or "").strip() or None)
         return 0
     started = time.time()
     watch, loaded = watch_list(), time.time()
@@ -299,6 +362,7 @@ def main() -> int:
             sent = set(prev.get("sent") or [])
     except (OSError, ValueError, AttributeError):
         pass
+    fails, last_error = 0, ""
     print(f"Watching {len(watch)} stocks. Phone alerts: {'on' if topic else 'off (NTFY_TOPIC not set)'}.")
     if (topic or tg.configured()) and "hello" not in sent:                       # 2.9.67: one quiet "alerts are running" a day
         held = len((_PAGE or {}).get("positions") or [])
@@ -330,8 +394,9 @@ def main() -> int:
             watch, loaded = watch_list() or watch, time.time()
         try:
             prices = p.upstox_ltp(list(watch.items()))
+            fails, last_error = 0, ""
             if topic or tg.configured():
-                new = send_alerts(alerts_for(_PAGE, prices), sent, topic)
+                new = send_alerts(alerts_for(_PAGE, prices) + health_messages(now, _PAGE, 0), sent, topic)
                 if new:
                     sent.update(new)
                     print(f"{now:%H:%M} IST: alerts sent: {', '.join(new)}")
@@ -340,9 +405,15 @@ def main() -> int:
             push(now)
         except PermissionError as exc:
             print(f"{exc}. Stopping.")
+            report_once("health:upstox-token", "Live prices stopped: Upstox token rejected",
+                        "Upstox refused the token (expired or revoked), so live prices and exit / entry alerts stopped. "
+                        "Create a new token and update the UPSTOX_TOKEN secret.", topic)
             return 1
         except Exception as exc:
             print(f"{now:%H:%M} IST: {type(exc).__name__}: {exc}")
+            fails, last_error = fails + 1, type(exc).__name__
+            if topic or tg.configured():
+                sent.update(send_alerts(health_messages(now, _PAGE, fails, last_error), sent, topic))
         wait_until = time.time() + max(30, EVERY - (time.time() - started) % EVERY)
         while time.time() < wait_until:                     # 2.9.74: answer Telegram buttons within seconds
             if not tg.configured():

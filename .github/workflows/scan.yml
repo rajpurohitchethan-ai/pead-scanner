@@ -102,6 +102,8 @@ jobs:
           SOURCE_DELAY_SEC: "1.25"
           UPSTOX_TOKEN: ${{ secrets.UPSTOX_TOKEN }}   # 2.9.59: read-only live prices; never printed
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}       # 2.9.69: market regime push; never printed
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}   # 2.9.87: system / holding alerts; never printed
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           APPROVE="${{ github.event.inputs.approve_baseline || '' }}"
           if [ "${{ github.event.inputs.force_publish || 'false' }}" = "true" ]; then
@@ -197,3 +199,14 @@ jobs:
             done
             [ "$busy" -eq 0 ] && gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/live.yml/dispatches" -f ref="${GITHUB_REF_NAME}" && echo "Live price job started." || true
           fi
+
+      # 2.9.87: one phone message when the scan starts failing, one when it works again.
+      - name: Tell the owner when the scan breaks or recovers
+        if: always() && (github.event_name == 'schedule' || github.event.inputs.mode == 'run' || github.event.inputs.mode == '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_STATUS: ${{ job.status }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python health_watch.py || true

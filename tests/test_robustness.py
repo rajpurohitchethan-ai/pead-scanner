@@ -4748,3 +4748,136 @@ class HeldTradeStaysOnDashboardTests(unittest.TestCase):
                 self.assertFalse(p.dashboard_activity(self._ev("GROWW", "2026-08-01", end="2026-06-30"), today))
                 # within the window nothing changes
                 self.assertTrue(p.dashboard_activity(self._ev("TCS", "2026-11-10"), today))
+
+
+class SurveillanceTests(unittest.TestCase):
+    """2.9.87: NSE ASM / GSM / ESM lists and price bands (owner: "surveillance and circuit-limit check")."""
+    ASM = {"longterm": {"data": [{"symbol": "AAA", "asmSurvIndicator": "Stage I", "survCode": "LTASM - I (13)"},
+                                 {"symbol": "CCC", "asmSurvIndicator": "Stage II", "survCode": "LTASM - II (14)"}]},
+           "shortterm": {"data": []}}
+    GSM = [{"symbol": "BBB", "survCode": "IBC I & GSM 0 (58)", "survDesc": "ASM IBC Stage I and GSM Stage 0"}]
+    ESM = [{"symbol": "EEE", "esmSurvIndicator": "Stage II", "survCode": "ESM - II (35)"}]
+    CSV = ("Symbol,Series,Security Name,Band,Remarks\nAAA,EQ,A,5,-\nFFF,EQ,F,2,-\nGGG,EQ,G,20,-\n"
+           "HHH,EQ,H,No Band,-\nIII,BE,I,10,-\n")
+
+    def test_parse_and_levels(self):
+        import pead_plus
+        m = pead_plus.parse_surveillance(self.ASM, self.GSM, self.ESM, self.CSV)
+        self.assertNotIn("GGG", m)                                       # 20% band: nothing notable
+        self.assertNotIn("HHH", m)
+        lv = {k: (pead_plus.surveillance_view(v) or {}).get("level") for k, v in m.items()}
+        self.assertEqual(lv, {"AAA": "WARN", "CCC": "BLOCK", "BBB": "BLOCK", "EEE": "BLOCK", "FFF": "BLOCK", "III": "WARN"})
+        self.assertEqual(m["BBB"]["gsmStage"], 0)
+        self.assertIn("5% price band", pead_plus.surveillance_view(m["AAA"])["tags"])
+        self.assertIsNone(pead_plus.surveillance_view(None))
+
+    def test_map_from_file_merges_parts(self):
+        import pead_plus
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "surveillance.json"
+            path.write_text(json.dumps({"parts": {
+                "band": {"symbols": pead_plus.parse_surveillance(sec_list=self.CSV)},
+                "asm": {"symbols": pead_plus.parse_surveillance(asm=self.ASM)}}}), encoding="utf-8")
+            with mock.patch.object(p, "SURVEILLANCE_PATH", path):
+                p._SURV_MEMO.clear()
+                v = p.surveillance_for("AAA")
+                self.assertEqual(v["level"], "WARN")
+                self.assertEqual(set(v["tags"]), {"Long-term ASM stage 1", "5% price band"})
+                self.assertIsNone(p.surveillance_for("ZZZ"))
+            p._SURV_MEMO.clear()
+
+    def test_pretrade_names_it(self):
+        import live_prices as lp
+        it = {"symbol": "AAA", "plus": {"plan": {"entry": 100, "sl": 95}, "grade": {"tier": "A"}, "liquidity": {"pass": True},
+                                        "surveillance": {"level": "WARN", "tags": ["5% price band"]}}}
+        from datetime import datetime as _d
+        out = lp.pretrade_problems({"positions": []}, it, 101, _d(2026, 12, 1, 15, 20, tzinfo=lp.IST))
+        self.assertIn("exchange caution: 5% price band", out)
+
+
+class SystemHealthAlertTests(unittest.TestCase):
+    """2.9.87: phone messages when the system breaks, after 2 runs in a row; one 'fixed' message."""
+
+    def test_problems(self):
+        import pead_plus
+        from datetime import date as _d
+        h = {"installCheck": {"ok": True, "nseLibrary": {"ok": False, "version": "1.1.0", "missing": ["financial_results"]}},
+             "sources": {"NSE_PRICE": {"ok": 0, "failed": 417}, "YAHOO_PRICE": {"ok": 1, "failed": 45}, "NSE": {"ok": 90, "failed": 10}}}
+        out = pead_plus.system_problems(h, {"asOf": "2026-11-27"}, _d(2026, 11, 27))
+        self.assertEqual(set(out), {"nselib", "source:NSE_PRICE"})          # Yahoo is a fallback; NSE at 90% is fine
+        self.assertIn("index", pead_plus.system_problems({}, {"asOf": "2026-11-10"}, _d(2026, 11, 27)))
+
+    def test_confirm_then_fixed(self):
+        import pead_plus
+        msgs, st = pead_plus.health_alert_step({}, {"nselib": "NSE broken."}, "2026-11-26T16:46:00Z")
+        self.assertEqual(msgs, [])                                       # one run: could be a blip
+        msgs, st = pead_plus.health_alert_step(st, {"nselib": "NSE broken."}, "2026-11-26T17:10:00Z")
+        self.assertEqual(len(msgs), 1)
+        self.assertEqual(msgs[0][0], "PEAD system problem")
+        msgs, st = pead_plus.health_alert_step(st, {"nselib": "NSE broken."}, "2026-11-26T17:40:00Z")
+        self.assertEqual(msgs, [])                                       # not repeated
+        msgs, st = pead_plus.health_alert_step(st, {}, "2026-11-27T09:00:00Z")
+        self.assertEqual([m[0] for m in msgs], ["PEAD system fixed"])
+        self.assertEqual(st, {})
+
+    def test_scan_transition(self):
+        import health_watch as hw
+        self.assertEqual(hw.transition("failure", "success", ["Run persistent event engine"])[0], "PEAD scan failed")
+        self.assertIsNone(hw.transition("failure", "failure", []))      # still failing: no repeat
+        self.assertEqual(hw.transition("success", "failure", [])[0], "PEAD scan working again")
+        self.assertIsNone(hw.transition("success", "success", []))
+
+    def test_live_job_health(self):
+        import live_prices as lp
+        from datetime import datetime as _d
+        now = _d(2026, 12, 1, 11, 0, tzinfo=lp.IST)
+        old = {"generatedAt": "2026-12-01T02:00:00Z"}                    # 07:30 IST: 3.5 hours old
+        keys = [k for k, *_ in lp.health_messages(now, old, 0)]
+        self.assertEqual(keys, ["health:page"])
+        fresh = {"generatedAt": "2026-12-01T05:10:00Z"}
+        self.assertEqual(lp.health_messages(now, fresh, 2), [])
+        self.assertEqual([k for k, *_ in lp.health_messages(now, fresh, 3, "Timeout")], ["health:prices"])
+        import telegram_bot as tg
+        self.assertEqual(tg.buttons_for("health:page"), [])
+
+
+class HoldingRiskTests(unittest.TestCase):
+    """2.9.87: next result date of a held stock and surveillance on a holding."""
+
+    def test_sessions_and_view(self):
+        import pead_plus
+        from datetime import date as _d
+        self.assertEqual(p.trading_sessions_between(_d(2026, 12, 4), _d(2026, 12, 7)), 1)   # Fri -> Mon
+        v = pead_plus.next_result_view("2027-01-14", _d(2027, 1, 7), 5)
+        self.assertTrue(v["warn"])
+        self.assertFalse(pead_plus.next_result_view("2027-01-14", _d(2027, 1, 1), 9)["warn"])
+        self.assertIsNone(pead_plus.next_result_view("2026-10-14", _d(2027, 1, 1), 0))
+
+    def test_messages_once_and_last_reminder(self):
+        pos = [{"symbol": "GROWW", "initialStop": 180, "nextResult": {"date": "2027-01-14", "sessions": 5, "warn": True},
+                "surveillance": {"level": "WARN", "tags": ["5% price band"], "text": "Exchange caution: 5% price band."}},
+               {"symbol": "DCI", "nextResult": {"date": "2027-02-10", "sessions": 30, "warn": False}}]
+        out, keep = p.holding_risk_messages(pos, [])
+        self.assertEqual([k for k, *_ in out], ["GROWW:surv:5% price band", "GROWW:result:2027-01-14"])
+        out2, keep2 = p.holding_risk_messages(pos, keep)
+        self.assertEqual(out2, [])                                        # sent once
+        pos[0]["nextResult"]["sessions"] = 1
+        out3, _ = p.holding_risk_messages(pos, keep2)
+        self.assertEqual([k for k, *_ in out3], ["GROWW:result:2027-01-14:last"])
+
+    def test_held_next_results_from_store(self):
+        from datetime import date as _d
+        evs = [{"security": {"nseSymbol": "GROWW"}, "f": {"results_released": False, "result_date": "2027-01-14"}},
+               {"security": {"nseSymbol": "GROWW"}, "f": {"results_released": True, "result_date": "2026-10-14"}},
+               {"security": {"nseSymbol": "TCS"}, "f": {"results_released": False, "result_date": "2027-01-09"}}]
+
+        class FakeStore:
+            def all(self):
+                return evs
+
+            def value(self, e, k):
+                return e["f"].get(k)
+        with mock.patch.object(p, "held_symbols", return_value=frozenset({"GROWW"})):
+            out = p.held_next_results(FakeStore(), _d(2026, 12, 1))
+        self.assertEqual(list(out), ["GROWW"])
+        self.assertEqual(out["GROWW"]["date"], "2027-01-14")

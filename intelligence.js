@@ -75,7 +75,7 @@
     ENTRY_BREAKOUT: ['Breakout entry triggered', 'go'], ENTRY_TRIGGERED: ['In trade: entry triggered', 'go'], NEAR_ENTRY: ['Near entry', 'go'],
     PULLBACK_ZONE: ['In pullback zone', 'go'], WATCH: ['Watching the base', 'watch'],
     EXTENDED: ['Extended, wait for pullback', 'watch'], RISK_TOO_WIDE: ['Stop too wide', 'watch'],
-    WAIT_CONCALL: ['Waiting for concall', 'watch'], BELOW_MCAP: ['Below ₹1,000 Cr: not tradable', 'no'],
+    WAIT_CONCALL: ['Waiting for concall', 'watch'], BELOW_MCAP: ['Below ₹1,000 Cr: not tradable', 'no'], SURVEILLANCE: ['Exchange surveillance: no entry', 'no'],
     NO_ENTRY: ['No entry', 'no'], DATA_PENDING: ['Data pending', 'pending'],
     WAIT_REACTION: ['Awaiting reaction session', 'pending'], WAIT_RESULT: ['Awaiting result', 'pending'],
   };
@@ -329,6 +329,17 @@
     return `<div class="tnote"><div class="tnote-h"><span class="tag ${tone}">Concall ${esc(v.verdict.toLowerCase())}</span><span class="meta">${dt(v.date)}${v.source ? ` · <a href="${esc(v.source)}" target="_blank" rel="noopener">source</a>` : ''}</span></div>
       ${v.summary ? `<p>${esc(v.summary)}</p>` : ''}${(v.points || []).length ? `<ul class="wl">${v.points.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${v.guidance ? `<p class="meta">Guidance: ${esc(v.guidance)}</p>` : ''}</div>`;
   }
+  // 2.9.87: NSE surveillance (ASM / GSM / ESM) and tight price bands: a stop may not fill on a locked day.
+  function survLine(sv) {
+    if (!sv) return '';
+    return `<p class="meta smart"><span class="tag ${sv.level === 'BLOCK' ? 'bad' : 'warn'}">${sv.level === 'BLOCK' ? 'Exchange surveillance' : 'Exchange caution'}</span> ${esc(String(sv.text || '').replace(/^Exchange (surveillance|caution): /, ''))}</p>`;
+  }
+  // 2.9.87: the next announced result of a stock you hold.
+  function nextResultLine(nr) {
+    if (!nr) return '';
+    const when = nr.sessions === 1 ? 'next session' : nr.sessions !== null && nr.sessions !== undefined ? `in ${nr.sessions} sessions` : `in ${nr.days} days`;
+    return `<p class="meta smart"><span class="tag ${nr.warn ? 'bad' : ''}">Results ${dt(nr.date)}</span> ${esc(when)}.${nr.warn ? ' A bad result can open below your stop, and the stop cannot protect a gap: decide before then (hold through it, cut half, or exit).' : ''}</p>`;
+  }
   // 2.9.72: promoter / director trades and pledges (SEBI insider-trading disclosures).
   function insiderLine(ins) {
     if (!ins || !(ins.rows || []).length) return '';
@@ -425,6 +436,7 @@
         <div class="score"><div class="v">${num(it.convictionScore) ?? '—'}</div><div class="l">conviction</div></div></div>
       <div class="tags">${(P(it).themes || []).map(t => `<span class="tag theme">${esc(t)}</span>`).join('')}${tags.join('')}</div>
       <div class="meta">Result ${dt(it.resultDate)}${it.reactionSession ? `, reaction ${it.reactionWindowStart && it.reactionWindowStart !== it.reactionSession ? dt(it.reactionWindowStart) + '–' : ''}${dt(it.reactionSession)}` : ''}${it.reactionWindowStart && it.reactionWindowStart !== it.reactionSession ? ' (filed in market hours)' : ''}${num(pc.lastClose) !== null ? `, ${p.live && num(p.live.price) !== null ? 'prev close' : 'last close'} ${inr(pc.lastClose)}${oldClose(it)}` : ''}</div>
+      ${survLine(p.surveillance)}
       ${concallLine(p.concall)}
       ${verdictLine(p.concallVerdict)}
       ${smartLine(p.smartMoney)}
@@ -487,7 +499,7 @@
 
   // 2.9.9: Radar = reaction done, setup still alive, screener watching for an entry.
   const RADAR = { ENTRY_EARLY: 0, ENTRY_PULLBACK: 0, ENTRY_BREAKOUT: 0, ENTRY_TRIGGERED: 1, NEAR_ENTRY: 1, PULLBACK_ZONE: 2, WATCH: 3,
-    RISK_TOO_WIDE: 4, EXTENDED: 5, WAIT_CONCALL: 6, BELOW_MCAP: 7 };
+    RISK_TOO_WIDE: 4, EXTENDED: 5, WAIT_CONCALL: 6, BELOW_MCAP: 7, SURVEILLANCE: 8 };
   // 2.9.14: setups below the ₹1,000 Cr minimum (or with unknown market cap) are
   // listed separately, labelled, so a live setup is never silently hidden; they
   // still do not qualify as trade candidates.
@@ -509,7 +521,7 @@
   // 2.9.49: Screener (owner request: "one page, easy to access, like a stock screener"). One sortable
   // table of every liquid declared result with quick filters. Display only: same data as the Radar.
   const SCR_FILTERS = [
-    ['alive', 'Setup alive', it => (P(it).plan?.signal in RADAR) && P(it).plan?.signal !== 'BELOW_MCAP' && !px(it).base_broken],
+    ['alive', 'Setup alive', it => (P(it).plan?.signal in RADAR) && !['BELOW_MCAP', 'SURVEILLANCE'].includes(P(it).plan?.signal) && !px(it).base_broken],
     ['ab', 'Grade A or B', it => ['A', 'B'].includes(grade(it).tier)],
     ['entry', 'Entry now', it => /^ENTRY_(EARLY|PULLBACK|BREAKOUT)$/.test(P(it).plan?.signal || '')],
     ['near', 'Near entry', it => ['NEAR_ENTRY', 'PULLBACK_ZONE'].includes(P(it).plan?.signal)],
@@ -523,6 +535,7 @@
     ['high', 'Near 52-week high', it => num(it.priceContext?.distanceFrom52wHighPct) !== null && it.priceContext.distanceFrom52wHighPct >= -10],
     ['fav', 'Sector not out of favour', it => !['OUT_OF_FAVOUR', 'DETERIORATING'].includes(P(it).favour?.status)],
     ['nothold', 'Hide my trades', it => !heldPos(it)],
+    ['nosurv', 'No exchange flags', it => !P(it).surveillance],
     ['freesec', 'Sector free (one per sector)', it => !heldSectors().has(secOf(it))]
   ];
   // 2.9.85 (owner: "create a sector option in screener"): pick one sector, then optionally one industry in it.
@@ -706,7 +719,7 @@
     return `<section class="blotter" aria-label="What each trade needs now"><div class="bl-h"><span>Trade</span><span class="r">Price</span><span>Rule now</span></div>
       ${rows.map(({ p, a }) => `<a class="bl-row" href="#t-${esc(p.symbol)}"><span class="bl-sym">${esc(p.symbol)}<small>${p.live ? 'live' : 'close'} ${p.at ? new Date(p.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : ''}</small></span>
         <span class="r n">${inr(p.last)}<small class="${cls(p.pnlPct)}">${pct(p.pnlPct)}</small></span>
-        <span class="bl-act"><b class="act ${a[1]}">${esc(a[0])}</b><small>${a[2]}</small></span></a>`).join('')}
+        <span class="bl-act"><b class="act ${a[1]}">${esc(a[0])}</b><small>${a[2]}</small>${p.nextResult?.warn ? `<small class="down">Results ${dt(p.nextResult.date)}: decide before</small>` : ''}${p.surveillance ? `<small class="down">${esc(p.surveillance.tags.join(', '))}</small>` : ''}</span></a>`).join('')}
       <p class="meta">Live prices; your rule acts on the daily close. Tap a trade for its full card.</p></section>`;
   }
   // 2.9.70: money after costs, the tax estimate and the spreadsheet export. Quantities never leave this device.
@@ -836,6 +849,7 @@
         return `<article class="card" id="t-${esc(p.symbol)}"><div class="head"><div><h2 class="sym">${esc(p.symbol)}${p.strategy === 'DARVAS' ? ' <span class="tag">Darvas</span>' : ''}</h2><div class="co">Bought ${dt(p.entryDate)} at ${inr(p.entryPrice)}</div></div>
           <div class="score"><div class="v ${cls(p.pnlPct)}">${pct(p.pnlPct)}</div><div class="l">${num(p.rNow) !== null ? num(p.rNow).toFixed(2) + 'R' : ''}</div></div></div>
           <div class="tags"><span class="tag ${st[1]}">${esc(st[0])}</span>${p.timeStop ? `<span class="tag watch" title="Advisory: ${p.sessionsHeld} sessions without reaching +1R. Not a sell signal.">Time stop: ${p.sessionsHeld} sessions</span>` : (num(p.sessionsHeld) !== null ? `<span class="tag">${p.sessionsHeld} sessions held</span>` : '')}</div>
+          ${survLine(p.surveillance)}${nextResultLine(p.nextResult)}
           <div class="meta">${priceState(!!p.live, p.at)} ${inr(p.last)}${p.live && num(p.lastClose) !== null ? ` · prev close ${inr(p.lastClose)} · <span class="${cls(dayPct(p.last, p.lastClose))}">day ${pct(dayPct(p.last, p.lastClose))}</span>` : ''}</div>
           <p class="plan-why">${esc(p.note || '')}</p>${(p.partialExits || []).map(x => `<p class="note"><b>Sold ${num(x.fraction) !== null ? Math.round(num(x.fraction) * 100) + '%' : 'part'}</b> on ${dt(x.date)} at ${inr(x.price)}.</p>`).join('')}
           ${rBar(p)}<div class="levels">${lv(p.oneRHit ? 'Sell half below (10 EMA)' : 'Stop now', inr(p.oneRHit ? p.halfStop : p.swingStop), 's')}${lv(p.oneRHit ? 'Sell rest below (20 EMA / cost)' : 'After +1R: stop at', inr(p.oneRHit ? p.restStop : p.entryPrice), 's')}
@@ -1190,7 +1204,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.86';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.87';   // must match the engine version (install check)
   function installBanner() {
     const d = S.data || {}, ic = (d.health || {}).installCheck || {};
     const engine = ic.engine || (String(d.version || '').match(/(\d+\.\d+\.\d+)\s*$/) || [])[1];

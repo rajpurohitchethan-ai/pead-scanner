@@ -54,6 +54,8 @@ def _call(method: str, payload: dict, timeout: int = 30) -> dict:
 def buttons_for(key: str) -> list[list[dict]]:
     """Inline buttons for an alert key such as 'GROWW:half' (see live_prices.alerts_for)."""
     sym, _, kind = key.partition(":")
+    if sym == "health":                                        # 2.9.87 system messages: no buttons
+        return []
     row = []
     if sym and kind:
         anchor = f"#t-{sym}" if kind in ("half", "rest", "stop", "1r") else "#darvas" if kind == "darvas" else f"#s-{sym}"

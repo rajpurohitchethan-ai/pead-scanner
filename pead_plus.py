@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.86"
+MODULE_VERSION = "2.9.87"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -3649,3 +3649,168 @@ def page_payload(intel: dict[str, Any], held: set[str] | None = None) -> tuple[d
     head = {**intel, "items": main, "pageCopy": True, "moreFile": "page-more.json", "moreCount": len(rest),
             "allCount": len(main) + len(rest)}
     return head, {"generatedAt": intel.get("generatedAt"), "version": intel.get("version"), "items": rest}
+
+
+# ---------------------------------------------------------------------------
+# 2.9.87 (owner: "1, 2 and 4"): exchange surveillance and price bands, system
+# health alerts, and the next result date of a held stock.
+# ---------------------------------------------------------------------------
+_ROMAN = {"0": 0, "I": 1, "II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6}
+
+
+def _stage(text: Any) -> int | None:
+    """'Stage II' / 'LTASM - II (14)' -> 2."""
+    m = _re.search(r"(?:stage\s*|-\s*)(0|IV|VI|V|I{1,3})\b", str(text or ""), _re.I)
+    return _ROMAN.get(m.group(1).upper()) if m else None
+
+
+def parse_surveillance(asm: Any = None, gsm: Any = None, esm: Any = None, sec_list: str | None = None) -> dict[str, dict[str, Any]]:
+    """NSE's surveillance lists (reportASM {longterm, shortterm}, reportGSM, reportESM) and the
+    daily security list (sec_list.csv: Symbol, Series, Security Name, Band, Remarks) -> one
+    record a symbol. Only notable symbols are kept: on a list, a 2% / 5% band, or BE / BZ series."""
+    out: dict[str, dict[str, Any]] = {}
+
+    def rec(sym: Any) -> dict[str, Any] | None:
+        s = str(sym or "").strip().upper()
+        return out.setdefault(s, {}) if s else None
+
+    def rows(x):
+        if isinstance(x, dict):
+            x = x.get("data", x)
+        return [r for r in (x or []) if isinstance(r, dict)] if isinstance(x, list) else []
+
+    for kind, part in (("LT", (asm or {}).get("longterm") if isinstance(asm, dict) else None),
+                       ("ST", (asm or {}).get("shortterm") if isinstance(asm, dict) else None)):
+        for r in rows(part):
+            d = rec(r.get("symbol"))
+            st = _stage(r.get("asmSurvIndicator")) or _stage(r.get("survCode"))
+            if d is not None and (d.get("asmStage") or 0) <= (st or 0):
+                d.update(asm=kind, asmStage=st, asmDesc=r.get("survDesc"))
+    for r in rows(gsm):
+        d = rec(r.get("symbol"))
+        if d is not None:
+            m = _re.search(r"GSM\s*(?:stage\s*)?-?\s*(0|IV|VI|V|I{1,3})\b", str(r.get("survCode") or ""), _re.I)
+            d.update(gsm=True, gsmStage=_ROMAN.get(m.group(1).upper()) if m else None, gsmDesc=r.get("survDesc"),
+                     ibc="IBC" in str(r.get("survCode") or "").upper())
+    for r in rows(esm):
+        d = rec(r.get("symbol"))
+        if d is not None:
+            d.update(esm=True, esmStage=_stage(r.get("esmSurvIndicator")) or _stage(r.get("survCode")), esmDesc=r.get("survDesc"))
+    if sec_list:
+        import csv as _csv, io as _io
+        best: dict[str, tuple[int, str]] = {}
+        for r in _csv.DictReader(_io.StringIO(sec_list)):
+            r = {str(k or "").strip().lower(): str(v or "").strip() for k, v in r.items()}
+            sym, series, band = r.get("symbol", "").upper(), r.get("series", "").upper(), r.get("band", "")
+            if not sym or series not in ("EQ", "BE", "BZ"):
+                continue
+            b = int(band) if band.isdigit() else 100                     # 'No Band' = no limit
+            if sym not in best or (series == "EQ") > (best[sym][1] == "EQ"):
+                best[sym] = (b, series)
+        for sym, (b, series) in best.items():
+            if b <= 5 or series in ("BE", "BZ"):
+                rec(sym).update(band=b if b <= 20 else None, series=series)
+    return {k: v for k, v in out.items() if v}
+
+
+def surveillance_view(rec: dict[str, Any] | None) -> dict[str, Any] | None:
+    """One record (parse_surveillance) -> {level: BLOCK | WARN, tags, text}. BLOCK (no new
+    entry; owner-approved 30 Nov 2026): any GSM or ESM stage, long-term / short-term ASM
+    stage II+, a 2% price band, BZ series. WARN: ASM stage I, a 5% band, BE series."""
+    if not rec:
+        return None
+    block, warn = [], []
+    if rec.get("gsm"):
+        block.append("GSM" + (f" stage {rec['gsmStage']}" if rec.get("gsmStage") is not None else "") + (" (insolvency)" if rec.get("ibc") else ""))
+    if rec.get("esm"):
+        block.append("ESM" + (f" stage {rec['esmStage']}" if rec.get("esmStage") else ""))
+    if rec.get("asm"):
+        st = rec.get("asmStage") or 1
+        (block if st >= 2 else warn).append(f"{'Long' if rec['asm'] == 'LT' else 'Short'}-term ASM stage {st}")
+    band = rec.get("band")
+    if band is not None and band <= 2:
+        block.append(f"{band}% price band")
+    elif band is not None and band <= 5:
+        warn.append(f"{band}% price band")
+    if rec.get("series") == "BZ":
+        block.append("BZ series (trade-for-trade, non-compliant)")
+    elif rec.get("series") == "BE":
+        warn.append("BE series (trade-for-trade: delivery only)")
+    if not block and not warn:
+        return None
+    tags = block + warn
+    if block:
+        text = (f"Exchange surveillance: {', '.join(tags)}. Higher margins, trade-for-trade or a tight daily "
+                "limit: a stop may not fill if it locks at the lower limit. No new entry.")
+    else:
+        text = (f"Exchange caution: {', '.join(tags)}. A tight daily limit or extra margin: "
+                "a stop can take more than a day to fill.")
+    return {"level": "BLOCK" if block else "WARN", "tags": tags, "text": text}
+
+
+CORE_SOURCES = ("NSE", "BSE", "NSE_PRICE", "NSE_INDEX", "NSE_XBRL", "BSE_PRICE")
+SOURCE_MIN_CALLS = 20
+SOURCE_MIN_OK_SHARE = 0.2
+
+
+def system_problems(health: dict[str, Any], regime: dict[str, Any] | None, today: date) -> dict[str, str]:
+    """Problems that mean the system itself is broken (not a data gap in one company):
+    key -> plain message. Read from the run's health block."""
+    out: dict[str, str] = {}
+    ic = health.get("installCheck") or {}
+    if ic.get("ok") is False:
+        out["release"] = f"Files from different releases (pead_plus {ic.get('pead_plus')}, engine {ic.get('engine')})."
+    nl = ic.get("nseLibrary") or {}
+    if nl.get("ok") is False:
+        out["nselib"] = f"NSE library {nl.get('version')} lacks {', '.join(nl.get('missing') or [])}: NSE data stops."
+    for name in CORE_SOURCES:
+        s = (health.get("sources") or {}).get(name) or {}
+        ok, bad = int(s.get("ok") or 0), int(s.get("failed") or 0)
+        if ok + bad >= SOURCE_MIN_CALLS and ok / (ok + bad) < SOURCE_MIN_OK_SHARE:
+            out[f"source:{name}"] = f"{name} calls failing: {ok} worked, {bad} failed in the last run."
+    for name, why in ((health.get("runGuard") or {}).get("sourcesDown") or {}).items():
+        out.setdefault(f"down:{name}", f"{name} switched off during the run ({why}).")
+    as_of = None
+    try:
+        as_of = date.fromisoformat(str((regime or {}).get("asOf"))[:10])
+    except Exception:
+        pass
+    if as_of is None or (today - as_of).days > 4:
+        out["index"] = f"Market index data is old (last {(regime or {}).get('asOf') or 'none'}): regime and RS are stale."
+    return out
+
+
+HEALTH_CONFIRM_RUNS = 2      # a problem must show in 2 runs in a row before a message (no alert on a one-off blip)
+
+
+def health_alert_step(state: dict[str, Any] | None, problems: dict[str, str], now_iso: str) -> tuple[list[tuple[str, str, str]], dict[str, Any]]:
+    """Pure: (state from the last run, this run's problems) -> ([(title, body, prio)], new state).
+    A problem is reported once, after it shows in HEALTH_CONFIRM_RUNS runs in a row; a reported
+    problem that is gone gets one 'fixed' message."""
+    state = {k: dict(v) for k, v in (state or {}).items() if isinstance(v, dict)}
+    msgs: list[tuple[str, str, str]] = []
+    for key, text in problems.items():
+        s = state.setdefault(key, {"since": now_iso, "runs": 0, "sent": False})
+        s["runs"] = int(s.get("runs") or 0) + 1
+        s["text"] = text
+        if not s.get("sent") and s["runs"] >= HEALTH_CONFIRM_RUNS:
+            msgs.append(("PEAD system problem", f"{text} Since {str(s.get('since'))[:16].replace('T', ' ')} UTC. "
+                         "The page keeps the last good data; check before trading on it.", "high"))
+            s["sent"] = True
+    for key in [k for k in state if k not in problems]:
+        if state[key].get("sent"):
+            msgs.append(("PEAD system fixed", f"Working again: {state[key].get('text') or key}", "default"))
+        del state[key]
+    return msgs, state
+
+
+def next_result_view(rdate: Any, today: date, sessions_to: int | None) -> dict[str, Any] | None:
+    """A held stock's next announced result: {date, days, sessions, warn} (warn within 5 sessions)."""
+    try:
+        d = date.fromisoformat(str(rdate)[:10])
+    except Exception:
+        return None
+    if d < today:
+        return None
+    return {"date": d.isoformat(), "days": (d - today).days, "sessions": sessions_to,
+            "warn": sessions_to is not None and sessions_to <= 5}
