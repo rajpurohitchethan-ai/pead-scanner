@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.83"
+ENGINE_VERSION = "2.9.84"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -5828,6 +5828,27 @@ def open_positions() -> list[dict[str, Any]]:
             and str(r.get("status") or "OPEN").upper() == "OPEN"]
 
 
+_HELD_CACHE: dict[str, Any] = {"key": None, "syms": frozenset()}
+
+
+def held_symbols() -> frozenset:
+    """2.9.84: symbols of OPEN trades in positions.json (cached on the file's mtime)."""
+    try:
+        st = POSITIONS_PATH.stat()
+        key = (str(POSITIONS_PATH), st.st_mtime_ns, st.st_size)
+    except OSError:
+        return frozenset()
+    if _HELD_CACHE["key"] != key:
+        _HELD_CACHE["syms"] = frozenset(normalize_symbol(r.get("symbol")) for r in open_positions()) - {""}
+        _HELD_CACHE["key"] = key
+    return _HELD_CACHE["syms"]
+
+
+def event_symbols(event: dict[str, Any]) -> set[str]:
+    sec = event.get("security") or {}
+    return {normalize_symbol(sec.get(k)) for k in ("nseSymbol", "symbol")} - {""}
+
+
 def closed_positions() -> list[dict[str, Any]]:
     """2.9.28: trades marked CLOSED in positions.json, newest exit first."""
     try:
@@ -7098,7 +7119,11 @@ def dashboard_activity(event: dict[str, Any], today: date | None = None) -> bool
 
     if result_date is not None:
         delta = (result_date - today).days
-        return -DASHBOARD_RESULT_DAYS <= delta <= DASHBOARD_UPCOMING_DAYS
+        if -DASHBOARD_RESULT_DAYS <= delta <= DASHBOARD_UPCOMING_DAYS:
+            return True
+        # 2.9.84: an open trade of the live quarter never leaves the page
+        # (GROWW / THELEELA aged past the 45-day window on 30 Nov).
+        return delta < 0 and bool(event_symbols(event) & held_symbols())
 
     # If the result date is not known yet, a correctly identified live-quarter
     # event is still useful as an upcoming/current watch row.

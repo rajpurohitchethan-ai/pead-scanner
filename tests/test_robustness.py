@@ -4700,3 +4700,31 @@ class NseLibraryPinTests(unittest.TestCase):
         health["installCheck"]["nseLibrary"] = {"ok": True, "version": "5.2.0", "missing": []}
         out = pead_plus.self_audit([], {"asOf": "2026-11-27"}, health, date(2026, 11, 27))
         self.assertEqual(next(c for c in out["checks"] if c["check"].startswith("NSE library"))["status"], "OK")
+
+
+class HeldTradeStaysOnDashboardTests(unittest.TestCase):
+    """2.9.84: on 30 Nov GROWW (result 14 Oct) and THELEELA (14 Oct) passed the
+    45-day dashboard window, dropped out of intelligence.json and My trades showed
+    'No price for this stock yet' for two open trades (INDHOTEL would follow on 6 Dec)."""
+
+    def _ev(self, sym, rdate, end="2026-09-30"):
+        return {"period": {"end": end, "quarter": "Q2 FY27"},
+                "security": {"symbol": sym, "nseSymbol": sym},
+                "fields": {"result_date": {"value": rdate, "status": "OK"}}}
+
+    def test_open_trade_kept_past_the_window(self):
+        today = date(2026, 11, 30)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "positions.json"
+            path.write_text(json.dumps({"positions": [
+                {"symbol": "GROWW", "status": "OPEN"},
+                {"symbol": "HCLTECH", "status": "CLOSED"}]}), encoding="utf-8")
+            with mock.patch.object(p, "POSITIONS_PATH", path):
+                self.assertTrue(p.dashboard_activity(self._ev("GROWW", "2026-10-14"), today))
+                # a closed trade or any other old result still leaves the live page
+                self.assertFalse(p.dashboard_activity(self._ev("HCLTECH", "2026-10-12"), today))
+                self.assertFalse(p.dashboard_activity(self._ev("TCS", "2026-10-08"), today))
+                # a held stock's previous-quarter event stays archived
+                self.assertFalse(p.dashboard_activity(self._ev("GROWW", "2026-08-01", end="2026-06-30"), today))
+                # within the window nothing changes
+                self.assertTrue(p.dashboard_activity(self._ev("TCS", "2026-11-10"), today))
