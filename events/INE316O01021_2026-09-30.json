@@ -2,7 +2,7 @@
   "schemaVersion": "pead-event-v2.1",
   "eventId": "INE316O01021|2026-09-30",
   "createdAt": "2026-10-27T03:32:08Z",
-  "updatedAt": "2026-11-30T12:48:42Z",
+  "updatedAt": "2026-11-30T13:19:09Z",
   "security": {
     "symbol": "APIL",
     "bseSymbol": "APIL",
@@ -95,13 +95,13 @@
       "note": null
     },
     "avg_turnover_20d_cr": {
-      "value": 0.0083,
+      "value": 0.0081,
       "source": "BSE_PRICE",
-      "fetchedAt": "2026-11-30T08:28:13Z",
+      "fetchedAt": "2026-11-30T13:17:15Z",
       "status": "OK",
       "rank": 105,
-      "rawRef": "raw/bse_price/INE316O01021_2026-09-30/price_volume_12m-9a08f8d996479c44.json",
-      "note": null
+      "rawRef": null,
+      "note": "replayed from saved price data"
     },
     "exchange_pe": {
       "value": -15.83,
@@ -414,17 +414,59 @@
       },
       "lens": null,
       "relativeStrength": {
-        "indexReturnPct": 6.77,
-        "relativePct": -1.77,
-        "indexAsOf": "2026-11-23"
+        "indexReturnPct": 9.66,
+        "relativePct": -4.66,
+        "indexAsOf": "2026-11-30"
       },
       "hands": {
-        "label": null,
-        "passed": 0,
-        "known": 0,
-        "sessions": 2,
-        "checks": [],
-        "note": "Too early: needs 3 sessions after the result."
+        "sessions": 3,
+        "checks": [
+          {
+            "key": "held",
+            "label": "Holds the gain",
+            "status": "ok",
+            "note": "Lowest close since the result kept 100% of the result-day gain (needs 50%)."
+          },
+          {
+            "key": "volume",
+            "label": "Volume on up days",
+            "status": "na",
+            "note": "Not enough up and down days yet."
+          },
+          {
+            "key": "ema",
+            "label": "Respects the 21 EMA",
+            "status": "ok",
+            "note": "No close below the 21 EMA since the result."
+          },
+          {
+            "key": "nearHigh",
+            "label": "Near its post-result high",
+            "status": "ok",
+            "note": "0.0% below its highest close since the result (needs within 5%)."
+          },
+          {
+            "key": "closes",
+            "label": "Closes in the upper half",
+            "status": "na",
+            "note": "No daily high/low for these sessions."
+          },
+          {
+            "key": "higherLows",
+            "label": "Higher lows",
+            "status": "na",
+            "note": "Needs 10 sessions after the result."
+          },
+          {
+            "key": "rs",
+            "label": "Beats the index",
+            "status": "bad",
+            "note": "-4.7 pp against the NIFTY 500 since the result."
+          }
+        ],
+        "passed": 3,
+        "known": 4,
+        "label": "MIXED"
       },
       "live": null,
       "strength": null,
@@ -480,8 +522,8 @@
       "sector": {
         "sector": "Services",
         "stocks": 498,
-        "momentum63dMedian": -7.2,
-        "relativeToMarket": -0.11,
+        "momentum63dMedian": -6.77,
+        "relativeToMarket": 0.11,
         "declared": 80,
         "strongResults": 29,
         "avgReaction": 0.06,
@@ -496,23 +538,23 @@
         "bseGroup": "XT"
       },
       "price": {
-        "ema10": 55.71,
-        "ema21": 53.1,
-        "ema63": 45.03,
-        "ema20": 53.34,
+        "ema10": 56.09,
+        "ema21": 53.52,
+        "ema63": 45.43,
+        "ema20": 53.76,
         "stage": null,
         "prev_close": 57.77,
-        "prev_ema10": 55.25,
-        "prev_ema21": 52.63,
+        "prev_ema10": 55.71,
+        "prev_ema21": 53.1,
         "ret_5d_pct": 5.0,
-        "d5_from": "2026-10-19",
-        "d21_from": "2026-06-22",
+        "d5_from": "2026-10-26",
+        "d21_from": "2026-06-29",
         "ret_21d_pct": 21.52,
-        "ret_63d_pct": 121.68,
+        "ret_63d_pct": 111.15,
         "ret_126d_pct": null,
         "high_52w": 57.77,
         "low_52w": 23.64,
-        "last_session": "2026-11-23",
+        "last_session": "2026-11-30",
         "atr14": 0.48,
         "hvq": false,
         "hvy": false,
@@ -524,7 +566,7 @@
         "gap_pct": 5.0,
         "gap_held": true,
         "close_in_range_pct": null,
-        "sessions_since_reaction": 2,
+        "sessions_since_reaction": 3,
         "return_since_result_pct": 5.0,
         "pre_result_session": "2026-11-02",
         "post_result_high": 57.77,
@@ -552,7 +594,7 @@
           "rsi": 87.15,
           "divergence": null,
           "note": "Overbought (RSI above 70).",
-          "asOf": "2026-11-23"
+          "asOf": "2026-11-30"
         },
         "pressure": {
           "label": "NEUTRAL",
@@ -562,8 +604,8 @@
           "upDownVolume": null,
           "lastCloseInRangePct": null,
           "lastDownOnVolume": false,
-          "lastRvol": 4.69,
-          "asOf": "2026-11-23"
+          "lastRvol": 0.15,
+          "asOf": "2026-11-30"
         }
       },
       "deliveryPct": null,
@@ -669,23 +711,23 @@
   ],
   "plus": {
     "price": {
-      "ema10": 55.71,
-      "ema21": 53.1,
-      "ema63": 45.03,
-      "ema20": 53.34,
+      "ema10": 56.09,
+      "ema21": 53.52,
+      "ema63": 45.43,
+      "ema20": 53.76,
       "stage": null,
       "prev_close": 57.77,
-      "prev_ema10": 55.25,
-      "prev_ema21": 52.63,
+      "prev_ema10": 55.71,
+      "prev_ema21": 53.1,
       "ret_5d_pct": 5.0,
-      "d5_from": "2026-10-19",
-      "d21_from": "2026-06-22",
+      "d5_from": "2026-10-26",
+      "d21_from": "2026-06-29",
       "ret_21d_pct": 21.52,
-      "ret_63d_pct": 121.68,
+      "ret_63d_pct": 111.15,
       "ret_126d_pct": null,
       "high_52w": 57.77,
       "low_52w": 23.64,
-      "last_session": "2026-11-23",
+      "last_session": "2026-11-30",
       "atr14": 0.48,
       "hvq": false,
       "hvy": false,
@@ -697,7 +739,7 @@
       "gap_pct": 5.0,
       "gap_held": true,
       "close_in_range_pct": null,
-      "sessions_since_reaction": 2,
+      "sessions_since_reaction": 3,
       "return_since_result_pct": 5.0,
       "pre_result_session": "2026-11-02",
       "post_result_high": 57.77,
@@ -711,12 +753,48 @@
       "fwd_20d_pct": null,
       "fwd_60d_pct": null,
       "hands": {
-        "label": null,
-        "passed": 0,
-        "known": 0,
-        "sessions": 2,
-        "checks": [],
-        "note": "Too early: needs 3 sessions after the result."
+        "sessions": 3,
+        "checks": [
+          {
+            "key": "held",
+            "label": "Holds the gain",
+            "status": "ok",
+            "note": "Lowest close since the result kept 100% of the result-day gain (needs 50%)."
+          },
+          {
+            "key": "volume",
+            "label": "Volume on up days",
+            "status": "na",
+            "note": "Not enough up and down days yet."
+          },
+          {
+            "key": "ema",
+            "label": "Respects the 21 EMA",
+            "status": "ok",
+            "note": "No close below the 21 EMA since the result."
+          },
+          {
+            "key": "nearHigh",
+            "label": "Near its post-result high",
+            "status": "ok",
+            "note": "0.0% below its highest close since the result (needs within 5%)."
+          },
+          {
+            "key": "closes",
+            "label": "Closes in the upper half",
+            "status": "na",
+            "note": "No daily high/low for these sessions."
+          },
+          {
+            "key": "higherLows",
+            "label": "Higher lows",
+            "status": "na",
+            "note": "Needs 10 sessions after the result."
+          }
+        ],
+        "passed": 3,
+        "known": 3,
+        "label": null
       },
       "q1_reaction_date": "2026-08-10",
       "q1_reaction_return_pct": 4.99,
@@ -733,7 +811,7 @@
         "rsi": 87.15,
         "divergence": null,
         "note": "Overbought (RSI above 70).",
-        "asOf": "2026-11-23"
+        "asOf": "2026-11-30"
       },
       "pressure": {
         "label": "NEUTRAL",
@@ -743,15 +821,14 @@
         "upDownVolume": null,
         "lastCloseInRangePct": null,
         "lastDownOnVolume": false,
-        "lastRvol": 4.69,
-        "asOf": "2026-11-23"
+        "lastRvol": 0.15,
+        "asOf": "2026-11-30"
       }
     },
     "chart": {
-      "from": "2025-12-17",
-      "to": "2026-11-23",
+      "from": "2025-12-18",
+      "to": "2026-11-30",
       "close": [
-        32.22,
         30.61,
         32.14,
         30.54,
@@ -825,10 +902,10 @@
         55.02,
         57.77,
         57.77,
+        57.77,
         57.77
       ],
       "ema21": [
-        32.66,
         32.47,
         32.44,
         32.27,
@@ -902,11 +979,11 @@
         51.55,
         52.12,
         52.63,
-        53.1
+        53.1,
+        53.52
       ],
-      "reactionIndex": 72,
+      "reactionIndex": 71,
       "volume": [
-        142000,
         500,
         780,
         10,
@@ -980,96 +1057,97 @@
         2830,
         18,
         6750,
-        5780
+        5780,
+        228
       ],
       "days": [
         0,
         1,
-        2,
-        9,
+        8,
+        11,
         12,
         13,
         14,
         15,
-        16,
-        19,
-        21,
+        18,
+        20,
+        25,
         26,
         27,
-        28,
-        30,
+        29,
+        32,
         33,
         34,
         35,
         36,
-        37,
-        44,
-        46,
+        43,
+        45,
+        47,
         48,
         49,
         50,
-        51,
+        53,
         54,
         55,
         56,
         57,
-        58,
+        60,
         61,
         62,
         63,
         64,
-        65,
-        68,
-        75,
-        82,
-        89,
-        96,
-        103,
-        110,
-        117,
-        124,
-        131,
-        138,
-        145,
-        152,
-        159,
-        166,
-        173,
-        180,
-        187,
-        194,
-        201,
-        208,
-        215,
-        222,
-        229,
-        236,
-        243,
-        250,
-        257,
-        264,
-        272,
-        285,
-        292,
-        299,
-        306,
-        313,
-        320,
-        327,
-        334,
-        341
+        67,
+        74,
+        81,
+        88,
+        95,
+        102,
+        109,
+        116,
+        123,
+        130,
+        137,
+        144,
+        151,
+        158,
+        165,
+        172,
+        179,
+        186,
+        193,
+        200,
+        207,
+        214,
+        221,
+        228,
+        235,
+        242,
+        249,
+        256,
+        263,
+        271,
+        284,
+        291,
+        298,
+        305,
+        312,
+        319,
+        326,
+        333,
+        340,
+        347
       ]
     },
     "priceSource": "BSE_PRICE",
-    "computedAt": "2026-11-30T08:40:19Z",
+    "computedAt": "2026-11-30T13:17:15Z",
     "replayedFromRaw": true,
     "plusVersion": "2.9.48",
     "corporateActions": null,
     "eod": {
-      "appended": 0,
+      "appended": 1,
       "filled": 6
     },
-    "eodTried": "2026-11-27+2026-11-08",
+    "eodTried": "2026-11-30+2026-11-08",
     "eodRev": "2.9.67"
   },
   "filings": [
@@ -1083,11 +1161,11 @@
       "xbrlUrl": null,
       "headline": "Unaudited Financial Result for the quarter and half year ended 30th september, 2026 Avi Products India Ltd - 523896 - Unaudited Financial Result For The Quarter And Half Year Ended 30Th September, 2026",
       "rawRef": "raw/bse/DISCOVERY/result_announcements-fb01dc38923dc3bf.json",
-      "seenAt": "2026-11-30T12:42:28Z"
+      "seenAt": "2026-11-30T13:14:57Z"
     }
   ],
   "financialIntegrity": {
-    "checkedAt": "2026-11-30T12:42:28Z",
+    "checkedAt": "2026-11-30T13:14:57Z",
     "snapshotsConsidered": 1,
     "status": "VERIFIED",
     "issues": [
@@ -1165,6 +1243,14 @@
         "status": "OK",
         "note": "replayed from saved price data",
         "replacedAt": "2026-11-23T13:17:22Z"
+      },
+      {
+        "value": 0.0083,
+        "source": "BSE_PRICE",
+        "fetchedAt": "2026-11-30T08:28:13Z",
+        "status": "OK",
+        "note": null,
+        "replacedAt": "2026-11-30T13:17:15Z"
       }
     ]
   }

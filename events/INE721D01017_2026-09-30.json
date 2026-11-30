@@ -2,7 +2,7 @@
   "schemaVersion": "pead-event-v2.1",
   "eventId": "INE721D01017|2026-09-30",
   "createdAt": "2026-10-28T03:56:20Z",
-  "updatedAt": "2026-11-30T12:48:45Z",
+  "updatedAt": "2026-11-30T13:19:11Z",
   "security": {
     "symbol": "GSLSEC",
     "bseSymbol": "GSLSEC",
@@ -122,13 +122,13 @@
       "note": null
     },
     "avg_turnover_20d_cr": {
-      "value": 0.0183,
+      "value": 0.0186,
       "source": "BSE_PRICE",
-      "fetchedAt": "2026-11-30T08:27:08Z",
+      "fetchedAt": "2026-11-30T13:16:45Z",
       "status": "OK",
       "rank": 105,
-      "rawRef": "raw/bse_price/INE721D01017_2026-09-30/price_volume_12m-b371c8bc78f66b0e.json",
-      "note": null
+      "rawRef": null,
+      "note": "replayed from saved price data"
     },
     "exchange_pe": {
       "value": -88.43,
@@ -398,17 +398,59 @@
       },
       "lens": null,
       "relativeStrength": {
-        "indexReturnPct": 6.77,
-        "relativePct": -1.78,
-        "indexAsOf": "2026-11-23"
+        "indexReturnPct": 9.66,
+        "relativePct": -4.67,
+        "indexAsOf": "2026-11-30"
       },
       "hands": {
-        "label": null,
-        "passed": 0,
-        "known": 0,
-        "sessions": 2,
-        "checks": [],
-        "note": "Too early: needs 3 sessions after the result."
+        "sessions": 3,
+        "checks": [
+          {
+            "key": "held",
+            "label": "Holds the gain",
+            "status": "ok",
+            "note": "Lowest close since the result kept 100% of the result-day gain (needs 50%)."
+          },
+          {
+            "key": "volume",
+            "label": "Volume on up days",
+            "status": "na",
+            "note": "Not enough up and down days yet."
+          },
+          {
+            "key": "ema",
+            "label": "Respects the 21 EMA",
+            "status": "ok",
+            "note": "No close below the 21 EMA since the result."
+          },
+          {
+            "key": "nearHigh",
+            "label": "Near its post-result high",
+            "status": "ok",
+            "note": "0.0% below its highest close since the result (needs within 5%)."
+          },
+          {
+            "key": "closes",
+            "label": "Closes in the upper half",
+            "status": "na",
+            "note": "No daily high/low for these sessions."
+          },
+          {
+            "key": "higherLows",
+            "label": "Higher lows",
+            "status": "na",
+            "note": "Needs 10 sessions after the result."
+          },
+          {
+            "key": "rs",
+            "label": "Beats the index",
+            "status": "bad",
+            "note": "-4.7 pp against the NIFTY 500 since the result."
+          }
+        ],
+        "passed": 3,
+        "known": 4,
+        "label": "MIXED"
       },
       "live": null,
       "strength": null,
@@ -464,8 +506,8 @@
       "sector": {
         "sector": "Financial Services",
         "stocks": 661,
-        "momentum63dMedian": -4.63,
-        "relativeToMarket": 2.46,
+        "momentum63dMedian": -4.67,
+        "relativeToMarket": 2.21,
         "declared": 159,
         "strongResults": 89,
         "avgReaction": -0.65,
@@ -480,24 +522,24 @@
         "bseGroup": "XT"
       },
       "price": {
-        "ema10": 63.49,
-        "ema21": 56.95,
-        "ema63": 48.79,
-        "ema20": 57.43,
+        "ema10": 64.3,
+        "ema21": 57.95,
+        "ema63": 49.38,
+        "ema20": 58.43,
         "stage": null,
         "prev_close": 67.91,
-        "prev_ema10": 62.51,
-        "prev_ema21": 55.86,
+        "prev_ema10": 63.49,
+        "prev_ema21": 56.95,
         "ret_5d_pct": 4.99,
-        "d5_from": "2026-10-19",
-        "d21_from": "2026-09-09",
-        "ret_21d_pct": 92.65,
-        "ret_63d_pct": 31.25,
+        "d5_from": "2026-10-26",
+        "d21_from": "2026-09-11",
+        "ret_21d_pct": 83.49,
+        "ret_63d_pct": 25.02,
         "ret_126d_pct": null,
         "high_52w": 67.91,
         "low_52w": 33.25,
-        "last_session": "2026-11-23",
-        "atr14": 1.96,
+        "last_session": "2026-11-30",
+        "atr14": 1.75,
         "hvq": false,
         "hvy": false,
         "hve": null,
@@ -508,7 +550,7 @@
         "gap_pct": 4.99,
         "gap_held": true,
         "close_in_range_pct": null,
-        "sessions_since_reaction": 2,
+        "sessions_since_reaction": 3,
         "return_since_result_pct": 4.99,
         "pre_result_session": "2026-11-02",
         "post_result_high": 67.91,
@@ -536,7 +578,7 @@
           "rsi": 70.89,
           "divergence": null,
           "note": "Overbought (RSI above 70).",
-          "asOf": "2026-11-23"
+          "asOf": "2026-11-30"
         },
         "pressure": {
           "label": "NEUTRAL",
@@ -546,8 +588,8 @@
           "upDownVolume": null,
           "lastCloseInRangePct": null,
           "lastDownOnVolume": false,
-          "lastRvol": 0.73,
-          "asOf": "2026-11-23"
+          "lastRvol": 0.27,
+          "asOf": "2026-11-30"
         }
       },
       "deliveryPct": null,
@@ -579,7 +621,7 @@
     "risks": [
       "20D pre-result run-up +81.8% suggests elevated expectations.",
       "Result-session RVOL only 0.11x.",
-      "20D average turnover ₹1.8 lakh/day is thin.",
+      "20D average turnover ₹1.9 lakh/day is thin.",
       "Illiquid: ₹0.02 Cr/day."
     ]
   },
@@ -638,24 +680,24 @@
   ],
   "plus": {
     "price": {
-      "ema10": 63.49,
-      "ema21": 56.95,
-      "ema63": 48.79,
-      "ema20": 57.43,
+      "ema10": 64.3,
+      "ema21": 57.95,
+      "ema63": 49.38,
+      "ema20": 58.43,
       "stage": null,
       "prev_close": 67.91,
-      "prev_ema10": 62.51,
-      "prev_ema21": 55.86,
+      "prev_ema10": 63.49,
+      "prev_ema21": 56.95,
       "ret_5d_pct": 4.99,
-      "d5_from": "2026-10-19",
-      "d21_from": "2026-09-09",
-      "ret_21d_pct": 92.65,
-      "ret_63d_pct": 31.25,
+      "d5_from": "2026-10-26",
+      "d21_from": "2026-09-11",
+      "ret_21d_pct": 83.49,
+      "ret_63d_pct": 25.02,
       "ret_126d_pct": null,
       "high_52w": 67.91,
       "low_52w": 33.25,
-      "last_session": "2026-11-23",
-      "atr14": 1.96,
+      "last_session": "2026-11-30",
+      "atr14": 1.75,
       "hvq": false,
       "hvy": false,
       "hve": null,
@@ -666,7 +708,7 @@
       "gap_pct": 4.99,
       "gap_held": true,
       "close_in_range_pct": null,
-      "sessions_since_reaction": 2,
+      "sessions_since_reaction": 3,
       "return_since_result_pct": 4.99,
       "pre_result_session": "2026-11-02",
       "post_result_high": 67.91,
@@ -680,12 +722,48 @@
       "fwd_20d_pct": null,
       "fwd_60d_pct": null,
       "hands": {
-        "label": null,
-        "passed": 0,
-        "known": 0,
-        "sessions": 2,
-        "checks": [],
-        "note": "Too early: needs 3 sessions after the result."
+        "sessions": 3,
+        "checks": [
+          {
+            "key": "held",
+            "label": "Holds the gain",
+            "status": "ok",
+            "note": "Lowest close since the result kept 100% of the result-day gain (needs 50%)."
+          },
+          {
+            "key": "volume",
+            "label": "Volume on up days",
+            "status": "na",
+            "note": "Not enough up and down days yet."
+          },
+          {
+            "key": "ema",
+            "label": "Respects the 21 EMA",
+            "status": "ok",
+            "note": "No close below the 21 EMA since the result."
+          },
+          {
+            "key": "nearHigh",
+            "label": "Near its post-result high",
+            "status": "ok",
+            "note": "0.0% below its highest close since the result (needs within 5%)."
+          },
+          {
+            "key": "closes",
+            "label": "Closes in the upper half",
+            "status": "na",
+            "note": "No daily high/low for these sessions."
+          },
+          {
+            "key": "higherLows",
+            "label": "Higher lows",
+            "status": "na",
+            "note": "Needs 10 sessions after the result."
+          }
+        ],
+        "passed": 3,
+        "known": 3,
+        "label": null
       },
       "q1_reaction_date": "2026-07-30",
       "q1_reaction_return_pct": -2.1,
@@ -702,7 +780,7 @@
         "rsi": 70.89,
         "divergence": null,
         "note": "Overbought (RSI above 70).",
-        "asOf": "2026-11-23"
+        "asOf": "2026-11-30"
       },
       "pressure": {
         "label": "NEUTRAL",
@@ -712,15 +790,14 @@
         "upDownVolume": null,
         "lastCloseInRangePct": null,
         "lastDownOnVolume": false,
-        "lastRvol": 0.73,
-        "asOf": "2026-11-23"
+        "lastRvol": 0.27,
+        "asOf": "2026-11-30"
       }
     },
     "chart": {
-      "from": "2026-03-19",
-      "to": "2026-11-23",
+      "from": "2026-03-20",
+      "to": "2026-11-30",
       "close": [
-        38.92,
         40.86,
         38.82,
         36.88,
@@ -794,10 +871,10 @@
         64.68,
         67.91,
         67.91,
+        67.91,
         67.91
       ],
       "ema21": [
-        46.2,
         45.71,
         45.09,
         44.34,
@@ -871,11 +948,11 @@
         53.33,
         54.65,
         55.86,
-        56.95
+        56.95,
+        57.95
       ],
-      "reactionIndex": 72,
+      "reactionIndex": 71,
       "volume": [
-        1050,
         482,
         130,
         1398,
@@ -949,96 +1026,97 @@
         20294,
         319,
         100,
-        2160
+        2160,
+        806
       ],
       "days": [
         0,
-        1,
-        4,
-        8,
-        22,
-        25,
+        3,
+        7,
+        21,
+        24,
+        26,
         27,
         28,
-        29,
+        31,
         32,
         33,
         34,
-        35,
+        53,
         54,
-        55,
-        57,
-        60,
+        56,
+        59,
+        61,
         62,
         63,
-        64,
-        74,
+        73,
+        80,
         81,
-        82,
+        83,
         84,
-        85,
-        113,
+        112,
+        116,
         117,
         118,
         119,
-        120,
+        122,
         123,
-        124,
-        130,
+        129,
+        132,
         133,
-        134,
+        136,
         137,
         138,
         139,
-        140,
+        143,
         144,
         145,
         146,
         147,
-        148,
+        150,
         151,
         152,
-        153,
+        160,
         161,
-        162,
-        165,
+        164,
+        167,
         168,
-        169,
-        172,
-        174,
-        176,
+        171,
+        173,
+        175,
+        179,
         180,
         181,
         182,
-        183,
+        185,
         186,
         187,
         188,
         189,
-        190,
+        192,
         193,
         194,
-        195,
-        200,
-        207,
-        214,
-        221,
-        228,
-        235,
-        242,
-        249
+        199,
+        206,
+        213,
+        220,
+        227,
+        234,
+        241,
+        248,
+        255
       ]
     },
     "priceSource": "BSE_PRICE",
-    "computedAt": "2026-11-30T08:40:18Z",
+    "computedAt": "2026-11-30T13:16:45Z",
     "replayedFromRaw": true,
     "plusVersion": "2.9.48",
     "corporateActions": null,
     "eod": {
-      "appended": 0,
+      "appended": 1,
       "filled": 6
     },
-    "eodTried": "2026-11-27+2026-11-08",
+    "eodTried": "2026-11-30+2026-11-08",
     "eodRev": "2.9.67"
   },
   "filings": [
@@ -1052,7 +1130,7 @@
       "xbrlUrl": null,
       "headline": "Financial Results for the half year ended 30.09.2026 GSL Securities Ltd - 530469 - Financial Results For The Half Year Ended 30.09.2026",
       "rawRef": "raw/bse/DISCOVERY/result_announcements-fb01dc38923dc3bf.json",
-      "seenAt": "2026-11-30T12:42:56Z"
+      "seenAt": "2026-11-30T13:15:19Z"
     }
   ],
   "financialSnapshots": {
@@ -1089,7 +1167,7 @@
     }
   },
   "financialIntegrity": {
-    "checkedAt": "2026-11-30T12:42:56Z",
+    "checkedAt": "2026-11-30T13:15:19Z",
     "snapshotsConsidered": 1,
     "status": "VERIFIED",
     "issues": [
@@ -1125,6 +1203,14 @@
         "status": "OK",
         "note": null,
         "replacedAt": "2026-11-23T13:16:34Z"
+      },
+      {
+        "value": 0.0183,
+        "source": "BSE_PRICE",
+        "fetchedAt": "2026-11-30T08:27:08Z",
+        "status": "OK",
+        "note": null,
+        "replacedAt": "2026-11-30T13:16:45Z"
       }
     ]
   }
