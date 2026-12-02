@@ -652,3 +652,4 @@ Engine 2.9.59 (owner request, 23 Nov 2026): Upstox live prices
 - _yoy_reread_due(event): YoY missing, last XBRL attempt over 24 h ago, not known illiquid, fewer than YOY_REREAD_MAX 3 re-reads, and something new to read (last year's quarterly filing listed, or the other-basis filing after a half-year-only read) -> group A rank 3. About 94 events qualify today.
 - A stored half-year-only (NO_QUARTER_CONTEXT_FOR_PERIOD) snapshot now marks xbrlNoQuarter at once, so the other-basis filing is read in the same run.
 - Tests: YoyRereadSchedulingTests.
+- OWNER DECISION (2 Dec 2026): "delayed reaction" entry (pause after the result, stop under the pause low) tested and SKIPPED. Season backtest (liquid, Rs 1,000 Cr+, after costs): current entries 200 trades +0.70R; DR on all 164 trades +0.05R; DR only where the plan is RISK_TOO_WIDE 64 trades +0.42R but 10 closed. Do not add it or re-propose it without new evidence. Script: scratchpad dr_lab.py / dr_lab2.py.
