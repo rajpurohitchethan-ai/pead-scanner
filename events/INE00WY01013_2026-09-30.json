@@ -2,7 +2,7 @@
   "schemaVersion": "pead-event-v2.1",
   "eventId": "INE00WY01013|2026-09-30",
   "createdAt": "2026-11-06T23:11:48Z",
-  "updatedAt": "2026-12-02T12:19:55Z",
+  "updatedAt": "2026-12-02T12:48:29Z",
   "security": {
     "symbol": "RACONTEUR",
     "bseSymbol": "RACONTEUR",
@@ -52,7 +52,7 @@
     "result_date": {
       "value": "2026-11-14",
       "source": "BSE_RESULT_ANNOUNCEMENT",
-      "fetchedAt": "2026-12-02T12:05:09Z",
+      "fetchedAt": "2026-12-02T12:29:50Z",
       "status": "OK",
       "rank": 110,
       "rawRef": "raw/bse/DISCOVERY/result_announcements-000a2c73d39946e7.json",
@@ -77,27 +77,27 @@
       "note": null
     },
     "distance_52w_high_pct": {
-      "value": -51.22,
+      "value": -47.22,
       "source": "BSE_PRICE",
-      "fetchedAt": "2026-12-01T13:14:49Z",
+      "fetchedAt": "2026-12-02T12:48:01Z",
       "status": "OK",
       "rank": 105,
       "rawRef": null,
       "note": "replayed from saved price data"
     },
     "last_price": {
-      "value": 8.78,
+      "value": 9.5,
       "source": "BSE_PRICE",
-      "fetchedAt": "2026-12-01T13:14:49Z",
+      "fetchedAt": "2026-12-02T12:48:01Z",
       "status": "OK",
       "rank": 105,
       "rawRef": null,
       "note": "replayed from saved price data"
     },
     "avg_turnover_20d_cr": {
-      "value": 0.0068,
+      "value": 0.0056,
       "source": "BSE_PRICE",
-      "fetchedAt": "2026-12-01T13:14:49Z",
+      "fetchedAt": "2026-12-02T12:48:01Z",
       "status": "OK",
       "rank": 105,
       "rawRef": null,
@@ -124,7 +124,7 @@
     "results_released": {
       "value": true,
       "source": "BSE_RESULT_ANNOUNCEMENT",
-      "fetchedAt": "2026-12-02T12:05:09Z",
+      "fetchedAt": "2026-12-02T12:29:50Z",
       "status": "OK",
       "rank": 110,
       "rawRef": "raw/bse/DISCOVERY/result_announcements-000a2c73d39946e7.json",
@@ -133,7 +133,7 @@
     "filing_timestamp": {
       "value": "2026-11-14T19:54:58.013000+05:30",
       "source": "BSE_RESULT_ANNOUNCEMENT",
-      "fetchedAt": "2026-12-02T12:05:09Z",
+      "fetchedAt": "2026-12-02T12:29:50Z",
       "status": "OK",
       "rank": 110,
       "rawRef": "raw/bse/DISCOVERY/result_announcements-000a2c73d39946e7.json",
@@ -142,10 +142,10 @@
     "result_source": {
       "value": "BSE_RESULT_ANNOUNCEMENT",
       "source": "BSE_RESULT_ANNOUNCEMENT",
-      "fetchedAt": "2026-12-02T12:05:09Z",
+      "fetchedAt": "2026-12-02T12:29:50Z",
       "status": "OK",
       "rank": 98,
-      "rawRef": "raw/bse/DISCOVERY/result_announcements-fac986de9bacb135.json",
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-371d8676ad824f4f.json",
       "note": null
     },
     "basis": {
@@ -344,17 +344,59 @@
       },
       "lens": null,
       "relativeStrength": {
-        "indexReturnPct": 1.6,
-        "relativePct": 5.87,
-        "indexAsOf": "2026-12-01"
+        "indexReturnPct": 0.79,
+        "relativePct": 15.49,
+        "indexAsOf": "2026-12-02"
       },
       "hands": {
-        "label": null,
-        "passed": 0,
-        "known": 0,
-        "sessions": 2,
-        "checks": [],
-        "note": "Too early: needs 3 sessions after the result."
+        "sessions": 3,
+        "checks": [
+          {
+            "key": "held",
+            "label": "Holds the gain",
+            "status": "na",
+            "note": "No result-day gain to hold."
+          },
+          {
+            "key": "volume",
+            "label": "Volume on up days",
+            "status": "ok",
+            "note": "No down day since the result."
+          },
+          {
+            "key": "ema",
+            "label": "Respects the 21 EMA",
+            "status": "bad",
+            "note": "3 close(s) below the 21 EMA since the result."
+          },
+          {
+            "key": "nearHigh",
+            "label": "Near its post-result high",
+            "status": "ok",
+            "note": "0.0% below its highest close since the result (needs within 5%)."
+          },
+          {
+            "key": "closes",
+            "label": "Closes in the upper half",
+            "status": "na",
+            "note": "No daily high/low for these sessions."
+          },
+          {
+            "key": "higherLows",
+            "label": "Higher lows",
+            "status": "na",
+            "note": "Needs 10 sessions after the result."
+          },
+          {
+            "key": "rs",
+            "label": "Beats the index",
+            "status": "ok",
+            "note": "+15.5 pp against the NIFTY 500 since the result."
+          }
+        ],
+        "passed": 3,
+        "known": 4,
+        "label": "MIXED"
       },
       "live": null,
       "strength": null,
@@ -410,10 +452,10 @@
       "sector": {
         "sector": "Consumer Services",
         "stocks": 231,
-        "momentum63dMedian": -5.82,
-        "relativeToMarket": 0.83,
-        "declared": 82,
-        "strongResults": 37,
+        "momentum63dMedian": -6.51,
+        "relativeToMarket": 0.3,
+        "declared": 81,
+        "strongResults": 38,
         "avgReaction": -1.15,
         "tailwind": "NEUTRAL"
       },
@@ -426,24 +468,24 @@
         "bseGroup": "M"
       },
       "price": {
-        "ema10": 8.9,
+        "ema10": 9.01,
         "ema21": 9.56,
-        "ema63": 11.23,
+        "ema63": 11.17,
         "ema20": 9.51,
         "stage": null,
-        "prev_close": 7.99,
-        "prev_ema10": 8.92,
-        "prev_ema21": 9.64,
-        "ret_5d_pct": -9.11,
-        "d5_from": "2026-10-16",
-        "d21_from": "2026-08-20",
-        "ret_21d_pct": -20.04,
-        "ret_63d_pct": -44.01,
+        "prev_close": 8.78,
+        "prev_ema10": 8.9,
+        "prev_ema21": 9.56,
+        "ret_5d_pct": 9.2,
+        "d5_from": "2026-11-09",
+        "d21_from": "2026-08-21",
+        "ret_21d_pct": -14.8,
+        "ret_63d_pct": -41.86,
         "ret_126d_pct": null,
         "high_52w": 18.0,
         "low_52w": 7.5,
-        "last_session": "2026-12-01",
-        "atr14": 0.62,
+        "last_session": "2026-12-02",
+        "atr14": 0.65,
         "hvq": false,
         "hvy": false,
         "hve": null,
@@ -454,15 +496,15 @@
         "gap_pct": -8.2,
         "gap_held": true,
         "close_in_range_pct": null,
-        "sessions_since_reaction": 2,
-        "return_since_result_pct": 7.47,
+        "sessions_since_reaction": 3,
+        "return_since_result_pct": 16.28,
         "pre_result_session": "2026-11-12",
-        "post_result_high": 8.78,
+        "post_result_high": 9.65,
         "post_result_low": 7.5,
-        "prev_session_high": 8.78,
-        "day_before_high": 7.99,
+        "prev_session_high": 9.65,
+        "day_before_high": 8.78,
         "reclaimed_prev_high": true,
-        "drawdown_from_post_high_pct": 0.0,
+        "drawdown_from_post_high_pct": -1.55,
         "base_broken": false,
         "fwd_5d_pct": null,
         "fwd_20d_pct": null,
@@ -473,21 +515,21 @@
         "nh52_prior": null,
         "rsi_weekly": {
           "timeframe": "weekly",
-          "rsi": 39.63,
+          "rsi": 43.21,
           "divergence": null,
           "note": "No divergence.",
-          "asOf": "2026-12-01"
+          "asOf": "2026-12-02"
         },
         "pressure": {
           "label": "SELLING",
           "distributionDays": 4,
           "accumulationDays": 0,
           "sessions": 25,
-          "upDownVolume": 0.12,
-          "lastCloseInRangePct": null,
+          "upDownVolume": 0.24,
+          "lastCloseInRangePct": 6.25,
           "lastDownOnVolume": false,
-          "lastRvol": 0.22,
-          "asOf": "2026-12-01"
+          "lastRvol": 0.92,
+          "asOf": "2026-12-02"
         }
       },
       "deliveryPct": null,
@@ -499,7 +541,7 @@
           {
             "key": "rs",
             "ok": false,
-            "text": "1 month -20.0% vs NIFTY 500 +10.8%"
+            "text": "1 month -14.8% vs NIFTY 500 +8.2%"
           },
           {
             "key": "vol",
@@ -547,24 +589,24 @@
   "tradeLog": {},
   "plus": {
     "price": {
-      "ema10": 8.9,
+      "ema10": 9.01,
       "ema21": 9.56,
-      "ema63": 11.23,
+      "ema63": 11.17,
       "ema20": 9.51,
       "stage": null,
-      "prev_close": 7.99,
-      "prev_ema10": 8.92,
-      "prev_ema21": 9.64,
-      "ret_5d_pct": -9.11,
-      "d5_from": "2026-10-16",
-      "d21_from": "2026-08-20",
-      "ret_21d_pct": -20.04,
-      "ret_63d_pct": -44.01,
+      "prev_close": 8.78,
+      "prev_ema10": 8.9,
+      "prev_ema21": 9.56,
+      "ret_5d_pct": 9.2,
+      "d5_from": "2026-11-09",
+      "d21_from": "2026-08-21",
+      "ret_21d_pct": -14.8,
+      "ret_63d_pct": -41.86,
       "ret_126d_pct": null,
       "high_52w": 18.0,
       "low_52w": 7.5,
-      "last_session": "2026-12-01",
-      "atr14": 0.62,
+      "last_session": "2026-12-02",
+      "atr14": 0.65,
       "hvq": false,
       "hvy": false,
       "hve": null,
@@ -575,26 +617,62 @@
       "gap_pct": -8.2,
       "gap_held": true,
       "close_in_range_pct": null,
-      "sessions_since_reaction": 2,
-      "return_since_result_pct": 7.47,
+      "sessions_since_reaction": 3,
+      "return_since_result_pct": 16.28,
       "pre_result_session": "2026-11-12",
-      "post_result_high": 8.78,
+      "post_result_high": 9.65,
       "post_result_low": 7.5,
-      "prev_session_high": 8.78,
-      "day_before_high": 7.99,
+      "prev_session_high": 9.65,
+      "day_before_high": 8.78,
       "reclaimed_prev_high": true,
-      "drawdown_from_post_high_pct": 0.0,
+      "drawdown_from_post_high_pct": -1.55,
       "base_broken": false,
       "fwd_5d_pct": null,
       "fwd_20d_pct": null,
       "fwd_60d_pct": null,
       "hands": {
-        "label": null,
-        "passed": 0,
-        "known": 0,
-        "sessions": 2,
-        "checks": [],
-        "note": "Too early: needs 3 sessions after the result."
+        "sessions": 3,
+        "checks": [
+          {
+            "key": "held",
+            "label": "Holds the gain",
+            "status": "na",
+            "note": "No result-day gain to hold."
+          },
+          {
+            "key": "volume",
+            "label": "Volume on up days",
+            "status": "ok",
+            "note": "No down day since the result."
+          },
+          {
+            "key": "ema",
+            "label": "Respects the 21 EMA",
+            "status": "bad",
+            "note": "3 close(s) below the 21 EMA since the result."
+          },
+          {
+            "key": "nearHigh",
+            "label": "Near its post-result high",
+            "status": "ok",
+            "note": "0.0% below its highest close since the result (needs within 5%)."
+          },
+          {
+            "key": "closes",
+            "label": "Closes in the upper half",
+            "status": "na",
+            "note": "No daily high/low for these sessions."
+          },
+          {
+            "key": "higherLows",
+            "label": "Higher lows",
+            "status": "na",
+            "note": "Needs 10 sessions after the result."
+          }
+        ],
+        "passed": 2,
+        "known": 3,
+        "label": null
       },
       "breakout_recent": false,
       "breakout_failed": null,
@@ -602,28 +680,27 @@
       "nh52_prior": null,
       "rsi_weekly": {
         "timeframe": "weekly",
-        "rsi": 39.63,
+        "rsi": 43.21,
         "divergence": null,
         "note": "No divergence.",
-        "asOf": "2026-12-01"
+        "asOf": "2026-12-02"
       },
       "pressure": {
         "label": "SELLING",
         "distributionDays": 4,
         "accumulationDays": 0,
         "sessions": 25,
-        "upDownVolume": 0.12,
-        "lastCloseInRangePct": null,
+        "upDownVolume": 0.24,
+        "lastCloseInRangePct": 6.25,
         "lastDownOnVolume": false,
-        "lastRvol": 0.22,
-        "asOf": "2026-12-01"
+        "lastRvol": 0.92,
+        "asOf": "2026-12-02"
       }
     },
     "chart": {
-      "from": "2026-03-12",
-      "to": "2026-12-01",
+      "from": "2026-03-16",
+      "to": "2026-12-02",
       "close": [
-        14.0,
         14.0,
         14.0,
         13.25,
@@ -697,10 +774,10 @@
         8.17,
         7.5,
         7.99,
-        8.78
+        8.78,
+        9.5
       ],
       "ema21": [
-        14.87,
         14.79,
         14.72,
         14.58,
@@ -774,11 +851,11 @@
         10.04,
         9.81,
         9.64,
+        9.56,
         9.56
       ],
-      "reactionIndex": 72,
+      "reactionIndex": 71,
       "volume": [
-        16000,
         1600,
         16000,
         6400,
@@ -852,94 +929,95 @@
         8000,
         1600,
         1600,
-        1600
+        1600,
+        6400
       ],
       "days": [
         0,
-        4,
+        3,
         7,
-        11,
-        12,
-        13,
-        18,
-        21,
-        26,
-        32,
-        34,
-        41,
-        42,
-        43,
-        48,
-        55,
-        56,
-        57,
-        67,
-        69,
-        75,
-        78,
-        81,
-        83,
-        84,
-        89,
+        8,
+        9,
+        14,
+        17,
+        22,
+        28,
+        30,
+        37,
+        38,
+        39,
+        44,
+        51,
+        52,
+        53,
+        63,
+        65,
+        71,
+        74,
+        77,
+        79,
+        80,
+        85,
+        87,
+        88,
         91,
         92,
-        95,
-        96,
-        97,
+        93,
+        94,
         98,
-        102,
-        104,
+        100,
+        105,
+        106,
+        108,
         109,
-        110,
-        112,
-        113,
+        116,
+        119,
         120,
-        123,
-        124,
-        125,
+        121,
+        122,
         126,
-        130,
-        131,
-        132,
-        141,
+        127,
+        128,
+        137,
+        140,
+        143,
         144,
         147,
-        148,
-        151,
+        154,
+        155,
+        157,
         158,
-        159,
         161,
         162,
-        165,
-        166,
-        167,
-        172,
+        163,
+        168,
+        175,
+        176,
+        177,
+        178,
         179,
-        180,
-        181,
-        182,
         183,
-        187,
-        189,
-        194,
+        185,
+        190,
+        203,
         207,
-        211,
-        218,
-        242,
-        245,
-        250,
-        252,
-        264
+        214,
+        238,
+        241,
+        246,
+        248,
+        260,
+        261
       ]
     },
     "priceSource": "BSE_PRICE",
-    "computedAt": "2026-12-02T12:19:19Z",
+    "computedAt": "2026-12-02T12:48:01Z",
     "replayedFromRaw": true,
     "plusVersion": "2.9.48",
     "corporateActions": null,
     "eod": {
-      "appended": 1,
-      "filled": 5
+      "appended": 2,
+      "filled": 4
     }
   },
   "priceTrail": [
@@ -1055,7 +1133,7 @@
       "xbrlUrl": null,
       "headline": "Submission of Unaudited Standalone & Consolidated Financial Results for Half Year ended 30th September, 2026. Raconteur Global Resources Ltd - 541703 - Submission Of Unaudited Financial Results For The Half Year Ended 30 September 2026.",
       "rawRef": "raw/bse/DISCOVERY/result_announcements-feb6fe7a7de21877.json",
-      "seenAt": "2026-12-02T12:17:12Z"
+      "seenAt": "2026-12-02T12:41:30Z"
     }
   ],
   "financialSnapshots": {
@@ -1092,7 +1170,7 @@
     }
   },
   "financialIntegrity": {
-    "checkedAt": "2026-12-02T12:17:12Z",
+    "checkedAt": "2026-12-02T12:41:30Z",
     "snapshotsConsidered": 1,
     "status": "VERIFIED",
     "issues": [
@@ -1136,6 +1214,14 @@
         "status": "OK",
         "note": null,
         "replacedAt": "2026-12-01T13:14:49Z"
+      },
+      {
+        "value": -51.22,
+        "source": "BSE_PRICE",
+        "fetchedAt": "2026-12-01T13:14:49Z",
+        "status": "OK",
+        "note": "replayed from saved price data",
+        "replacedAt": "2026-12-02T12:48:01Z"
       }
     ],
     "last_price": [
@@ -1154,6 +1240,14 @@
         "status": "OK",
         "note": null,
         "replacedAt": "2026-12-01T13:14:49Z"
+      },
+      {
+        "value": 8.78,
+        "source": "BSE_PRICE",
+        "fetchedAt": "2026-12-01T13:14:49Z",
+        "status": "OK",
+        "note": "replayed from saved price data",
+        "replacedAt": "2026-12-02T12:48:01Z"
       }
     ],
     "avg_turnover_20d_cr": [
@@ -1172,6 +1266,14 @@
         "status": "OK",
         "note": null,
         "replacedAt": "2026-12-01T13:14:49Z"
+      },
+      {
+        "value": 0.0068,
+        "source": "BSE_PRICE",
+        "fetchedAt": "2026-12-01T13:14:49Z",
+        "status": "OK",
+        "note": "replayed from saved price data",
+        "replacedAt": "2026-12-02T12:48:01Z"
       }
     ]
   }
