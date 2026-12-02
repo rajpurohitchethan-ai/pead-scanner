@@ -38,7 +38,7 @@ try:
 except Exception:  # pragma: no cover
     yf = None
 
-US_VERSION = "us-0.1.0"
+US_VERSION = "us-0.1.1"
 NY = ZoneInfo("America/New_York")
 WINDOW_DAYS = 75                 # results of the last 75 days (one season)
 MIN_MCAP_USD_M = 300.0           # below this the grade is marked small (S&P 600 floor region)
@@ -380,6 +380,8 @@ def refresh_calendar(today: date, universe_keys: set[str]) -> dict[str, dict[str
                 print(f"Calendar {day}: {type(exc).__name__}: {exc}")
                 stored = stored or {"rows": []}
         for r in stored.get("rows", []):
+            if r.get("key") not in universe_keys:
+                continue                            # left the index lists after the row was stored (BKH)
             if r.get("eps") is None and r.get("surprisePct") is None and day >= today:
                 continue                            # scheduled, not reported yet
             latest[r["key"]] = r

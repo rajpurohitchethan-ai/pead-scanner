@@ -5291,3 +5291,34 @@ class YoyRereadSchedulingTests(unittest.TestCase):
         self.assertFalse(p._yoy_reread_due(self._ev(yoyRereads=3)))
         ev = self._ev(); ev["fields"]["revenue_yoy_pct"] = {"value": 12.0, "status": "OK"}; ev["fields"]["pat_yoy_pct"] = {"value": 9.0, "status": "OK"}
         self.assertFalse(p._yoy_reread_due(ev))
+
+
+class XbrlHostVariantTests(unittest.TestCase):
+    """2.9.96: NSE lists XBRL files under nsearchives.nseindia.in while the stored filing / snapshot
+    carries nsearchives.nseindia.com. After a half-year-only consolidated read (PATANJALI, DEEPAKFERT,
+    TVSHLTD, J&KBANK) the 'other-basis' pick took the same consolidated file under the other host
+    and spent a daily re-read on it; the standalone quarterly filing was never read."""
+
+    COM = "https://nsearchives.nseindia.com/corporate/xbrl/INTEGRATED_FILING_INDAS_1758229_14112026020925_WEB.xml"
+    IN_C = "https://nsearchives.nseindia.in/corporate/xbrl/INTEGRATED_FILING_INDAS_1758229_14112026020925_WEB.xml"
+    IN_S = "https://nsearchives.nseindia.in/corporate/xbrl/INTEGRATED_FILING_INDAS_1758226_14112026020725_WEB.xml"
+
+    def _rows(self):
+        return [{"periodEnd": "2026-09-30", "fromDate": "2026-07-01", "basis": "CONSOLIDATED", "cumulative": False, "xbrlUrl": self.IN_C},
+                {"periodEnd": "2026-09-30", "fromDate": "2026-07-01", "basis": "STANDALONE", "cumulative": False, "xbrlUrl": self.IN_S}]
+
+    def test_other_basis_pick_skips_the_same_file_on_another_host(self):
+        from datetime import date as _d
+        alt = p.other_quarterly_filing(self._rows(), _d(2026, 9, 30), {self.COM})
+        self.assertEqual(alt["xbrlUrl"], self.IN_S)
+
+    def test_reread_not_due_when_only_host_variants_are_left(self):
+        ev = {"eventId": "E|2026-09-30", "period": {"end": "2026-09-30"}, "security": {"nseSymbol": "ABC"},
+              "fields": {"results_released": {"value": True, "status": "OK"}},
+              "nseResultListing": {"rows": self._rows()[:1]},
+              "fetch": {"NSE_XBRL": {"lastAttempt": "2026-11-05T10:00:00Z"}},
+              "financialSnapshots": {"NSE_XBRL": {"documentUrl": self.COM, "basis": "CONSOLIDATED",
+                                                  "validation": {"status": "REJECTED", "issues": ["NO_QUARTER_CONTEXT_FOR_PERIOD"]}, "values": {}}}}
+        self.assertFalse(p._yoy_reread_due(ev))
+        ev["nseResultListing"]["rows"] = self._rows()
+        self.assertTrue(p._yoy_reread_due(ev))

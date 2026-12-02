@@ -148,3 +148,28 @@ class BuildItemTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CalendarUniverseTests(unittest.TestCase):
+    """us-0.1.1: BKH left the S&P lists after its final calendar row was stored;
+    run() then crashed with KeyError on every scan from 19 Nov 2026."""
+
+    def test_stored_rows_of_stocks_that_left_the_universe_are_skipped(self):
+        import tempfile
+        old_dir = us.CAL_DIR
+        today = date(2026, 12, 2)
+        with tempfile.TemporaryDirectory() as tmp:
+            us.CAL_DIR = Path(tmp)
+            try:
+                for back in range(us.WINDOW_DAYS, -1, -1):
+                    day = today - timedelta(days=back)
+                    if day.weekday() < 5:
+                        rows = [{"key": "BKH", "time": None, "eps": 1.0, "surprisePct": 2.0, "date": day.isoformat()},
+                                {"key": "AAPL", "time": None, "eps": 1.0, "surprisePct": 2.0, "date": day.isoformat()}]
+                        us.save_json(us.CAL_DIR / f"{day.isoformat()}.json",
+                                     {"date": day.isoformat(), "final": True, "rows": rows}, compact=True)
+                got = us.refresh_calendar(today, {"AAPL"})
+            finally:
+                us.CAL_DIR = old_dir
+        self.assertIn("AAPL", got)
+        self.assertNotIn("BKH", got)

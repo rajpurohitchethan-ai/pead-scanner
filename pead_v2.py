@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.95"
+ENGINE_VERSION = "2.9.96"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -1977,6 +1977,17 @@ def _xbrl_reread_pending(event: dict[str, Any]) -> bool:
 YOY_REREAD_MAX = 3   # 2.9.95: daily re-reads for a missing YoY before giving up (no retry loop)
 
 
+def xbrl_doc_key(url: Any) -> str:
+    """2.9.96: one XBRL document under either archive host (nsearchives.nseindia.com / .in) is one file."""
+    return str(url or "").split("?")[0].rstrip("/").rsplit("/", 1)[-1].lower()
+
+
+def other_quarterly_filing(rows: list[dict[str, Any]], period_end: date, tried: set[str]) -> dict[str, Any] | None:
+    """2.9.96: the period's first listed filing whose document is not among `tried` (host-independent)."""
+    keys = {xbrl_doc_key(u) for u in tried if u}
+    return next((r for r in listing_rows(rows, period_end) if r.get("xbrlUrl") and xbrl_doc_key(r.get("xbrlUrl")) not in keys), None)
+
+
 def _yoy_reread_due(event: dict[str, Any]) -> bool:
     """2.9.95: YoY missing, at least a day since the last XBRL attempt, and something new to read:
     last year's quarterly filing is listed, or this quarter's other-basis filing after a half-year-only one."""
@@ -1995,7 +2006,7 @@ def _yoy_reread_due(event: dict[str, Any]) -> bool:
     issues = ((snap.get("validation") or {}).get("issues") or []) + (((snap.get("lastRejected") or {}).get("issues")) or [])
     if "NO_QUARTER_CONTEXT_FOR_PERIOD" in issues:
         skip = set(event.get("xbrlNoQuarter") or []) | {snap.get("documentUrl")}
-        return any(r.get("xbrlUrl") not in skip for r in listing_rows(rows, pe))
+        return other_quarterly_filing(rows, pe, skip) is not None
     basis = snap.get("basis") if snap.get("basis") in ("CONSOLIDATED", "STANDALONE") else None
     return snap.get("validation", {}).get("status") != "REJECTED" and listing_row(rows, _shift_quarters(pe, -4), basis) is not None
 
@@ -5464,8 +5475,8 @@ def enrich_financials(event: dict[str, Any], store: EventStore, ctx: SourceConte
     if "NO_QUARTER_CONTEXT_FOR_PERIOD" in (((_snap0.get("validation") or {}).get("issues")) or []) and _snap0.get("documentUrl"):
         no_quarter.add(str(_snap0["documentUrl"]))           # 2.9.95: a stored half-year-only read counts at once
         event["xbrlNoQuarter"] = sorted(no_quarter)
-    if chosen and chosen.get("xbrlUrl") in no_quarter and listing:
-        alt = next((r for r in listing_rows(listing, period_end) if r.get("xbrlUrl") not in no_quarter), None)
+    if chosen and xbrl_doc_key(chosen.get("xbrlUrl")) in {xbrl_doc_key(u) for u in no_quarter} and listing:
+        alt = other_quarterly_filing(listing, period_end, no_quarter)      # 2.9.96: same file on another host is not "other"
         if alt is not None:
             chosen = {"xbrlUrl": alt["xbrlUrl"], "basis": alt.get("basis"), "source": "NSE_INTEGRATED_FILING"}
             event["yoyRereads"] = int(event.get("yoyRereads") or 0) + 1
