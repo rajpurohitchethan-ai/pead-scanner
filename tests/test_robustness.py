@@ -5258,3 +5258,36 @@ class GradeChaseLimitTests(unittest.TestCase):
         self.assertEqual(g["tier"], "C"); self.assertIn("above the trigger", g["cons"][0])
         g2 = pp.radar_grade(item, last_price=155.0)                        # 1.5% above: unchanged by the limit
         self.assertNotIn("above the trigger", " ".join(g2["cons"]))
+
+
+class YoyRereadSchedulingTests(unittest.TestCase):
+    """2.9.95: the 2.9.93 YoY fixes never ran: daily EOD files keep prices current, so AARTIIND / UDS / NIVABUPA
+    sat in enrichment group D and enrich_financials was never called for them."""
+
+    def _ev(self, **kw):
+        ev = {"eventId": "E|2026-09-30", "period": {"end": "2026-09-30"}, "security": {"nseSymbol": "ABC", "symbol": "ABC"},
+              "fields": {"results_released": {"value": True, "status": "OK"}, "result_date": {"value": "2026-10-30", "status": "OK"},
+                         "revenue_cr": {"value": 100.0, "status": "OK"}, "pat_cr": {"value": 10.0, "status": "OK"}},
+              "nseResultListing": {"rows": [
+                  {"periodEnd": "2026-09-30", "fromDate": "2026-07-01", "basis": "CONSOLIDATED", "cumulative": False, "xbrlUrl": "C.xml"},
+                  {"periodEnd": "2026-09-30", "fromDate": "2026-07-01", "basis": "STANDALONE", "cumulative": False, "xbrlUrl": "S.xml"},
+                  {"periodEnd": "2025-09-30", "fromDate": "2025-07-01", "basis": "CONSOLIDATED", "cumulative": False, "xbrlUrl": "LY.xml"}]},
+              "fetch": {"NSE_XBRL": {"lastAttempt": "2026-11-05T10:00:00Z"}},
+              "financialSnapshots": {"NSE_XBRL": {"documentUrl": "C.xml", "basis": "CONSOLIDATED", "validation": {"status": "VERIFIED", "issues": []}, "values": {}}}}
+        ev.update(kw)
+        return ev
+
+    def test_due_when_last_years_filing_is_listed(self):
+        self.assertTrue(p._yoy_reread_due(self._ev()))
+
+    def test_due_for_the_other_basis_after_a_half_year_only_read(self):
+        ev = self._ev()
+        ev["financialSnapshots"]["NSE_XBRL"]["validation"] = {"status": "REJECTED", "issues": ["NO_QUARTER_CONTEXT_FOR_PERIOD"]}
+        self.assertTrue(p._yoy_reread_due(ev))
+        ev["xbrlNoQuarter"] = ["S.xml"]                                     # both bases tried: nothing new to read
+        self.assertFalse(p._yoy_reread_due(ev))
+
+    def test_not_due_after_three_tries_or_when_yoy_is_there(self):
+        self.assertFalse(p._yoy_reread_due(self._ev(yoyRereads=3)))
+        ev = self._ev(); ev["fields"]["revenue_yoy_pct"] = {"value": 12.0, "status": "OK"}; ev["fields"]["pat_yoy_pct"] = {"value": 9.0, "status": "OK"}
+        self.assertFalse(p._yoy_reread_due(ev))

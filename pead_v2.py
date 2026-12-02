@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.94"
+ENGINE_VERSION = "2.9.95"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -1921,6 +1921,11 @@ def enrichment_group(event: dict[str, Any], today: date | None = None,
             return "A", 0
         if behind and live:
             return "A", 1
+        # 2.9.95: a missing YoY that a re-read can now fill (2.9.93: year-ago filing listed, or the other-basis
+        # quarterly filing when this one is half-year only) is looked at once a day. With daily EOD files the
+        # prices are never "behind", so AARTIIND / UDS / NIVABUPA sat in group D and the fix never ran.
+        if not no_figures and _yoy_reread_due(event):
+            return "A", 3
         # 2.9.39: a tradable stock's figure gap goes before plain price
         # catch-up (select_for_enrichment orders rank 3 before 2). After every
         # close ~1,000 rows are "prices behind", so a gap ranked under them was
@@ -1967,6 +1972,32 @@ def _xbrl_reread_pending(event: dict[str, Any]) -> bool:
                 and (snap.get("validation") or {}).get("status") != "REJECTED":
             return True
     return False
+
+
+YOY_REREAD_MAX = 3   # 2.9.95: daily re-reads for a missing YoY before giving up (no retry loop)
+
+
+def _yoy_reread_due(event: dict[str, Any]) -> bool:
+    """2.9.95: YoY missing, at least a day since the last XBRL attempt, and something new to read:
+    last year's quarterly filing is listed, or this quarter's other-basis filing after a half-year-only one."""
+    if not comparatives_missing({k: meta_value(event, k) for k in ("revenue_yoy_pct", "pat_yoy_pct", "pat_trend")}):
+        return False
+    if int(event.get("yoyRereads") or 0) >= YOY_REREAD_MAX or _known_illiquid(event):
+        return False
+    last = parse_datetime((((event.get("fetch") or {}).get("NSE_XBRL")) or {}).get("lastAttempt"))
+    if last is not None and (now_ist() - last).total_seconds() < 24 * 3600:
+        return False
+    pe = parse_date((event.get("period") or {}).get("end"))
+    rows = (event.get("nseResultListing") or {}).get("rows") or []
+    if pe is None or not rows:
+        return False
+    snap = (event.get("financialSnapshots") or {}).get("NSE_XBRL") or {}
+    issues = ((snap.get("validation") or {}).get("issues") or []) + (((snap.get("lastRejected") or {}).get("issues")) or [])
+    if "NO_QUARTER_CONTEXT_FOR_PERIOD" in issues:
+        skip = set(event.get("xbrlNoQuarter") or []) | {snap.get("documentUrl")}
+        return any(r.get("xbrlUrl") not in skip for r in listing_rows(rows, pe))
+    basis = snap.get("basis") if snap.get("basis") in ("CONSOLIDATED", "STANDALONE") else None
+    return snap.get("validation", {}).get("status") != "REJECTED" and listing_row(rows, _shift_quarters(pe, -4), basis) is not None
 
 
 def _known_xbrl_unread(event: dict[str, Any]) -> bool:
@@ -5429,10 +5460,15 @@ def enrich_financials(event: dict[str, Any], store: EventStore, ctx: SourceConte
     # 2.9.93: a document that holds only the six-month figures (ARVIND, AARTIIND, DEEPAKFERT consolidated
     # Q2 FY27 filings) is remembered and the same period's other-basis quarterly filing is read instead.
     no_quarter = set(event.get("xbrlNoQuarter") or [])
+    _snap0 = (event.get("financialSnapshots") or {}).get("NSE_XBRL") or {}
+    if "NO_QUARTER_CONTEXT_FOR_PERIOD" in (((_snap0.get("validation") or {}).get("issues")) or []) and _snap0.get("documentUrl"):
+        no_quarter.add(str(_snap0["documentUrl"]))           # 2.9.95: a stored half-year-only read counts at once
+        event["xbrlNoQuarter"] = sorted(no_quarter)
     if chosen and chosen.get("xbrlUrl") in no_quarter and listing:
         alt = next((r for r in listing_rows(listing, period_end) if r.get("xbrlUrl") not in no_quarter), None)
         if alt is not None:
             chosen = {"xbrlUrl": alt["xbrlUrl"], "basis": alt.get("basis"), "source": "NSE_INTEGRATED_FILING"}
+            event["yoyRereads"] = int(event.get("yoyRereads") or 0) + 1
     xbrl_url = (chosen or {}).get("xbrlUrl") or store.value(event, "xbrl_url")
 
     # 1) Exchange XBRL (highest authority). Re-fetch only for a new document.
@@ -5451,6 +5487,7 @@ def enrich_financials(event: dict[str, Any], store: EventStore, ctx: SourceConte
                 and listing_row(listing, _shift_quarters(period_end, -4), existing.get("basis") or (chosen or {}).get("basis")) is not None
                 and (last_try is None or (now_ist() - last_try).total_seconds() > 24 * 3600)):
             retry_comparatives = True
+            event["yoyRereads"] = int(event.get("yoyRereads") or 0) + 1      # 2.9.95: at most YOY_REREAD_MAX
         # 2.9.47: a stored parse whose year-ago figures equal this quarter's
         # (TAJGVK: comparative read from a copy of this document) is re-read
         # once with the copy check, without a parser bump for every company.

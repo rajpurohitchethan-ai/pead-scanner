@@ -646,3 +646,9 @@ Engine 2.9.59 (owner request, 23 Nov 2026): Upstox live prices
 - Upcoming: dates already past (InvITs / REITs, postponed meetings) move to a collapsed "Date passed, result not read yet"; the tab count is only today onward.
 - Market note label: "Negative for the market" (was "for the stock"), title "Market read".
 - Tests: PageAuditDec2Tests, ScorecardDataMismatchTests, GradeChaseLimitTests.
+
+2.9.95 (2 Dec 2026) - the 2.9.93 YoY fixes were never reached
+- Checked after 2.9.93 published: the result-day range fix worked (ADANIPORTS, RADICO, MAHABANK, TMB, STLNETWORK got entry levels), but AARTIIND / DEEPAKFERT / UDS / NIVABUPA / HBLENGINE were untouched: daily EOD files keep their prices current, so enrichment_group put them in D and enrich_financials never ran (last NSE_XBRL attempts 5-23 Nov).
+- _yoy_reread_due(event): YoY missing, last XBRL attempt over 24 h ago, not known illiquid, fewer than YOY_REREAD_MAX 3 re-reads, and something new to read (last year's quarterly filing listed, or the other-basis filing after a half-year-only read) -> group A rank 3. About 94 events qualify today.
+- A stored half-year-only (NO_QUARTER_CONTEXT_FOR_PERIOD) snapshot now marks xbrlNoQuarter at once, so the other-basis filing is read in the same run.
+- Tests: YoyRereadSchedulingTests.
