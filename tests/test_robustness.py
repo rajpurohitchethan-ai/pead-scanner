@@ -5322,3 +5322,66 @@ class XbrlHostVariantTests(unittest.TestCase):
         self.assertFalse(p._yoy_reread_due(ev))
         ev["nseResultListing"]["rows"] = self._rows()
         self.assertTrue(p._yoy_reread_due(ev))
+
+
+class AfterCloseUpdateTests(unittest.TestCase):
+    """2.9.96 (owner, 2 Dec: "Radar won't update after market hours till 8-9 pm; Darvas is confusing; the
+    4 stocks you told me are not on the page")."""
+    state = {"ema10": 100.0, "ema20": 97.0, "sum49": 49 * 95.0, "sma200": 80.0, "hi250": 105.0, "hitWindow": True}
+
+    def test_next_session_zone_passes_the_rule_at_both_ends(self):
+        import pead_plus as pp
+        z = pp.darvas_next_zone(self.state, True)
+        self.assertTrue(z["ok"]); self.assertLess(z["low"], z["high"])
+        for px in (z["low"], z["high"]):
+            e10 = 100 + 2 / 11 * (px - 100)
+            self.assertTrue(pp.darvas_live_setup(self.state, px, px, min(px, e10), px, True)["ok"], px)
+        self.assertLessEqual(z["riskPct"], 5.0)
+        self.assertGreaterEqual(z["touch"], z["low"])
+
+    def test_next_session_zone_says_why_not(self):
+        import pead_plus as pp
+        z = pp.darvas_next_zone(dict(self.state, ema20=90.0), True)          # 20 EMA 10% under: risk over 5% anywhere
+        self.assertFalse(z["ok"]); self.assertTrue(any("risk" in w for w in z["why"]))
+        self.assertIn("NIFTY 500 below its 50 EMA", pp.darvas_next_zone(self.state, False)["why"])
+
+    def test_eod_rows_from_upstox_quotes(self):
+        import live_prices as lp
+        rows = lp.eod_rows({"AAA": {"open": 10, "high": 11, "low": 9.5, "price": 10.8, "volume": 1000},
+                            "BAD": {"open": 10, "high": 9, "low": 9.5, "price": 10.8, "volume": 1},
+                            "NIL": {"open": None, "high": 11, "low": 9, "price": 10}}, {"AAA": {"prevClose": 9.9}})
+        self.assertEqual(rows, {"AAA": [10, 11, 9.5, 10.8, 9.9, 1000]})
+
+    def test_provisional_file_is_kept_then_replaced_by_the_exchange_file(self):
+        import tempfile, pathlib, json
+        from datetime import datetime
+        from unittest import mock
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        day = "2026-12-02"
+        (tmp / f"{day}.json").write_text(json.dumps({"date": day, "nse": {"AAA": [1, 2, 1, 2, 1, 5]}, "bse": {}, "bseTries": 0, "provisional": "UPSTOX"}))
+        now = datetime(2026, 12, 2, 16, 0, tzinfo=p.IST)
+        with mock.patch.object(p, "EOD_DIR", tmp), mock.patch.object(p, "load_holidays", return_value=set()), \
+                mock.patch.object(p, "load_special_sessions", return_value=set()), mock.patch.object(p, "_eod_get", side_effect=Exception("offline")):
+            p.refresh_eod(now)                                                       # before 18:00: kept, not deleted
+            self.assertTrue((tmp / f"{day}.json").exists())
+            p._EOD_CACHE.clear()
+            days = p.load_eod(tmp)
+            self.assertTrue(days[-1]["provisional"]); self.assertEqual(p.eod_signature(days), day + "p")
+        bhav = "SYMBOL,SERIES,PREV_CLOSE,OPEN_PRICE,HIGH_PRICE,LOW_PRICE,CLOSE_PRICE,TTL_TRD_QNTY,DELIV_PER\n" + "\n".join(
+            f"S{i},EQ,10,10,11,9,10.5,100,50" for i in range(1200))
+        with mock.patch.object(p, "EOD_DIR", tmp), mock.patch.object(p, "load_holidays", return_value=set()), \
+                mock.patch.object(p, "load_special_sessions", return_value=set()), \
+                mock.patch.object(p, "_eod_get", side_effect=lambda u: bhav if "nsearchives" in u else ""), \
+                mock.patch.object(p, "EOD_SESSIONS", 1), mock.patch.object(p.time, "sleep"):
+            p.refresh_eod(datetime(2026, 12, 2, 19, 0, tzinfo=p.IST))
+        stored = json.loads((tmp / f"{day}.json").read_text())
+        self.assertNotIn("provisional", stored); self.assertEqual(len(stored["nse"]), 1200)
+        p._EOD_CACHE.clear()
+        self.assertEqual(p.eod_signature(p.load_eod(tmp)), day)
+
+    def test_close_snapshot_keeps_the_darvas_results(self):
+        import live_prices as lp
+        from datetime import datetime
+        snap = lp.snapshot({"AAA": "INE1"}, {"AAA": {"price": 10, "prevClose": 9, "volume": 1}}, datetime(2026, 12, 2, 15, 31, tzinfo=lp.IST),
+                           {"close"}, {"ETERNAL": {"stop": 359.5, "price": 371.7, "halfTarget": 396.1}}, [{"symbol": "ETERNAL", "low": 370, "high": 378}])
+        self.assertIn("ETERNAL", snap["darvasSetups"]["setups"]); self.assertEqual(snap["darvasList"]["rows"][0]["symbol"], "ETERNAL")

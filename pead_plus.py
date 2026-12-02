@@ -4122,6 +4122,32 @@ def market_ok_by_date(dates: list[str], closes: list[float]) -> dict[str, bool]:
 DARVAS_WATCH_DIST_PCT = 6.0     # a close within 6% above the 10 EMA can tag it tomorrow
 
 
+def darvas_next_zone(state: dict[str, Any], market_ok: bool | None, steps: int = 160) -> dict[str, Any]:
+    """2.9.96 (owner, 2 Dec: "Darvas is confusing: just below this, above this; give proper analysis"):
+    the next session's buy zone from the v2 rule itself. For each possible 3:15 pm price p (8% below to 8%
+    above the 10 EMA) the day is taken at its best case for the rule - the low dips exactly to the 10 EMA,
+    the close is the day's high - and darvas_live_setup decides. -> {ok, low, high, touch, stop, riskPct}
+    or {ok: False, why: [reasons at the 10 EMA]}. The 3 pm alert gives the exact levels on the day."""
+    if not state or state.get("ema10") is None or state.get("ema20") is None or state.get("sum49") is None:
+        return {"ok": False, "why": ["not enough price history"]}
+    base = state["ema10"]
+    good = []
+    for k in range(steps + 1):
+        p = base * (0.92 + 0.16 * k / steps)
+        e10p = state["ema10"] + 2 / 11 * (p - state["ema10"])
+        s = darvas_live_setup(state, min(p, max(e10p, p * 0.98)), p, min(p, e10p), p, market_ok)
+        if s and s.get("ok"):
+            good.append((p, s))
+    if not good:
+        p = base * 1.005
+        e10p = state["ema10"] + 2 / 11 * (p - state["ema10"])
+        s = darvas_live_setup(state, p, p, e10p, p, market_ok) or {}
+        return {"ok": False, "why": list(s.get("why") or ["no price passes the rule"])}
+    (a, sa), (b, sb) = good[0], good[-1]
+    return {"ok": True, "low": _r2(a), "high": _r2(b), "touch": _r2(sa["ema10"] * (1 + DARVAS_ZONE_PCT / 100)),
+            "stop": _r2(min(sa["stop"], sb["stop"])), "riskPct": _r2(max(sa.get("riskPct") or 0, sb.get("riskPct") or 0))}
+
+
 def darvas_finish_v2(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """v2: no next-day buy level. 'formedToday' = the v2 setup on today's close (the buy was at
     today's 3:15-3:25 pm close); 'watch' = could form it tomorrow (screen hit still in the

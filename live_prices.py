@@ -56,11 +56,12 @@ def watch_list() -> dict[str, str]:
 
 
 def snapshot(watch: dict[str, str], prices: dict[str, dict], now: datetime, sent: set[str] | None = None,
-             darvas: dict | None = None) -> dict:
+             darvas: dict | None = None, darvas_list: list | None = None) -> dict:
     return {"generatedAt": now.astimezone(ZoneInfo("UTC")).isoformat(timespec="seconds").replace("+00:00", "Z"),
             "source": "UPSTOX", "count": len(prices),
             "alerts": {"date": now.date().isoformat(), "sent": sorted(sent or [])},
             **({"darvasSetups": {"date": now.date().isoformat(), "setups": darvas}} if darvas else {}),
+            **({"darvasList": {"date": now.date().isoformat(), "rows": darvas_list}} if darvas_list else {}),   # 2.9.96
             "prices": {sym: [round(q["price"], 2), q.get("prevClose"), q.get("volume")]
                        for sym, q in prices.items() if sym in watch}}
 
@@ -407,8 +408,61 @@ def git(*args: str) -> int:
     return subprocess.run(["git", *args], cwd=ROOT).returncode
 
 
-def push(now: datetime) -> None:
+def provisional_eod(watch: dict[str, str], now: datetime, closing: dict[str, dict]) -> Path | None:
+    """2.9.96 (owner, 2 Dec: "Radar won't update after market hours till 8-9 pm"): the exchange's end-of-day
+    file appears about 6:20 pm, so plans, Radar and Darvas waited for it. Right after the close, today's
+    open / high / low / close / volume from Upstox are written as a provisional master/eod file (the
+    engine's refresh_eod replaces it with the exchange file in the evening) and a scan is started."""
+    path = ROOT / "master" / "eod" / f"{now.date().isoformat()}.json"
+    if path.exists():
+        try:
+            if not json.loads(path.read_text(encoding="utf-8")).get("provisional"):
+                return None                                  # the exchange file is already there
+        except ValueError:
+            pass
+    rows = eod_rows(p.upstox_ohlc(list(watch.items())), closing)
+    if len(rows) < 1000:
+        print(f"Provisional EOD: only {len(rows)} stocks; not written.")
+        return None
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"date": now.date().isoformat(), "nse": rows, "bse": {}, "bseTries": 0,
+                                "provisional": "UPSTOX", "at": now.isoformat(timespec="minutes")},
+                               separators=(",", ":")) + "\n", encoding="utf-8")
+    return path
+
+
+def eod_rows(ohlc: dict[str, dict], closing: dict[str, dict]) -> dict[str, list]:
+    """Pure: Upstox quotes -> {SYMBOL: [open, high, low, close, prevClose, volume]} (the EOD file's row)."""
+    out = {}
+    for sym, q in (ohlc or {}).items():
+        o, h, l, c = (p.safe_num(q.get(k)) for k in ("open", "high", "low", "price"))
+        if not all(x is not None and x > 0 for x in (o, h, l, c)) or not (l <= min(o, c) and max(o, c) <= h):
+            continue
+        prev = p.safe_num((closing.get(sym) or {}).get("prevClose"))
+        out[sym] = [round(o, 2), round(h, 2), round(l, 2), round(c, 2), prev, p.safe_num(q.get("volume"))]
+    return out
+
+
+def start_scan() -> bool:
+    """2.9.96: run the engine now (after the provisional EOD file) instead of waiting for the next queued run."""
+    repo, token = os.getenv("GITHUB_REPOSITORY"), os.getenv("GITHUB_TOKEN")
+    if not repo or not token:
+        return False
+    try:
+        import requests
+        r = requests.post(f"https://api.github.com/repos/{repo}/actions/workflows/scan.yml/dispatches",
+                          json={"ref": os.getenv("GITHUB_REF_NAME", "main"), "inputs": {"mode": "run"}}, timeout=20,
+                          headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})
+        return r.status_code < 300
+    except Exception as exc:
+        print(f"Scan not started: {type(exc).__name__}")
+        return False
+
+
+def push(now: datetime, extra: tuple[str, ...] = ()) -> None:
     git("add", "live.json")
+    for f in extra:
+        git("add", "--sparse", f)
     for f in ("master/positions.json", "master/telegram_state.json"):     # 2.9.74: Telegram button records
         if (ROOT / f).exists():
             git("add", f)
@@ -491,15 +545,22 @@ def main() -> int:
     watch, loaded = watch_list(), time.time()
     topic = (os.getenv("NTFY_TOPIC") or "").strip() or None
     sent: set[str] = set()
+    darvas_setups: dict = {}
+    darvas_list: list = []
     try:
-        prev = json.loads(LIVE_PATH.read_text(encoding="utf-8")).get("alerts") or {}
-        if prev.get("date") == datetime.now(IST).date().isoformat():
+        prev_live = json.loads(LIVE_PATH.read_text(encoding="utf-8"))
+        prev = prev_live.get("alerts") or {}
+        today = datetime.now(IST).date().isoformat()
+        if prev.get("date") == today:
             sent = set(prev.get("sent") or [])
+        # 2.9.96: a restarted job keeps today's Darvas results (the close snapshot wiped them on 2 Dec)
+        if (prev_live.get("darvasSetups") or {}).get("date") == today:
+            darvas_setups = dict((prev_live["darvasSetups"].get("setups")) or {})
+        if (prev_live.get("darvasList") or {}).get("date") == today:
+            darvas_list = list((prev_live["darvasList"].get("rows")) or [])
     except (OSError, ValueError, AttributeError):
         pass
     fails, last_error = 0, ""
-    darvas_setups: dict = {}
-    darvas_list: list = []
     print(f"Watching {len(watch)} stocks. Phone alerts: {'on' if topic else 'off (NTFY_TOPIC not set)'}.")
     if (topic or tg.configured()) and "hello" not in sent:                       # 2.9.67: one quiet "alerts are running" a day
         held = len((_PAGE or {}).get("positions") or [])
@@ -509,18 +570,40 @@ def main() -> int:
     while True:
         now = datetime.now(IST)
         if not market_open(now):
+            closing: dict = {}
+            after_close = p.is_trading_day(now.date()) and (now.hour, now.minute) >= (15, 30)
             # 2.9.77: after the close, one summary of what the rule says for every trade
-            if (topic or tg.configured()) and "close" not in sent and p.is_trading_day(now.date()) and (now.hour, now.minute) >= (15, 30):
+            if (topic or tg.configured()) and "close" not in sent and after_close:
                 try:
                     closing = p.upstox_ltp(list(watch.items()))
                     msg = close_summary(_PAGE, closing)
                     if msg:
                         prio = "default" if msg[0].endswith("all hold") else "high"
                         sent.update(send_alerts([("close", msg[0], msg[1], prio)], sent, topic))
-                        LIVE_PATH.write_text(json.dumps(snapshot(watch, closing, now, sent), separators=(",", ":")) + "\n", encoding="utf-8")
+                        LIVE_PATH.write_text(json.dumps(snapshot(watch, closing, now, sent, darvas_setups, darvas_list),
+                                                        separators=(",", ":")) + "\n", encoding="utf-8")   # 2.9.96: keep the Darvas results
                         push(now)
                 except Exception as exc:
                     print(f"Close summary not sent: {type(exc).__name__}")
+            # 2.9.96: today's bars from Upstox as a provisional EOD file, then a scan, so Radar and Darvas
+            # show today's close by about 4 pm instead of after the exchange file (about 6:20 pm).
+            if after_close and "eodprov" not in sent and (now.hour, now.minute) <= (16, 30):
+                try:
+                    wait = (now.replace(hour=15, minute=36, second=0) - now).total_seconds()
+                    if 0 < wait <= 600:
+                        time.sleep(wait)
+                    closing = closing or p.upstox_ltp(list(watch.items()))
+                    path = provisional_eod(watch, datetime.now(IST), closing)
+                    if path:
+                        sent.add("eodprov")
+                        LIVE_PATH.write_text(json.dumps(snapshot(watch, closing, datetime.now(IST), sent, darvas_setups, darvas_list),
+                                                        separators=(",", ":")) + "\n", encoding="utf-8")
+                        push(datetime.now(IST), extra=(str(path.relative_to(ROOT)),))
+                        print("Provisional EOD written; " + ("scan started." if start_scan() else "scan not started."))
+                except PermissionError:
+                    raise
+                except Exception as exc:
+                    print(f"Provisional EOD not written: {type(exc).__name__}: {exc}")
             print(f"{now:%H:%M} IST: market closed, stopping.")
             return 0
         if time.time() - started > MAX_MINUTES * 60:
@@ -563,7 +646,7 @@ def main() -> int:
                 if new:
                     sent.update(new)
                     print(f"{now:%H:%M} IST: alerts sent: {', '.join(new)}")
-            LIVE_PATH.write_text(json.dumps(snapshot(watch, prices, now, sent, darvas_setups), separators=(",", ":")) + "\n", encoding="utf-8")
+            LIVE_PATH.write_text(json.dumps(snapshot(watch, prices, now, sent, darvas_setups, darvas_list), separators=(",", ":")) + "\n", encoding="utf-8")
             print(f"{now:%H:%M} IST: {len(prices)} prices")
             push(now)
         except PermissionError as exc:

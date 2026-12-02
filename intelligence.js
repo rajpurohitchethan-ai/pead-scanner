@@ -840,36 +840,69 @@
   }
   const dvBlock = r => (r.noEntry || []).length ? `<div class="dv-sub"><span class="tag bad">No entry</span> ${esc(r.noEntry.join('; '))}</div>` : '';
   const dvFlags = r => `${r.surveillance && r.surveillance.level !== 'BLOCK' ? `<div class="dv-sub"><span class="tag warn">Exchange caution</span> ${esc(r.surveillance.tags.join(', '))}</div>` : ''}${r.nextResult && !(r.noEntry || []).length ? `<div class="dv-sub">Results ${dt(r.nextResult.date)} (${r.nextResult.sessions} sessions)</div>` : ''}`;
+  // 2.9.96 (owner, 2 Dec: "Darvas is confusing, just below this above this; do it properly"): one plain
+  // instruction per stock. What happened today first, then the next session's buy zone worked out from the
+  // rule itself (engine: darvas_next_zone), the live 3 pm check from live.json, and the detail folded away.
+  const istDate = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);   // 2.9.96
   function viewDarvas() {
     const dv = S.data.darvas;
-    if (!dv || !(dv.rows || []).length) return `<p class="empty">The Darvas radar fills after the next closing-price file (about 7 pm on trading days).</p>`;
+    if (!dv || !(dv.rows || []).length) return `<p class="empty">The Darvas radar fills after the day's closing prices (about 4 pm on trading days).</p>`;
     const q = (S.q || '').toUpperCase();
     const rows = dv.rows.filter(r => !q || r.symbol.includes(q) || String(r.name || '').toUpperCase().includes(q));
-    const counts = rows.reduce((a, r) => (a[r.signal] = (a[r.signal] || 0) + 1, a), {});
-    const live = sym => { const it = (S.data.items || []).find(x => x.symbol === sym); return num(it && P(it).live?.last); };
     const rs = l => l ? `<span class="tag ${{ STRONG: 'good', POSITIVE: 'good', WEAK: 'bad' }[l] || ''}">${l.charAt(0) + l.slice(1).toLowerCase()}</span>` : '';
-    const watch = rows.filter(r => r.watch && !heldPos(r)), formed = rows.filter(r => r.formedToday);
-    const mk = dv.market || {};
-    const lv = (l, v, k = '') => `<div class="lv ${k}"><span>${l}</span><b>${v}</b></div>`;
-    return `<p class="note">Your 4% screen (up 4%+ on higher volume, top quarter of the range after a red day, at a 20-day high, above the 50-day average, market cap over ₹1,000 Cr) run on every stock at each close; a stock stays ${8} sessions after a hit. <b>Rules v2</b> (from the backtest, 30 Nov): buy at the close (3:15-3:25 pm) of a day whose low touches the 10 EMA and that closes in the upper half, at most 2% above the 10 EMA, Stage 2, above the 20 EMA, within 15% of the 52-week high, with the NIFTY 500 above its 50 EMA. Stop: the lower of the day's low and 1% under the 20 EMA (risk at most 5%). Sell half at +2R; the rest keeps the stop until a close at +0.5R, then trails the 10 EMA (on the close). Data as of the ${dt(dv.asOf)} close; ${dv.scanned} stocks scanned.</p>
-      <p class="meta">Market: NIFTY 500 ${mk.ok === true ? '<span class="tag good">above its 50 EMA</span>' : mk.ok === false ? '<span class="tag bad">below its 50 EMA: no Darvas buys</span>' : 'unknown'}${num(mk.close) !== null ? ` (${num(mk.close).toLocaleString('en-IN')} vs ${num(mk.ema50).toLocaleString('en-IN')})` : ''}.</p>
-      <div class="chips">${Object.entries(counts).map(([k, n]) => `<span class="dv-sig ${k}">${DV_LABEL[k]} ${n}</span>`).join(' ')}</div>
+    const mk = dv.market || {}, today = istDate(), asToday = dv.asOf === today;
+    const formed = rows.filter(r => r.formedToday);
+    const lvD = S.liveRaw || {}, liveList = (lvD.darvasList || {}).date === today ? (lvD.darvasList.rows || []) : [],
+      liveSet = (lvD.darvasSetups || {}).date === today ? Object.entries(lvD.darvasSetups.setups || {}) : [];
+    const watch = rows.filter(r => r.watch && !heldPos(r) && !(r.noEntry || []).length).map(r => {
+      const z = r.next || {}, c = num(r.close);
+      let st, k, ord;
+      if (!r.next) { st = 'Not possible next session: zone not worked out yet (next update)'; k = ''; ord = 3; }
+      else if (!z.ok) { st = 'Not possible next session: ' + (z.why || []).join('; '); k = 'bad'; ord = 3; }
+      else if (c >= z.low && c <= z.high) { st = 'Closed inside the zone'; k = 'good'; ord = 0; }
+      else if (c > z.high) { const d = (c / z.high - 1) * 100; st = `Needs a ${d.toFixed(1)}% dip into the zone`; k = d <= 2 ? 'watch' : ''; ord = d <= 2 ? 1 : 2; }
+      else { const d = (z.low / c - 1) * 100; st = `${d.toFixed(1)}% below the zone: needs a bounce`; k = ''; ord = 2; }
+      return { r, z, st, k, ord, gap: z.ok ? Math.abs(c / (c > z.high ? z.high : z.low) - 1) : 99 };
+    }).sort((x, y) => x.ord - y.ord || x.gap - y.gap);
+    const possible = watch.filter(w => w.z.ok), impossible = watch.filter(w => !w.z.ok);
+    const mkLine = mk.ok === true ? '<span class="tag good">ON</span> NIFTY 500 is above its 50 EMA: Darvas buys are allowed.'
+      : mk.ok === false ? '<span class="tag bad">OFF</span> NIFTY 500 is below its 50 EMA: no Darvas buys until it is back above.' : 'Market state unknown.';
+    const dataLine = `Prices: ${asToday ? "today's" : dt(dv.asOf)} close${dv.provisional ? ' (3:30 pm prices from Upstox; the exchange file at about 6:30 pm confirms them)' : ''}.`;
+    const liveBlock = (liveList.length || liveSet.length) ? `<section class="card dv-now"><h3>Live 3 pm check today</h3>
+      ${liveSet.length ? `<p><b>Confirmed at 3:15-3:27 pm:</b> ${liveSet.map(([s_, v]) => `${esc(s_)} at ${inr(v.price)} (stop ${inr(v.stop)})`).join(', ')}.</p>` : '<p class="meta">No setup confirmed in the 3:15-3:27 pm check.</p>'}
+      ${liveList.length ? `<details class="td"><summary>The 3 pm list (${liveList.length})</summary><div class="tscroll"><table class="scr"><thead><tr><th>Stock</th><th>At 3 pm</th><th>Buy zone</th><th>Stop</th></tr></thead><tbody>${liveList.map(z => `<tr><td><b>${esc(z.symbol)}</b></td><td class="n">${inr(z.now)}</td><td class="n">${inr(z.low)} – ${inr(z.high)}</td><td class="n">${inr(z.stop)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}</section>` : '';
+    const closeWord = asToday ? "today's close" : 'the ' + dt(dv.asOf) + ' close';
+    const formedBlock = formed.length ? `<h2 class="day">Formed at ${closeWord} (${formed.length})</h2>
+      <p class="meta">The buy was at that day's 3:15-3:25 pm price. Bought one? Tell Claude the price and it is tracked. Missed it? It is not a buy the next day; it has to form again.</p>
+      <div class="dv-list">${formed.map(r => { const c = num(r.close), stp = num(r.v2?.stop); return `<div class="dv-row dv-ok">
+        <div class="dv-top"><b class="dv-name">${esc(r.symbol)}</b>${heldPos(r) ? ' <span class="tag go">held</span>' : ''}<span class="meta">${esc(r.sector || '')}</span></div>
+        <div class="dv-line">Buy price (close) <b class="n">${inr(c)}</b> · stop <b class="n">${inr(stp)}</b> <span class="meta">(risk ${num(r.v2?.riskPct) !== null ? num(r.v2.riskPct).toFixed(1) + '%' : '—'})</span></div>
+        <div class="dv-line">Sell half at <b class="n">${c !== null && stp !== null ? inr(c + 2 * (c - stp)) : '—'}</b> (+2R); the rest trails the 10 EMA after +0.5R.</div></div>`; }).join('')}</div>`
+      : `<p class="note">No setup formed at ${closeWord}.</p>`;
+    const zoneTable = possible.length ? `<div class="dv-list">${possible.map(({ r, z, st, k }) => `<div class="dv-row">
+        <div class="dv-top"><b class="dv-name">${esc(r.symbol)}</b><span class="tag ${k}">${esc(st)}</span></div>
+        <div class="dv-line">Buy between <b class="n">${inr(z.low)} – ${inr(z.high)}</b> at 3:15-3:25 pm</div>
+        <div class="dv-line">Day's low must dip to <b class="n">${inr(z.touch)}</b> or lower · stop about <b class="n">${inr(z.stop)}</b> <span class="meta">(risk up to ${num(z.riskPct).toFixed(1)}%)</span></div>
+        <div class="dv-sub">Closed ${inr(r.close)} · ${esc(r.sector || '')} ${rs(r.sectorRs)}</div>${dvFlags(r)}</div>`).join('')}</div>`
+      : '<p class="meta">No stock can give a Darvas buy next session. Nothing to do on this strategy.</p>';
+    return `<section class="card dv-now"><h3>Darvas now</h3>
+        <p>${mkLine}</p><p class="meta">${dataLine}</p>
+        <p><b>${formed.length}</b> setup${formed.length === 1 ? '' : 's'} formed at ${closeWord} · <b>${possible.length}</b> stock${possible.length === 1 ? '' : 's'} can give a buy next session${possible.filter(w => w.ord === 0).length ? ` (${possible.filter(w => w.ord === 0).length} closed inside their zone)` : ''}.</p></section>
+      ${liveBlock}${formedBlock}
+      <h2 class="day">Next session: where a buy is possible (${possible.length})</h2>
+      <p class="meta"><b>How to use it:</b> at 3:15-3:25 pm, buy only if the price is inside the stock's buy zone, the day's low has dipped to the "low must dip to" level, and the price is in the top half of the day's range. You do not need to check this yourself: at about 3 pm your phone gets the list with today's exact zones, and at 3:15 a confirmation with the exact stop. Buy on the confirmation.</p>
+      ${zoneTable}
+      ${impossible.length ? `<details class="td"><summary>On the watch list but not possible next session (${impossible.length})</summary><ul class="wl">${impossible.map(({ r, st }) => `<li><b>${esc(r.symbol)}</b> ${inr(r.close)}: ${esc(st.replace('Not possible next session: ', ''))}</li>`).join('')}</ul></details>` : ''}
       ${darvasRecord(dv.backtest, dv.oldRule)}
       ${darvasSessions(dv, rows)}
-      <h2 class="day">Watch at 3:15 pm next session (${watch.length})</h2>
-      <p class="meta">These can form the setup: the screen hit is still in its window, Stage 2, near the 10 EMA and the 52-week high. The levels are approximate (the averages move with the day's price); at about 3 pm a phone alert (ntfy) lists the ones still possible with their buy zone and stop, and a 3:15 alert confirms with the exact stop if one forms.</p>
-      ${watch.length ? watch.map(r => `<div class="dv-trig"><h3>${esc(r.symbol)} <span class="meta">${esc(r.name || '')}</span></h3>${dvBlock(r)}${dvFlags(r)}
-        <div class="levels">${lv('Low must touch', '≤ ' + inr(num(r.live?.ema10) * 1.02))}${lv('Close at or above (10 EMA)', inr(r.live?.ema10), 'e')}${lv('Stop at most', inr(num(r.live?.ema20) * 0.99), 's')}${lv('Close now', inr(r.close))}</div>
-        <p class="meta">${esc(r.sector || '')} ${rs(r.sectorRs)} · screener hit ${r.hits.map(dt).join(', ')} · ${pct(r.distPct)} from the 10 EMA · 1 month ${pct(r.ret1mPct)}${live(r.symbol) !== null ? ` · live ${inr(live(r.symbol))}` : ''}</p></div>`).join('')
-        : '<p class="meta">No stock can form the setup next session. Nothing to watch on this strategy.</p>'}
-      ${formed.length ? `<p class="note"><b>Formed at today's close:</b> ${formed.map(r => `${esc(r.symbol)} ${inr(r.close)} (stop ${inr(r.v2?.stop)}, risk ${num(r.v2?.riskPct).toFixed(1)}%)`).join('; ')}. The rule's buy was at today's 3:15-3:25 pm price; if you missed it, it is not a next-day buy.</p>` : ''}
-      <h2 class="day">Radar (${rows.length})</h2>
+      <details class="td"><summary>All ${rows.length} stocks on the Darvas radar</summary>
       <div class="dv-list">${rows.map(r => `<div class="dv-row">
         <div class="dv-top"><b class="dv-name">${esc(r.symbol)}</b>${heldPos(r) ? ' <span class="tag go">held</span>' : ''}<span class="dv-sig ${r.signal}">${DV_LABEL[r.signal]}</span>
           <span class="dv-px n">${inr(r.close)} <small class="${cls(r.ret1mPct)}">1M ${pct(r.ret1mPct)}</small></span></div>
         <div class="dv-sub">${esc(DV_ACTION[r.signal])}</div>
-        <div class="dv-sub n">10 EMA ${inr(r.ema10)} (${pct(r.distPct)}) · 20 EMA ${inr(r.ema20)}${r.formedToday ? ` · <b class="up">setup formed today</b>, stop ${inr(r.v2?.stop)}` : r.watch ? ' · <b>watch at 3:15 pm</b>' : ''}</div>
-        <div class="dv-sub">${esc(r.sector || '—')} ${rs(r.sectorRs)} · hit ${r.hits.map(dt).join(', ')}${r.newListing ? ' · recent listing' : ''}</div>${dvBlock(r)}${dvFlags(r)}</div>`).join('')}</div>`;
+        <div class="dv-sub n">10 EMA ${inr(r.ema10)} (${pct(r.distPct)}) · 20 EMA ${inr(r.ema20)}${r.formedToday ? ` · <b class="up">setup formed</b>, stop ${inr(r.v2?.stop)}` : r.watch ? ' · <b>on the watch list</b>' : ''}</div>
+        <div class="dv-sub">${esc(r.sector || '—')} ${rs(r.sectorRs)} · hit ${r.hits.map(dt).join(', ')}${r.newListing ? ' · recent listing' : ''}</div>${dvBlock(r)}${dvFlags(r)}</div>`).join('')}</div></details>
+      <details class="td"><summary>The rules (v2, 30 Nov)</summary><p class="note">Your 4% screen (up 4%+ on higher volume, top quarter of the range after a red day, at a 20-day high, above the 50-day average, market cap over ₹1,000 Cr) runs on every stock at each close; a stock stays on the list ${8} sessions after a hit. Buy at the close (3:15-3:25 pm) of a day whose low touches the 10 EMA and that closes in the upper half, at most 2% above the 10 EMA, Stage 2, above the 20 EMA, within 15% of the 52-week high, with the NIFTY 500 above its 50 EMA. Stop: the lower of the day's low and 1% under the 20 EMA (risk at most 5%). Sell half at +2R; the rest keeps the stop until a close at +0.5R, then trails the 10 EMA on the close. ${dv.scanned} stocks scanned.</p></details>`;
   }
   function viewTrades() {
     const list = S.data.positions || [];
@@ -1461,7 +1494,9 @@
   }
   function pullLive(first) {
     getJson('live.json').then(lv => {
-      if (applyLive(lv)) { const y = window.scrollY; render(); if (!first) window.scrollTo(0, y); }
+      S.liveRaw = lv || {};                                          // 2.9.96: the Darvas 3 pm list and confirmations
+      const ch = applyLive(lv);
+      if (ch || (S.tab === 'darvas' && (lv.darvasList || lv.darvasSetups))) { const y = window.scrollY; render(); if (!first) window.scrollTo(0, y); }
     }).catch(() => {});
   }
   setInterval(() => { if (S.data && marketOpenIST() && !document.hidden) pullLive(false); }, 5 * 60000);

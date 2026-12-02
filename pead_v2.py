@@ -8286,7 +8286,7 @@ def eod_signature(days: list[dict[str, Any]]) -> str:
     could not be extended without it."""
     if not days:
         return ""
-    latest = days[-1]["date"].isoformat()
+    latest = days[-1]["date"].isoformat() + ("p" if days[-1].get("provisional") else "")   # 2.9.96
     extra = [d["date"].isoformat() for d in days if d["date"].weekday() >= 5]
     return latest + ("+" + ",".join(extra) if extra else "")
 
@@ -8319,6 +8319,7 @@ def refresh_eod(now: datetime | None = None) -> dict[str, int]:
                 rows = parse_nse_bhav(text)
                 if len(rows) >= 1000:
                     day["nse"], day["deliv"], changed = rows, parse_nse_deliv(text), True
+                    day.pop("provisional", None); day.pop("at", None)          # 2.9.96: the exchange file wins
                     stats["fetched"] += 1
                 else:
                     stats["failed"] += 1
@@ -8340,6 +8341,7 @@ def refresh_eod(now: datetime | None = None) -> dict[str, int]:
             path.write_text(json.dumps(day, separators=(",", ":")) + "\n", encoding="utf-8")
         time.sleep(0.25 if changed else 0)
     keep = {f"{d.isoformat()}.json" for d in wanted}
+    keep.add(f"{now.date().isoformat()}.json")      # 2.9.96: today's provisional file (Upstox) before 18:00
     for f in EOD_DIR.glob("*.json"):
         if f.name not in keep:
             f.unlink()
@@ -8360,7 +8362,8 @@ def load_eod(root: Path | None = None) -> list[dict[str, Any]]:
         day = _eod_read(f)
         d = parse_date((day or {}).get("date"))
         if d and (day.get("nse") or day.get("bse")):
-            days.append({"date": d, "nse": day.get("nse") or {}, "bse": day.get("bse") or {}})
+            days.append({"date": d, "nse": day.get("nse") or {}, "bse": day.get("bse") or {},
+                         "provisional": bool(day.get("provisional"))})          # 2.9.96: Upstox 3:30 close
     holidays = load_holidays()
     start = 0
     for i in range(1, len(days)):
@@ -8496,7 +8499,7 @@ def replay_eod(store: "EventStore", *, budget_seconds: float | None = None) -> d
         if plus.get("eodTried") == signature and plus.get("eodRev") == EOD_REPLAY_REV:
             continue
         last = str((plus.get("price") or {}).get("last_session") or "")[:10]
-        if last >= latest and not close_only_range(event):
+        if last >= latest and not close_only_range(event) and not (plus.get("eodProv") and not days[-1].get("provisional")):
             continue
         todo.append(event)
     try:
@@ -8513,6 +8516,7 @@ def replay_eod(store: "EventStore", *, budget_seconds: float | None = None) -> d
         ok = rebuild_plus_from_raw(store, event)
         event.setdefault("plus", {})["eodTried"] = signature
         event["plus"]["eodRev"] = EOD_REPLAY_REV
+        event["plus"]["eodProv"] = bool(days[-1].get("provisional"))               # 2.9.96
         store.save(event)
         out["rebuilt"] += 1 if ok else 0
     return out
@@ -8578,7 +8582,7 @@ def event_nse_frame(event: dict[str, Any], days: list[dict[str, Any]], raw_root:
 
 
 DARVAS_PATH = MASTER_DIR / "darvas.json"
-DARVAS_REV = "2.9.89"   # a new rev re-runs the scan on the same close (2.9.89: rules v2)
+DARVAS_REV = "2.9.96"   # a new rev re-runs the scan on the same close (2.9.89: rules v2; 2.9.96: next-session zone)
 
 
 def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -8589,7 +8593,8 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
         return None
     latest = days[-1]["date"].isoformat()
     state = _eod_read(DARVAS_PATH) or {} if DARVAS_PATH.exists() else {}
-    if state.get("asOf") == latest and state.get("rev") == DARVAS_REV:
+    prov = bool(days[-1].get("provisional"))
+    if state.get("asOf") == latest and state.get("rev") == DARVAS_REV and bool(state.get("provisional")) == prov:
         return state
     started, rows, scanned, bt_trades, bt_v2 = time.time(), [], 0, [], []
     idx = load_index_cache()                                          # 2.9.89: NIFTY 500 above its 50 EMA
@@ -8633,11 +8638,14 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
         except Exception as exc:
             print(f"Darvas backtest {it['symbol']}: {type(exc).__name__}: {exc}")
     rs = pead_plus.darvas_sector_rs(heat)
-    out = {"rev": DARVAS_REV, "asOf": latest, "at": iso_now(), "scanned": scanned, "seconds": round(time.time() - started),
+    out = {"rev": DARVAS_REV, "asOf": latest, "provisional": prov, "at": iso_now(), "scanned": scanned, "seconds": round(time.time() - started),
            "sessions": [d["date"].isoformat() for d in days[-pead_plus.DARVAS_KEEP_SESSIONS:]],
            "sectorRs": rs, "rows": pead_plus.darvas_finish_v2(pead_plus.darvas_finish(rows, rs)), "market": market, "rules": "v2",
            "backtest": pead_plus.darvas_backtest_summary(bt_v2),
            "oldRule": {k: v for k, v in pead_plus.darvas_backtest_summary(bt_trades).items() if k not in ("recent", "open", "byMonth")}}
+    for r in out["rows"]:                                   # 2.9.96: the next session's buy zone from the rule itself
+        if r.get("watch"):
+            r["next"] = pead_plus.darvas_next_zone(r.get("live") or {}, market.get("ok"))
     json_dump_atomic(DARVAS_PATH, out)
     print(f"Darvas radar: {len(rows)} stocks from {scanned} scanned in {out['seconds']}s (as of {latest})")
     return out
