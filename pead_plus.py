@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.91"
+MODULE_VERSION = "2.9.92"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -4006,6 +4006,29 @@ def darvas_live_setup(state: dict[str, Any], o: float | None, h: float, l: float
                           bool(state.get("hitWindow")), market_ok)
     out.update(ema10=_r2(e10), ema20=_r2(e20), price=_r2(price), halfTarget=_r2(price + DARVAS_HALF_AT_R * (price - out["stop"])) if out.get("stop") else None)
     return out
+
+
+def darvas_buy_zone(state: dict[str, Any], o: float | None, h: float, l: float, price: float,
+                    market_ok: bool | None, steps: int = 120) -> dict[str, Any] | None:
+    """2.9.92 (owner: "give me a buyable list at 3 pm"): the prices at which today's candle would pass the
+    v2 setup if the stock closed there (today's high / low stretch to that price). Uses darvas_live_setup
+    itself on a grid from 4% below to 4% above the live 10 EMA. -> {low, high, stop, riskPct, now, inZone} or None."""
+    if not state or state.get("ema10") is None or not price:
+        return None
+    e10 = state["ema10"] + 2 / 11 * (price - state["ema10"])
+    lo_p, hi_p = e10 * 0.96, e10 * 1.04
+    ok = []
+    for k in range(steps + 1):
+        p = lo_p + (hi_p - lo_p) * k / steps
+        s = darvas_live_setup(state, o, max(h, p), min(l, p), p, market_ok)
+        if s and s.get("ok"):
+            ok.append((p, s))
+    if not ok:
+        return None
+    a, b = ok[0], ok[-1]
+    now = darvas_live_setup(state, o, h, l, price, market_ok) or {}
+    return {"low": _r2(a[0]), "high": _r2(b[0]), "stop": a[1]["stop"], "riskPct": _r2(max(a[1]["riskPct"] or 0, b[1]["riskPct"] or 0)),
+            "now": _r2(price), "inZone": bool(now.get("ok")), "touched": l <= e10 * (1 + DARVAS_ZONE_PCT / 100)}
 
 
 def darvas_backtest_v2(symbol: str, dates: list[str], o, h, l, c, v, market_ok: dict[str, bool]) -> list[dict[str, Any]]:

@@ -621,3 +621,8 @@ Engine 2.9.59 (owner request, 23 Nov 2026): Upstox live prices
 - Cause 2: the live job started 9:29 (GitHub ran the 9:13 schedule late) and stopped at MAX_MINUTES 330 = 2:59 pm, before DARVAS_WINDOW. At the time limit it now starts the next live job itself (start_next_live_job, workflow_dispatch with the job token; live.yml has actions: write). The new job queues in the concurrency group and picks up today's sent keys from live.json.
 - Not a bug: "failed to push" lines in the live log are first-attempt rejections; push() retries and succeeded every round.
 - Tests: LiveAlertTests.test_darvas_alerts_not_blocked_by_entry_alerts, test_time_limit_starts_the_next_live_job.
+
+2.9.92 (owner, 2 Dec 2026: "3:15 to 3:30 is short; give me today's buyable list at 3 pm with buy-above levels") - Darvas 3 pm list (alert only; the rules are unchanged)
+- pead_plus.darvas_buy_zone(state, o, h, l, price, market_ok): runs darvas_live_setup on a grid from 4% below to 4% above the live 10 EMA (today's high / low stretched to each price) and returns the price range where a close would pass the v2 setup: {low, high, stop, riskPct, now, inZone, touched}. The bottom is usually the upper half of the day's range or the 10 EMA, the top the 2% / 5%-risk limits.
+- live_prices.darvas_list_message: between 14:58 and 15:07 one ntfy message (key "darvaslist", once a day): each candidate with "buy only between A and B, stop S", in-zone ones first, at most 8; or "nothing buyable today" / "no buys: NIFTY 500 below its 50 EMA". The 3:15 confirmation alerts (2.9.89) still follow. The buy itself stays 3:15-3:25 pm inside the zone (the record is measured at the close).
+- Tests: DarvasThreePmListTests.

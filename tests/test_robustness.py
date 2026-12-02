@@ -5074,3 +5074,34 @@ class EdgeScoreTests(unittest.TestCase):
 def pp_edge():
     import pead_plus as pp
     return pp.edge_score(5.0, 1.0, 4.2, 100.0, 95.0)
+
+
+class DarvasThreePmListTests(unittest.TestCase):
+    """2.9.92 (owner, 2 Dec: "3:15 to 3:30 is short, give me a buyable list at 3 pm with buy-above levels")."""
+    state = {"ema10": 100.0, "ema20": 97.0, "sum49": 49 * 95.0, "sma200": 80.0, "hi250": 105.0, "hitWindow": True}
+
+    def test_zone_is_where_the_close_would_pass(self):
+        import pead_plus as pp
+        z = pp.darvas_buy_zone(self.state, 101.0, 102.0, 99.5, 101.0, True)
+        self.assertIsNotNone(z)
+        self.assertTrue(z["inZone"] and z["touched"])
+        self.assertLessEqual(z["low"], 101.0); self.assertGreaterEqual(z["high"], 101.0)
+        self.assertLessEqual(z["high"], 100.0 * 1.04)
+        for p in (z["low"], z["high"]):          # both ends pass the real rule
+            s = pp.darvas_live_setup(self.state, 101.0, max(102.0, p), min(99.5, p), p, True)
+            self.assertTrue(s["ok"], (p, s["why"]))
+        self.assertFalse(pp.darvas_live_setup(self.state, 101.0, 104.5, 99.5, 104.5, True)["ok"])   # above the zone fails
+
+    def test_no_zone_when_market_is_off(self):
+        import pead_plus as pp
+        self.assertIsNone(pp.darvas_buy_zone(self.state, 101.0, 102.0, 99.5, 101.0, False))
+
+    def test_list_message(self):
+        import live_prices as lp
+        page = {"darvas": {"market": {"ok": True}, "rows": [{"symbol": "AAA", "live": self.state}]}, "positions": []}
+        msg, rows = lp.darvas_list_message(page, {"AAA": {"open": 101.0, "high": 102.0, "low": 99.5, "price": 101.0}}, "IDX")
+        self.assertEqual(msg[0], "darvaslist"); self.assertIn("AAA", msg[2]); self.assertIn("IN ZONE", msg[2])
+        self.assertEqual(len(rows), 1)
+        msg2, rows2 = lp.darvas_list_message({"darvas": {"market": {"ok": False}, "rows": page["darvas"]["rows"]}, "positions": []},
+                                             {"AAA": {"open": 101.0, "high": 102.0, "low": 99.5, "price": 101.0}}, "IDX")
+        self.assertIn("no buys", msg2[1]); self.assertEqual(rows2, [])

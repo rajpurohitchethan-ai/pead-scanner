@@ -130,6 +130,7 @@ def pretrade_problems(page: dict, it: dict, price: float | None, now: datetime |
 
 
 DARVAS_MAX_RISK = 5.0
+DARVAS_LIST_WINDOW = ((14, 58), (15, 7))     # 2.9.92: one "buyable today" list at about 3 pm
 DARVAS_WINDOW = ((15, 8), (15, 27))          # 2.9.89: the v2 buy is at the close, 3:15-3:25 pm
 
 
@@ -166,6 +167,39 @@ def darvas_live_alerts(page: dict, ohlc: dict[str, dict], index_key: str) -> tup
                        f"{inr(s['halfTarget'])}; the rest trails the 10 EMA after a close at +0.5R."
                        + (" RULE CHECK: " + "; ".join(broken) + "." if broken else " Rule check: passes."), "default"))
     return alerts, setups
+
+
+def darvas_list_message(page: dict, ohlc: dict[str, dict], index_key: str) -> tuple[tuple[str, str, str, str] | None, list[dict]]:
+    """2.9.92: the 3 pm list: every candidate that can still pass at the close, with its buy zone and stop."""
+    mkt = (page.get("darvas") or {}).get("market") or {}
+    iq = ohlc.get(index_key) or {}
+    if iq.get("price") and mkt.get("ema50"):
+        market_ok = iq["price"] > mkt["ema50"] + 2 / 51 * (iq["price"] - mkt["ema50"])
+    else:
+        market_ok = mkt.get("ok")
+    rows = []
+    for r in darvas_candidates(page):
+        sym = str(r.get("symbol") or "").upper()
+        q = ohlc.get(sym) or {}
+        if not (q.get("price") and q.get("high") and q.get("low")):
+            continue
+        z = pp.darvas_buy_zone(r.get("live") or {}, q.get("open"), q["high"], q["low"], q["price"], market_ok)
+        if z:
+            rows.append({"symbol": sym, **z})
+    rows.sort(key=lambda z: (not z["inZone"], z["riskPct"] or 99))
+    if market_ok is False:
+        return ("darvaslist", "Darvas 3 pm: no buys today", "NIFTY 500 is below its 50 EMA, so the Darvas rules say no new buys today.", "default"), []
+    if not rows:
+        return ("darvaslist", "Darvas 3 pm: nothing buyable today",
+                "No watch-list stock can form the 10 EMA reversal at today's close. No Darvas buy today.", "default"), []
+    lines = []
+    for z in rows[:8]:
+        tag = "IN ZONE now" if z["inZone"] else ("touched, not in zone yet" if z["touched"] else "needs a dip to the 10 EMA first")
+        lines.append(f"{z['symbol']} now {inr(z['now'])}: buy only between {inr(z['low'])} and {inr(z['high'])}, stop {inr(z['stop'])} "
+                     f"(risk up to {z['riskPct']:.1f}%) - {tag}")
+    body = ("Buy 3:15-3:25 pm only if the price is inside its zone then; not above the top, not below the bottom. "
+            "A confirmation alert follows at 3:15 for the ones that qualify.\n" + "\n".join(lines))
+    return ("darvaslist", f"Darvas 3 pm list: {sum(1 for z in rows if z['inZone'])} in zone, {len(rows)} possible", body, "high"), rows
 
 
 def darvas_problems(page: dict, r: dict, price: float | None) -> list[str]:
@@ -465,6 +499,7 @@ def main() -> int:
         pass
     fails, last_error = 0, ""
     darvas_setups: dict = {}
+    darvas_list: list = []
     print(f"Watching {len(watch)} stocks. Phone alerts: {'on' if topic else 'off (NTFY_TOPIC not set)'}.")
     if (topic or tg.configured()) and "hello" not in sent:                       # 2.9.67: one quiet "alerts are running" a day
         held = len((_PAGE or {}).get("positions") or [])
@@ -499,6 +534,19 @@ def main() -> int:
             prices = p.upstox_ltp(list(watch.items()))
             fails, last_error = 0, ""
             extra = []
+            if (DARVAS_LIST_WINDOW[0] <= (now.hour, now.minute) <= DARVAS_LIST_WINDOW[1] and "darvaslist" not in sent
+                    and darvas_candidates(_PAGE)):                                   # 2.9.92
+                try:
+                    cands = darvas_candidates(_PAGE)
+                    ohlc = p.upstox_ohlc([(r.get("symbol"), watch.get(str(r.get("symbol") or "").upper())) for r in cands],
+                                         extra_keys=(p.UPSTOX_NIFTY500_KEY,))
+                    msg, darvas_list = darvas_list_message(_PAGE, ohlc, p.UPSTOX_NIFTY500_KEY)
+                    if msg:
+                        extra.append(msg)
+                except PermissionError:
+                    raise
+                except Exception as exc:
+                    print(f"Darvas 3 pm list: {type(exc).__name__}: {exc}")
             if DARVAS_WINDOW[0] <= (now.hour, now.minute) <= DARVAS_WINDOW[1] and darvas_candidates(_PAGE):   # 2.9.89
                 try:
                     cands = darvas_candidates(_PAGE)

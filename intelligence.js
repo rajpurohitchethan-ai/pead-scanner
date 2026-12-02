@@ -855,7 +855,7 @@
       ${darvasRecord(dv.backtest, dv.oldRule)}
       ${darvasSessions(dv, rows)}
       <h2 class="day">Watch at 3:15 pm next session (${watch.length})</h2>
-      <p class="meta">These can form the setup: the screen hit is still in its window, Stage 2, near the 10 EMA and the 52-week high. The levels are approximate (the averages move with the day's price); the live check at 3:10-3:25 pm sends a phone alert (ntfy) with the exact stop if one forms.</p>
+      <p class="meta">These can form the setup: the screen hit is still in its window, Stage 2, near the 10 EMA and the 52-week high. The levels are approximate (the averages move with the day's price); at about 3 pm a phone alert (ntfy) lists the ones still possible with their buy zone and stop, and a 3:15 alert confirms with the exact stop if one forms.</p>
       ${watch.length ? watch.map(r => `<div class="dv-trig"><h3>${esc(r.symbol)} <span class="meta">${esc(r.name || '')}</span></h3>${dvBlock(r)}${dvFlags(r)}
         <div class="levels">${lv('Low must touch', '≤ ' + inr(num(r.live?.ema10) * 1.02))}${lv('Close at or above (10 EMA)', inr(r.live?.ema10), 'e')}${lv('Stop at most', inr(num(r.live?.ema20) * 0.99), 's')}${lv('Close now', inr(r.close))}</div>
         <p class="meta">${esc(r.sector || '')} ${rs(r.sectorRs)} · screener hit ${r.hits.map(dt).join(', ')} · ${pct(r.distPct)} from the 10 EMA · 1 month ${pct(r.ret1mPct)}${live(r.symbol) !== null ? ` · live ${inr(live(r.symbol))}` : ''}</p></div>`).join('')
@@ -1238,7 +1238,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.91';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.92';   // must match the engine version (install check)
   function installBanner() {
     const d = S.data || {}, ic = (d.health || {}).installCheck || {};
     const engine = ic.engine || (String(d.version || '').match(/(\d+\.\d+\.\d+)\s*$/) || [])[1];
