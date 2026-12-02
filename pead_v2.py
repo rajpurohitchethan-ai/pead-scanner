@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.93"
+ENGINE_VERSION = "2.9.94"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -2529,6 +2529,7 @@ QUARTER_DAYS = (80, 100)
 SNAPSHOT_PARSER_VERSION = 2   # 2.9.4: re-parse saved BSE/NSE result tables once (PAT model on QoQ)
 XBRL_DISCONTINUED_CONCEPTS = ["profitlossfromdiscontinuedoperationsaftertax", "profitlossfromdiscontinuedoperations"]
 XBRL_PARSER_VERSION = 11  # bump to re-read every stored XBRL snapshot once
+PAT_JUMP_CHECK = 1        # 2.9.94: bump to re-read only parses with a >500% profit jump
 
 
 def _xbrl_local(tag: str) -> str:
@@ -5165,6 +5166,20 @@ def same_pat_concept(cur: dict[str, Any], other: dict[str, Any]) -> bool:
     return False
 
 
+def owners_line_suspect(cur: dict[str, Any], other: dict[str, Any]) -> bool:
+    """2.9.94: last year's owners'-profit line is a filing error when it is under half of that filing's own
+    total profit while this year's owners' line is within 10% of its total (no large minority interest).
+    CGPOWER Sep-2025: owners 18.24 Cr against total 284.44 Cr (reported profit Rs 284 Cr) -> PAT YoY +2,159%."""
+    cm, om = cur.get("_meta") or {}, other.get("_meta") or {}
+    if ((cm.get("concepts") or {}).get("pat")) not in XBRL_PAT_OWNER_CONCEPTS or ((om.get("concepts") or {}).get("pat")) not in XBRL_PAT_OWNER_CONCEPTS:
+        return False
+    c_own, c_tot = _exact(cur, "pat_cr"), safe_num(cm.get("patTotalCr"))
+    o_own, o_tot = _exact(other, "pat_cr"), safe_num(om.get("patTotalCr"))
+    if None in (c_own, c_tot, o_own, o_tot) or c_tot <= 0 or o_tot <= 0 or o_own <= 0:
+        return False
+    return abs(c_own - c_tot) <= 0.10 * c_tot and o_own < 0.5 * o_tot
+
+
 def comparable_pat(cur: dict[str, Any], other: dict[str, Any], key: str = "pat_cr") -> float | None:
     """The other filing's PAT measured with the current filing's concept, or None.
     2.9.17: when the current filing has no owners' line and its PAT is the total
@@ -5172,6 +5187,9 @@ def comparable_pat(cur: dict[str, Any], other: dict[str, Any], key: str = "pat_c
     through its own total of the SAME element (_meta.patTotalCr /
     patTotalConcept), even if that filing also has an owners' line. Only the
     quarter figure is available that way (no year-to-date total)."""
+    if owners_line_suspect(cur, other):
+        # the other filing's own total profit, which this year's owners' line matches; no YTD figure that way
+        return safe_num((other.get("_meta") or {}).get("patTotalCr")) if key == "pat_cr" else None
     if same_pat_concept(cur, other):
         return safe_num(other.get(key))
     if key != "pat_cr":
@@ -5330,7 +5348,9 @@ def fill_comparatives_from_listing(parsed: dict[str, Any], listing: list[dict[st
             # 2.9.8: last year's YTD from last year's own filing when this one lacks it.
             if parsed.get("ytd_revenue_cr") is not None or parsed.get("ytd_pat_cr") is not None:
                 y_rev = _exact(other, "ytd_revenue_cr") if same_rev else None
-                y_pat = _exact(other, "ytd_pat_cr") if same_pat else None
+                y_pat = _exact(other, "ytd_pat_cr") if same_pat and not owners_line_suspect(parsed, other) else None
+                if owners_line_suspect(parsed, other):
+                    meta.setdefault("issues", []).append(f"COMPARATIVE_OWNERS_PAT_SUSPECT:{target.isoformat()}")
                 if parsed.get("prior_ytd_revenue_cr") is None and y_rev is not None:
                     parsed["prior_ytd_revenue_cr"] = round2(y_rev)
                     parsed["ytd_revenue_yoy_pct"] = round2(pct_change(_exact(parsed, "ytd_revenue_cr"), y_rev))
@@ -5437,14 +5457,18 @@ def enrich_financials(event: dict[str, Any], store: EventStore, ctx: SourceConte
         copy_suspect = (ev_vals.get("revenue_cr") is not None and ev_vals.get("pat_cr") is not None
                         and ev_vals.get("prior_year_revenue_cr") == ev_vals.get("revenue_cr")
                         and ev_vals.get("prior_year_pat_cr") == ev_vals.get("pat_cr"))
+        # 2.9.94: a profit jump above 500% on revenue growth under 100% is re-read once with the owners'-line check.
+        pat_jump = (safe_num(ev_vals.get("pat_yoy_pct")) or 0) > 500 and (safe_num(ev_vals.get("revenue_yoy_pct")) or 0) < 100 \
+            and existing.get("patJumpChecked") != PAT_JUMP_CHECK
         if (existing.get("documentUrl") != str(xbrl_url) or (existing.get("validation") or {}).get("status") == "REJECTED"
-                or existing.get("parserVersion") != XBRL_PARSER_VERSION or retry_comparatives or copy_suspect):
+                or existing.get("parserVersion") != XBRL_PARSER_VERSION or retry_comparatives or copy_suspect or pat_jump):
             try:
                 parsed, raw_ref = XBRLParser(ctx).fetch_parse(str(xbrl_url), event["eventId"], period_end, source)
                 fill_comparatives_from_listing(parsed, listing, period_end, (chosen or {}).get("basis"),
                                                lambda url, pe: XBRLParser(ctx).fetch_parse(url, event["eventId"], pe, source)[0])
                 snap = store_financial_snapshot(event, source, parsed, raw_ref=raw_ref, document_url=str(xbrl_url))
                 snap["parserVersion"] = XBRL_PARSER_VERSION
+                snap["patJumpChecked"] = PAT_JUMP_CHECK
                 ok = (snap.get("validation") or {}).get("status") != "REJECTED"
                 if "NO_QUARTER_CONTEXT_FOR_PERIOD" in (((parsed or {}).get("_meta") or {}).get("issues") or []):
                     event["xbrlNoQuarter"] = sorted(no_quarter | {str(xbrl_url)})     # 2.9.93: try the other basis next run

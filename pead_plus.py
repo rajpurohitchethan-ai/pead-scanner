@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.93"
+MODULE_VERSION = "2.9.94"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -994,6 +994,9 @@ def update_trade_log(log: dict[str, Any] | None, plan: dict[str, Any], last_pric
             t["stopped"], t["stoppedOn"] = True, today.isoformat()
         exit_px = t["sl"] if t.get("stopped") else last
         t["returnPct"] = _r2(_pct(exit_px, t["entry"]))
+        # 2.9.94: a price 5x above or below the logged entry is another price series, not a trade result
+        if _num(t.get("entry")) and not (0.2 <= last / _num(t["entry"]) <= 5):
+            t["dataMismatch"] = True
     return log
 
 
@@ -1050,7 +1053,8 @@ def hold_triggered_entry(plan: dict[str, Any], log: dict[str, Any] | None, last_
 def entry_timing_scorecard(logs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     rows = []
     for key, label in (("starter", "Entered on the result (before concall)"), ("full", "Entered after the concall / no call")):
-        trades = [lg[key] for lg in logs if lg and lg.get(key) and _num(lg[key].get("returnPct")) is not None]
+        trades = [lg[key] for lg in logs if lg and lg.get(key) and _num(lg[key].get("returnPct")) is not None
+                  and not lg[key].get("dataMismatch")]
         rets = [float(t["returnPct"]) for t in trades]
         rows.append({"group": label, "n": len(rets),
                      "avg": _r2(sum(rets) / len(rets)) if rets else None,
@@ -2048,6 +2052,8 @@ def position_view(pos: dict[str, Any], item: dict[str, Any] | None, state: dict[
     half_hit = bool(st.get("halfHit")) or below_half
     if one_r_hit:
         st["halfHit"] = half_hit
+        if below_half and not st.get("halfHitAt") and sess:                       # 2.9.94: when the half-sell signal came
+            st["halfHitAt"] = {"date": sess, "close": _r2(close), "level": _r2(half)}
     st["swingStop"], st["positionStop"] = _r2(rest), _r2(rest)
     r_now = (last - entry) / risk if last is not None else None
     # 2.9.56: remember the latest closing-basis exit signal (SEJALLTD closed under
@@ -2063,7 +2069,8 @@ def position_view(pos: dict[str, Any], item: dict[str, Any] | None, state: dict[
                  "twoR": _r2(entry + 2 * risk), "swingStop": _r2(rest), "positionStop": _r2(rest),
                  "halfStop": _r2(half), "restStop": _r2(rest), "ema10": e10, "ema20": e20, "halfHit": half_hit,
                  "rNow": _r2(r_now), "pnlPct": _r2(_pct(last, entry)) if last is not None else None,
-                 "peakClose": _r2(_num(st.get("peakClose"))), "oneRHit": one_r_hit})
+                 "peakClose": _r2(_num(st.get("peakClose"))), "oneRHit": one_r_hit,
+                 "halfHitAt": st.get("halfHitAt") if half_hit and not pos.get("partialExits") else None})
     view["strategy"] = str(pos.get("strategy") or "PEAD").upper()
     if view["strategy"] == "DARVAS":
         # 2.9.78 Darvas trades follow the owner's Darvas rules: stop below the reversal-candle low,
@@ -2609,6 +2616,8 @@ def apply_sector_index_rs(items: list[dict[str, Any]], sectors: dict[str, dict[s
 RADAR_TIERS = (("A", "Best: take on the trigger"), ("B", "Good: wait for the trigger"),
                ("C", "Watch only"), ("D", "Weak: skip for now"))
 FRESH_ENTRY = {"ENTRY_EARLY", "ENTRY_PULLBACK", "ENTRY_BREAKOUT"}
+NO_TRADE_SIGNALS = {"NO_ENTRY", "BELOW_MCAP", "SURVEILLANCE"}   # 2.9.94
+MAX_CHASE_PCT = 3.0            # owner's rule: buy no more than 3% above the trigger
 READY = {"NEAR_ENTRY", "PULLBACK_ZONE"}
 
 
@@ -2750,6 +2759,18 @@ def radar_grade(item: dict[str, Any], *, min_mcap_cr: float = 1000.0, last_price
         tier = "C"
     else:
         tier = "D"
+    # 2.9.94: more than 3% above the trigger is past the owner's buy limit (ARIS 34% above, METROPOLIS 4%, graded B)
+    chase = (last / entry - 1) * 100 if (last is not None and entry and (sig in FRESH_ENTRY or sig == "ENTRY_TRIGGERED")) else None
+    if chase is not None and chase > MAX_CHASE_PCT and tier in ("A", "B"):
+        tier = "C"
+        cons.insert(0, f"{chase:.1f}% above the trigger (buy limit {MAX_CHASE_PCT:.0f}%): wait for a pullback")
+    # 2.9.94: a stock the plan rules out is never graded "Good" (SANATHAN, EIMCOELECO: base broken, still B)
+    if sig in NO_TRADE_SIGNALS:
+        tier = "D"
+        cons.insert(0, "no entry: " + str(plan.get("why") or sig).rstrip("."))
+    elif sig == "DATA_PENDING" and tier in ("A", "B"):
+        tier = "C"
+        cons.insert(0, "earnings not verified yet")
     return {"score": round(score), "tier": tier, "label": dict(RADAR_TIERS)[tier], "riskNowPct": _r2(risk_now),
             "pros": pros[:6], "cons": cons[:6]}
 
@@ -2764,13 +2785,20 @@ def closed_trade_view(pos: dict[str, Any]) -> dict[str, Any] | None:
     e, x, s = _num(pos.get("entryPrice")), _num(pos.get("exitPrice")), _num(pos.get("stop"))
     if e is None or x is None:
         return None
-    r = (x - e) / (e - s) if s is not None and e > s else None
+    # 2.9.94: a part sold earlier counts at its own price (GROWW: 43% at 216.73, rest at 225.48 = +1.74R, not +2.05R)
+    parts = [(_num(p_.get("fraction")), _num(p_.get("price"))) for p_ in pos.get("partialExits") or [] if isinstance(p_, dict)]
+    parts = [(f_, px) for f_, px in parts if f_ and px and 0 < f_ < 1]
+    sold = sum(f_ for f_, _ in parts)
+    avg_x = x
+    if parts and sold < 1:
+        avg_x = sum(f_ * px for f_, px in parts) + (1 - sold) * x
+    r = (avg_x - e) / (e - s) if s is not None and e > s else None
     try:
         days = (date.fromisoformat(str(pos.get("exitDate"))[:10]) - date.fromisoformat(str(pos.get("entryDate"))[:10])).days
     except ValueError:
         days = None
     return {"symbol": pos.get("symbol"), "entryDate": pos.get("entryDate"), "entryPrice": e, "exitDate": pos.get("exitDate"),
-            "exitPrice": x, "stop": s, "r": _r2(r), "pnlPct": _r2(_pct(x, e)), "days": days,
+            "exitPrice": x, "avgExit": _r2(avg_x) if parts else None, "stop": s, "r": _r2(r), "pnlPct": _r2(_pct(avg_x, e)), "days": days,
             "setup": pos.get("setup"), "exitNote": pos.get("exitNote")}
 
 
@@ -2779,7 +2807,8 @@ def closed_summary(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
     if not rows:
         return None
     wins = [r for r in rs if r > 0]
-    return {"trades": len(rows), "wins": len(wins), "losses": len(rs) - len(wins),
+    flat = [r for r in rs if r == 0]          # 2.9.94: AUROPHARMA sold at cost (0.00R) is not a loss
+    return {"trades": len(rows), "wins": len(wins), "losses": len(rs) - len(wins) - len(flat), "flat": len(flat),
             "totalR": _r2(sum(rs)) if rs else None, "avgR": _r2(sum(rs) / len(rs)) if rs else None}
 
 
@@ -3355,6 +3384,15 @@ def simulate_exit_rule(dates: list[str], closes: list[float], entry_date: str, e
     if not dates or len(dates) != len(closes) or entry is None or sl is None or entry <= sl:
         return None
     start = next((i for i, d in enumerate(dates) if d >= str(entry_date)[:10]), None)
+    # 2.9.94: the price series must be the one the entry was logged on. MELSTAR: logged at 4.25 on 22 Oct,
+    # its stored chart starts 4 Nov at 346.50 (relisted series): one trade showed +10,667R in the scorecard.
+    if start is not None:
+        try:
+            gap = (date.fromisoformat(dates[start]) - date.fromisoformat(str(entry_date)[:10])).days
+        except ValueError:
+            gap = 0
+        if gap > 5 or abs(closes[start] / entry - 1) > 0.25:
+            return None
     if start is None:
         return None
     risk, e10, e20 = entry - sl, _ema_series(closes, 10), _ema_series(closes, 20)
@@ -3392,7 +3430,7 @@ def backtest_rules(trades: list[dict[str, Any]]) -> dict[str, Any] | None:
         rs = [t["r"] for t in ts if t.get("r") is not None]
         if not rs:
             return None
-        wins, losses = [r for r in rs if r > 0], [r for r in rs if r <= 0]
+        wins, losses = [r for r in rs if r > 0], [r for r in rs if r < 0]          # 2.9.94: 0.00R is flat
         so = [t["stopOnlyR"] for t in ts if t.get("stopOnlyR") is not None]
         return {"group": label, "n": len(rs), "closed": sum(not t["open"] for t in ts), "open": sum(bool(t["open"]) for t in ts),
                 "winRate": _r2(len(wins) / len(rs) * 100), "avgR": _r2(sum(rs) / len(rs)),
@@ -3477,7 +3515,7 @@ def trade_journal(raw: list[dict[str, Any]], state: dict[str, Any], last_price: 
         rs = [_num(c.get("r")) for c in cs if _num(c.get("r")) is not None]
         wins, losses = [r for r in rs if r > 0], [r for r in rs if r <= 0]
         days = [c["days"] for c in cs if isinstance(c.get("days"), int)]
-        return {"trades": len(cs), "wins": len(wins), "losses": len(losses),
+        return {"trades": len(cs), "wins": len(wins), "losses": len(losses), "flat": len(rs) - len(wins) - len(losses),
                 "winRate": _r2(len(wins) / len(rs) * 100) if rs else None,
                 "avgWinR": _r2(sum(wins) / len(wins)) if wins else None,
                 "avgLossR": _r2(sum(losses) / len(losses)) if losses else None,

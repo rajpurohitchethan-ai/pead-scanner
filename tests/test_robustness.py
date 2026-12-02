@@ -5179,3 +5179,82 @@ class MissingEntryLevelsTests(unittest.TestCase):
             self.assertEqual(fetched, ["C.xml"]); self.assertEqual(ev["xbrlNoQuarter"], ["C.xml"])
             p.enrich_financials(ev, Store(), None)                                       # next run reads the standalone quarter
             self.assertEqual(fetched, ["C.xml", "S.xml"])
+
+
+class PageAuditDec2Tests(unittest.TestCase):
+    """2.9.94: page audit, 2 Dec 2026 (owner: "go through every thing; it should not repeat")."""
+
+    def _doc(self, owners, total, ytd=None):
+        return {"pat_cr": owners, "ytd_pat_cr": ytd, "revenue_cr": 100.0,
+                "_meta": {"concepts": {"pat": "profitorlossattributabletoownersofparent", "revenue": "revenuefromoperations"},
+                          "patTotalCr": total, "patTotalConcept": "profitlossforperiod",
+                          "exact": {"pat_cr": owners, "ytd_pat_cr": ytd}}}
+
+    def test_year_ago_owners_line_error_uses_that_filings_total(self):
+        """CGPOWER: Sep-2025 owners' line 18.24 Cr vs its total 284.44 Cr (reported Rs 284 Cr): PAT YoY +2,159% instead of +45%."""
+        cur, ly = self._doc(412.04, 409.09, 725.05), self._doc(18.24, 284.44, 44.62)
+        self.assertTrue(p.owners_line_suspect(cur, ly))
+        self.assertEqual(p.comparable_pat(cur, ly), 284.44)
+        self.assertIsNone(p.comparable_pat(cur, ly, "ytd_pat_cr"))
+        ok = self._doc(300.0, 301.0, 600.0)                       # a normal year-ago filing is read as before
+        self.assertFalse(p.owners_line_suspect(cur, ok))
+        self.assertEqual(p.comparable_pat(cur, ok), 300.0)
+        minority = self._doc(60.0, 100.0)                          # real minority interest this year: no override
+        self.assertFalse(p.owners_line_suspect(minority, ly))
+
+    def test_closed_trade_r_counts_the_part_sold_earlier(self):
+        """GROWW: 43% sold at 216.73, the rest at 225.48: +1.74R, not +2.05R from the last sale only."""
+        import pead_plus as pp
+        v = pp.closed_trade_view({"symbol": "GROWW", "entryPrice": 200.8, "stop": 188.75, "exitPrice": 225.48,
+                                  "entryDate": "2026-10-16", "exitDate": "2026-12-01",
+                                  "partialExits": [{"date": "2026-11-23", "price": 216.73, "fraction": 0.43}]})
+        self.assertEqual((v["r"], v["avgExit"]), (1.74, 221.72))
+        v = pp.closed_trade_view({"symbol": "X", "entryPrice": 100, "stop": 90, "exitPrice": 110, "entryDate": "2026-11-01", "exitDate": "2026-11-05"})
+        self.assertEqual((v["r"], v["avgExit"]), (1.0, None))
+
+    def test_grade_never_good_when_the_plan_rules_the_stock_out(self):
+        """SANATHAN / EIMCOELECO: base broken (NO_ENTRY) but graded B "Good: wait for the trigger"."""
+        import pead_plus as pp
+        item = {"marketCapCr": 5000, "priceContext": {"resultDayPct": 6.0, "relativeVolume": 3.9, "distanceFrom52wHighPct": -3, "lastClose": 100},
+                "plus": {"strength": "STRONG", "bucket": {"code": "CONFIRMATION"}, "price": {"stage": {"stage": 2}, "pressure": {"label": "ACCUMULATION"}},
+                         "rsSector": {"rs1m": 5.6}, "favour": {"status": "IN_FAVOUR"},
+                         "plan": {"signal": "NO_ENTRY", "why": "Price closed below the result-day low: the post-result base is broken."}}}
+        g = pp.radar_grade(item)
+        self.assertEqual(g["tier"], "D"); self.assertTrue(g["cons"][0].startswith("no entry: Price closed below"))
+        item["plus"]["plan"] = {"signal": "DATA_PENDING", "why": "x"}
+        self.assertIn(pp.radar_grade(item)["tier"], ("C", "D"))
+
+
+class ScorecardDataMismatchTests(unittest.TestCase):
+    """2.9.94: MELSTAR logged at 4.25 on 22 Oct; its stored chart starts 4 Nov at 346.50 (another price series).
+    The scorecard showed +10,667R for one trade and 'All logged entries +37.21R a trade'."""
+
+    def test_backtest_skips_a_series_that_does_not_match_the_entry(self):
+        import pead_plus as pp
+        dates = ["2026-11-04", "2026-11-05", "2026-11-06"]
+        self.assertIsNone(pp.simulate_exit_rule(dates, [346.5, 363.8, 382.0], "2026-10-22", 4.25, 4.21))
+        self.assertIsNone(pp.simulate_exit_rule(dates, [346.5, 363.8, 382.0], "2026-11-04", 4.25, 4.21))
+        self.assertIsNotNone(pp.simulate_exit_rule(dates, [100.0, 101.0, 103.0], "2026-11-04", 100.5, 95.0))
+
+    def test_trade_log_marks_a_5x_jump_and_timing_table_skips_it(self):
+        import pead_plus as pp
+        from datetime import date
+        log = {"full": {"date": "2026-10-22", "entry": 4.25, "sl": 4.21, "signal": "ENTRY_BREAKOUT", "minSeen": 4.32}}
+        log = pp.update_trade_log(log, {"signal": "WATCH"}, 421.45, date(2026, 12, 2))
+        self.assertTrue(log["full"]["dataMismatch"])
+        ok = pp.update_trade_log({"full": {"date": "2026-11-02", "entry": 100, "sl": 95, "signal": "ENTRY_PULLBACK", "minSeen": 100}},
+                                 {"signal": "WATCH"}, 112, date(2026, 12, 2))
+        self.assertNotIn("dataMismatch", ok["full"])
+
+
+class GradeChaseLimitTests(unittest.TestCase):
+    def test_far_above_the_trigger_is_not_good(self):
+        """ARIS: trigger 152.76, live 205.30 (34% above): graded B 'Good: wait for the trigger'."""
+        import pead_plus as pp
+        item = {"marketCapCr": 5000, "priceContext": {"resultDayPct": 3.1, "relativeVolume": 1.4, "distanceFrom52wHighPct": 0, "lastClose": 205.3},
+                "plus": {"strength": "STRONG", "bucket": {"code": "CONFIRMATION"}, "price": {"stage": {"stage": 2}, "close_in_range_pct": 90},
+                         "plan": {"signal": "ENTRY_BREAKOUT", "entry": 152.76, "sl": 139.8}}}
+        g = pp.radar_grade(item, last_price=205.3)
+        self.assertEqual(g["tier"], "C"); self.assertIn("above the trigger", g["cons"][0])
+        g2 = pp.radar_grade(item, last_price=155.0)                        # 1.5% above: unchanged by the limit
+        self.assertNotIn("above the trigger", " ".join(g2["cons"]))

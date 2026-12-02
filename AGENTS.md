@@ -635,3 +635,14 @@ Engine 2.9.59 (owner request, 23 Nov 2026): Upstox live prices
 - Not fixed (owner decision / larger work): ~63 companies newly listed on NSE have no year-ago NSE filing (MEESHO, MANIPALHOS, JPL...): the rule needs YoY. ~17 BSE-only companies (HAWKINCOOK, TIMEX, ULTRAMAR, ELANTAS, KOVAI) have only BSE's snapshot without a year-ago column.
 - Tests: MissingEntryLevelsTests.
 - OWNER DECISION (2 Dec 2026): newly listed companies without a year-ago quarter stay DATA_PENDING ("wait for year on year"). Do not judge them on QoQ growth.
+
+2.9.94 (owner, 2 Dec 2026: "go through every thing on the page, correct it, it should not repeat") - full page audit
+- CG Power PAT YoY +2,159%: the Sep-2025 filing's owners'-profit line was 18.24 Cr against its own total 284.44 Cr (reported Rs 284 Cr). owners_line_suspect(): a year-ago owners' line under half its total while this year's owners' line is within 10% of its total -> compare with that filing's total (+44.9%); no year-to-date PAT from it (issue COMPARATIVE_OWNERS_PAT_SUSPECT). Stored parses with a >500% profit jump on <100% revenue growth are re-read once (PAT_JUMP_CHECK).
+- Closed-trade R ignored part sales: GROWW +2.05R from the last sale only; closed_trade_view blends partialExits (43% at 216.73, rest 225.48 = +1.74R, avgExit). A 0.00R trade is "flat", not a loss (journal and closed summary).
+- Grades: a stock the plan rules out (NO_ENTRY / BELOW_MCAP / SURVEILLANCE) is tier D with the reason first (SANATHAN, EIMCOELECO were B "Good"); DATA_PENDING at most C; a fresh or triggered entry more than MAX_CHASE_PCT 3% above the trigger at most C with "x% above the trigger (buy limit 3%)" (ARIS 34% above, METROPOLIS, KALYANKJIL, DIVISLAB were B).
+- Scorecard: MELSTAR logged at 4.25, its chart is a relisted series from 346.50: one trade +10,667R, "All logged entries +37.21R". simulate_exit_rule skips a series that starts >5 days after the entry or whose close that day is >25% from the entry; update_trade_log marks dataMismatch when the price is 5x away, and the timing table skips it. Corrected: 289 entries, +0.58R a trade.
+- My trades: INDHOTEL closed under the 10 EMA after +1R (18 and 26-27 Nov) and the row still said "Hold": tradeAction shows "Half was due: sell half" until a part sale is recorded; position_view stores halfHitAt.
+- Results tab drew all 1,589 cards (3.7 million px, slow on a phone): pages of 60 with "Show 60 more".
+- Upcoming: dates already past (InvITs / REITs, postponed meetings) move to a collapsed "Date passed, result not read yet"; the tab count is only today onward.
+- Market note label: "Negative for the market" (was "for the stock"), title "Market read".
+- Tests: PageAuditDec2Tests, ScorecardDataMismatchTests, GradeChaseLimitTests.

@@ -721,7 +721,9 @@
     if (rest !== null && last < rest) return ['Sell rest if it closes here', 'bad', `20 EMA / cost ${inr(rest)}`];
     const soldPart = (p.partialExits || []).length > 0;
     if (soldPart) return ['Half sold; hold rest', 'good', `rest below ${inr(rest)}`];
-    if (half !== null && last < half) return [p.halfHit ? 'Half due; hold rest' : 'Sell half if it closes here', p.halfHit ? 'warn' : 'bad', `rest below ${inr(rest)}`];
+    // 2.9.94: INDHOTEL closed under the 10 EMA on 18 and 26-27 Nov after +1R; the row still said "Hold"
+    if (p.halfHit) return ['Half was due: sell half', 'warn', `${p.halfHitAt?.date ? 'since ' + dt(p.halfHitAt.date) + ' · ' : ''}already sold? tell Claude · rest below ${inr(rest)}`];
+    if (half !== null && last < half) return ['Sell half if it closes here', 'bad', `rest below ${inr(rest)}`];
     if (half !== null && last < half * 1.01) return ['Near 10 EMA', 'warn', `half below ${inr(half)}`];
     return ['Hold', 'good', `half below ${inr(half)}`];
   }
@@ -954,7 +956,8 @@
     MIXED: ['Mixed', 'watch'], NEUTRAL: ['No real impact', ''] };
   function noteBlock(n, title = "News read") {
     if (!n) return '';
-    const im = IMPACT[n.impact] || IMPACT.NEUTRAL;
+    let im = IMPACT[n.impact] || IMPACT.NEUTRAL;
+    if (title !== 'News read' && (n.impact === 'POSITIVE' || n.impact === 'NEGATIVE')) im = [n.impact === 'POSITIVE' ? 'Positive for the market' : 'Negative for the market', im[1]];   // 2.9.94
     const todayIst = new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10);
     const stale = n.date && n.date < todayIst;
     return `<div class="tnote"><div class="tnote-h"><b>${esc(title)}</b> <span class="tag ${im[1]}">${esc(im[0])}</span> <span class="meta">${dt(n.date)}${stale ? ' · from an earlier day; refreshed each trading morning and evening' : ''}</span></div>
@@ -1033,7 +1036,7 @@
         <td class="r n ${cls(c.r)}">${num(c.r) !== null ? (num(c.r) > 0 ? '+' : '') + num(c.r).toFixed(2) + 'R' : '—'}<div class="meta ${cls(c.pnlPct)}">${pct(c.pnlPct)}</div></td>
         <td class="r n ${cls(rs)}">${rs !== null ? `${rs >= 0 ? '+' : '−'}₹${Math.abs(Math.round(rs)).toLocaleString('en-IN')}` : '—'}</td></tr>`;
     }).join('');
-    return `<section class="card gm"><h3>Closed trades ${sm ? `<span class="meta">${sm.trades} trade${sm.trades > 1 ? 's' : ''} · ${sm.wins} win${sm.wins === 1 ? '' : 's'} · total ${num(sm.totalR) !== null ? (num(sm.totalR) > 0 ? '+' : '') + num(sm.totalR).toFixed(2) + 'R' : '—'}</span>` : ''}</h3>
+    return `<section class="card gm"><h3>Closed trades ${sm ? `<span class="meta">${sm.trades} trade${sm.trades > 1 ? 's' : ''} · ${sm.wins} win${sm.wins === 1 ? '' : 's'}${sm.flat ? ` · ${sm.flat} flat` : ''} · total ${num(sm.totalR) !== null ? (num(sm.totalR) > 0 ? '+' : '') + num(sm.totalR).toFixed(2) + 'R' : '—'}</span>` : ''}</h3>
       <div class="tscroll"><table class="sectbl"><thead><tr><th>Trade</th><th class="r">Entry / exit</th><th class="r">Result</th><th class="r">₹ (this device)</th></tr></thead><tbody>${body}</tbody></table></div>
       ${haveQ ? `<p class="meta">Rupee total on this device: <b class="${cls(rupees)}">${rupees >= 0 ? '+' : '−'}₹${Math.abs(Math.round(rupees)).toLocaleString('en-IN')}</b>. R = result divided by the planned risk (entry to stop).</p>` : '<p class="meta">R = result divided by the planned risk (entry to stop). Rupees appear when the quantity is entered on this device.</p>'}</section>`;
   }
@@ -1042,7 +1045,7 @@
     if (!g || !(g.markets || []).length) return '';
     return `<section class="card gm"><h3>Global markets <span class="meta">last session · updated ${when(g.at)}</span></h3>
       <div class="wpeers">${g.markets.map(r => `<div><span>${esc(r.name)}</span><b>${r.group === 'rates' || r.group === 'risk' ? `${num(r.last).toFixed(2)} ` : ''}${moveCell(r)}</b></div>`).join('')}</div>
-      ${noteBlock(S.data.marketNote, 'Market tonight')}<h4>Market &amp; policy headlines</h4>${headlines(g.news, 'No headlines found.')}</section>`;
+      ${noteBlock(S.data.marketNote, 'Market read')}<h4>Market &amp; policy headlines</h4>${headlines(g.news, 'No headlines found.')}</section>`;
   }
   document.addEventListener('change', e => {
     const ss = e.target.closest?.('.scr-sel');
@@ -1076,7 +1079,9 @@
     const all = list.length;
     if (S.liquid) list = list.filter(liquidOk);
     if (!list.length) return emptyHidden(all, 0, 'declared results');
-    return copyBar(sorted(list), 'setups') + `<div class="grid">${sorted(list).map(card).join('')}</div>${all > list.length ? `<p class="foot">${all - list.length} illiquid results hidden.</p>` : ''}`;
+    // 2.9.94: 1,589 full cards at once made the tab ~3.7 million pixels tall and slow on a phone; draw them in pages
+    const sl = sorted(list), shown = sl.slice(0, S.setupsShown || 60), left = sl.length - shown.length;
+    return copyBar(sl, 'setups') + `<div class="grid">${shown.map(card).join('')}</div>${left > 0 ? `<p class="foot"><button type="button" class="more-btn" data-act="more-setups">Show ${Math.min(60, left)} more (${left} left)</button></p>` : ''}${all > list.length ? `<p class="foot">${all - list.length} illiquid results hidden.</p>` : ''}`;
   }
 
   function ledgerRow(it) {
@@ -1120,11 +1125,14 @@
     list.sort((a, b) => String(a.resultDate || '9').localeCompare(String(b.resultDate || '9')) || (num(b.convictionScore) ?? 0) - (num(a.convictionScore) ?? 0));
     for (const it of list) { const k = it.resultDate || 'Date not announced'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
     const hdr = '<div class="hdr" aria-hidden="true"><span>Company</span><span class="opt">Q1 → Q2 bucket</span><span>Run-up</span><span class="opt">Q1 move</span><span>When</span><span></span></div>';
-    let html = '';
+    let html = '', past = [];
     for (const [k, rows] of groups) {
       const d = daysTo(k);
+      // 2.9.94: a date that has passed without a filing read is not "upcoming" (InvITs / REITs and postponed meetings)
+      if (d !== null && d < 0) { past.push(...rows); continue; }
       html += `<h2 class="day">${k === 'Date not announced' ? k : new Date(k + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}<small>${rows.length} ${rows.length === 1 ? 'company' : 'companies'}${d === 0 ? ', today' : d === 1 ? ', tomorrow' : d !== null && d > 1 ? `, in ${d} days` : ''}</small></h2>${hdr}<div class="ledger">${rows.map(ledgerRow).join('')}</div>`;
     }
+    if (past.length) html += `<details class="more"><summary>Date passed, result not read yet (${past.length})</summary><p class="meta">The meeting date has gone by but no result filing has been found: postponed meetings, and trusts (InvIT / REIT) that file in another format. They move to Results as soon as a filing is read.</p>${hdr}<div class="ledger">${past.map(ledgerRow).join('')}</div></details>`;
     return preResults() + html + (all > list.length ? `<p class="foot">${all - list.length} illiquid companies hidden.</p>` : '');
   }
 
@@ -1238,7 +1246,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.93';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.94';   // must match the engine version (install check)
   function installBanner() {
     const d = S.data || {}, ic = (d.health || {}).installCheck || {};
     const engine = ic.engine || (String(d.version || '').match(/(\d+\.\d+\.\d+)\s*$/) || [])[1];
@@ -1276,7 +1284,7 @@
     const fails = (sa.checks || []).filter(c => c.status === 'FAIL');
     const auditBanner = fails.length ? `<div class="install-bad"><b>Data check found ${fails.length} problem${fails.length > 1 ? 's' : ''}:</b> ${esc(fails.map(c => c.check).join('; '))}. Details in Data health.</div>` : '';
     $('season').innerHTML = installBanner() + auditBanner + `<strong>${decl.length}</strong> results declared, <strong>${act}</strong> with an actionable setup, <strong>${soon}</strong> companies reporting in the next 7 days.`;
-    $('c-setups').textContent = decl.length; $('c-radar').textContent = (() => { const r = radarAll().filter(it => !heldPos(it)); const a = r.filter(it => (P(it).grade || {}).tier === 'A').length; return a ? `${a} best · ${r.length}` : `${r.length}`; })(); $('c-trades').textContent = (d.positions || []).length; $('c-darvas').textContent = (() => { const r = (d.darvas || {}).rows || []; const t = r.filter(x => x.entry !== null && x.entry !== undefined).length; return r.length ? (t ? `${t} buy · ${r.length}` : `${r.length}`) : ''; })(); $('c-watch').textContent = upcoming().length; $('c-sectors').textContent = (d.sectors || []).length;
+    $('c-setups').textContent = decl.length; $('c-radar').textContent = (() => { const r = radarAll().filter(it => !heldPos(it)); const a = r.filter(it => (P(it).grade || {}).tier === 'A').length; return a ? `${a} best · ${r.length}` : `${r.length}`; })(); $('c-trades').textContent = (d.positions || []).length; $('c-darvas').textContent = (() => { const r = (d.darvas || {}).rows || []; const t = r.filter(x => x.entry !== null && x.entry !== undefined).length; return r.length ? (t ? `${t} buy · ${r.length}` : `${r.length}`) : ''; })(); $('c-watch').textContent = upcoming().filter(it => { const n = daysTo(it.resultDate); return n === null || n >= 0; }).length; $('c-sectors').textContent = (d.sectors || []).length;
   }
 
   function chips() {
@@ -1328,7 +1336,7 @@
   }
 
   // ---------- events ----------
-  document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => { S.tab = t.dataset.tab; S.bucket = 'ALL'; store.set('tab', S.tab); render(); }));
+  document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => { S.tab = t.dataset.tab; S.bucket = 'ALL'; S.setupsShown = 60; store.set('tab', S.tab); render(); }));
   $('q').addEventListener('input', e => { S.q = e.target.value.trim(); render(); });
   $('liquid').addEventListener('change', e => { S.liquid = e.target.checked; store.set('liquid', S.liquid); render(); });
   $('sort').addEventListener('change', e => { S.sort = e.target.value; store.set('sort', S.sort); render(); });
@@ -1339,6 +1347,7 @@
   $('view').addEventListener('click', e => {
     if (e.target.closest('[data-act="show-illiquid"]')) { S.liquid = false; $('liquid').checked = false; render(); return; }
     if (e.target.closest('[data-act="issues-only"]')) { S.issuesOnly = !S.issuesOnly; render(); return; }
+    if (e.target.closest('[data-act="more-setups"]')) { const y = window.scrollY; S.setupsShown = (S.setupsShown || 60) + 60; render(); window.scrollTo(0, y); return; }
     const sr = e.target.closest('[data-act="sector-results"]');
     if (sr) { S.tab = 'setups'; S.q = sr.dataset.sector; $('q').value = S.q; S.bucket = 'ALL'; render(); window.scrollTo(0, 0); return; }
     const cp = e.target.closest('[data-copy]');
