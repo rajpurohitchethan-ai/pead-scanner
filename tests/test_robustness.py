@@ -5105,3 +5105,77 @@ class DarvasThreePmListTests(unittest.TestCase):
         msg2, rows2 = lp.darvas_list_message({"darvas": {"market": {"ok": False}, "rows": page["darvas"]["rows"]}, "positions": []},
                                              {"AAA": {"open": 101.0, "high": 102.0, "low": 99.5, "price": 101.0}}, "IDX")
         self.assertIn("no buys", msg2[1]); self.assertEqual(rows2, [])
+
+
+class MissingEntryLevelsTests(unittest.TestCase):
+    """2.9.93 (owner, 2 Dec: "so many stocks have no buying rate"): 104 stocks above Rs 1,000 Cr sat on DATA_PENDING."""
+
+    def _frame(self, start, closes, close_only):
+        import pandas as pd
+        nan = float("nan")
+        d = pd.bdate_range(start, periods=len(closes))
+        return pd.DataFrame({"Date": d, "Open": [nan if close_only else c for c in closes],
+                             "High": [nan if close_only else c * 1.02 for c in closes],
+                             "Low": [nan if close_only else c * 0.97 for c in closes], "Close": closes, "Volume": [1000.0] * len(closes)})
+
+    def test_nse_history_extended_by_eod_beats_newer_bse_close_only(self):
+        """RADICO: BSE history ended later than NSE's, BSE won, and its result-day close differed >1% from NSE's,
+        so no real range was laid on: entry and stop stayed hidden for a month."""
+        import tempfile, pathlib, pandas as pd
+        from unittest import mock
+        nse = self._frame("2026-10-01", [100.0 + i for i in range(30)], False)        # ends 11 Nov
+        bse = self._frame("2026-10-01", [100.5 + i for i in range(35)], True)          # ends 18 Nov, closes only
+        bse.loc[bse["Date"] == pd.Timestamp("2026-10-15"), "Close"] = 120.0            # one BSE close far off NSE's
+        last = nse["Date"].iloc[-1]
+        eod = [{"date": d.date(), "nse": {"ABC": [129.0 + k, 131.0 + k, 127.0 + k, 130.0 + k, 129.0 + k, 500.0]}, "bse": {}}
+               for k, d in enumerate(pd.bdate_range(last + pd.Timedelta(days=1), periods=7))]
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        for kind in ("nse_price", "bse_price"):
+            (tmp / kind / "INE000X01011_2026-09-30").mkdir(parents=True)
+            (tmp / kind / "INE000X01011_2026-09-30" / "h.json").write_text("[]")
+        seen = {}
+        class Store:
+            def value(self, ev, k): return ((ev.get("fields") or {}).get(k) or {}).get("value")
+            def merge_field(self, ev, k, v, **kw): ev["fields"][k] = {"value": v, "source": kw.get("source")}
+            def force_field(self, ev, k, v, **kw): ev["fields"][k] = {"value": v, "source": kw.get("source")}
+        ev = {"eventId": "INE000X01011|2026-09-30", "security": {"symbol": "ABC", "nseSymbol": "ABC", "isin": "INE000X01011", "bseCode": "500001"},
+              "fields": {"results_released": {"value": True}, "reaction_session": {"value": "2026-10-15"},
+                         "result_date": {"value": "2026-10-14"}, "result_day_low": {"value": 120.0, "source": "BSE_PRICE"}}}
+        with mock.patch.object(p, "nse_history_to_frame", return_value=nse), mock.patch.object(p, "bse_history_to_frame", return_value=bse), \
+                mock.patch.object(p, "load_eod", return_value=eod), mock.patch.object(p, "load_holidays", return_value=set()), \
+                mock.patch.object(p, "_payload_symbol_ok", return_value=True), \
+                mock.patch.object(p.pead_plus, "extended_features", side_effect=lambda fr, *a, **k: seen.setdefault("frame", fr) is not None and {"x": 1}), \
+                mock.patch.object(p, "previous_quarter_reaction", return_value=None), mock.patch.object(p, "previous_quarter_window_start", return_value=None), \
+                mock.patch.object(p, "drop_stale_pre_result", return_value=None):
+            self.assertTrue(p.rebuild_plus_from_raw(Store(), ev, raw_root=tmp))
+        self.assertEqual(ev["plus"]["priceSource"], "NSE_PRICE")
+        self.assertFalse(seen["frame"]["High"].isna().any())                            # real ranges throughout
+        self.assertEqual(seen["frame"]["Date"].iloc[-1], pd.bdate_range(last + pd.Timedelta(days=1), periods=7)[-1])
+        self.assertFalse(p.close_only_range(ev))
+
+    def test_half_year_only_document_switches_to_the_other_basis(self):
+        """ARVIND / AARTIIND / DEEPAKFERT: the consolidated Q2 file held only Apr-Sep figures."""
+        from unittest import mock
+        from datetime import date
+        listing = [{"periodEnd": "2026-09-30", "fromDate": "2026-07-01", "basis": "CONSOLIDATED", "cumulative": False, "xbrlUrl": "C.xml", "filedAt": "2"},
+                   {"periodEnd": "2026-09-30", "fromDate": "2026-07-01", "basis": "STANDALONE", "cumulative": False, "xbrlUrl": "S.xml", "filedAt": "1"}]
+        ev = {"eventId": "E|2026-09-30", "period": {"end": "2026-09-30"}, "security": {"nseSymbol": "ABC"},
+              "filings": [{"xbrlUrl": "C.xml", "periodEnd": "2026-09-30", "basis": "CONSOLIDATED"}],
+              "fields": {"results_released": {"value": True}, "result_date": {"value": "2026-10-28"}}}
+        fetched = []
+        def fp(self, url, eid, pe, src):
+            fetched.append(url)
+            if url == "C.xml":
+                return {"_meta": {"issues": ["NO_QUARTER_CONTEXT_FOR_PERIOD", "HALF_YEAR_ONLY"]}}, None
+            return {"revenue_cr": 100.0, "pat_cr": 10.0, "basis": "STANDALONE", "_meta": {"issues": []}}, None
+        class Store:
+            def value(self, e, k): return ((e.get("fields") or {}).get(k) or {}).get("value")
+            def record_fetch(self, *a, **k): pass
+        with mock.patch.object(p, "nse_result_listing", return_value=listing), mock.patch.object(p.XBRLParser, "fetch_parse", fp), \
+                mock.patch.object(p, "fill_comparatives_from_listing", side_effect=lambda parsed, *a, **k: parsed), \
+                mock.patch.object(p, "store_financial_snapshot", side_effect=lambda e, s, parsed, **k: {"validation": {"status": "VERIFIED" if parsed.get("revenue_cr") else "REJECTED", "issues": []}}), \
+                mock.patch.object(p, "_has_snapshot", return_value=True):
+            p.enrich_financials(ev, Store(), None)
+            self.assertEqual(fetched, ["C.xml"]); self.assertEqual(ev["xbrlNoQuarter"], ["C.xml"])
+            p.enrich_financials(ev, Store(), None)                                       # next run reads the standalone quarter
+            self.assertEqual(fetched, ["C.xml", "S.xml"])

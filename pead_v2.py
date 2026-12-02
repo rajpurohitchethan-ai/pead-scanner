@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.92"
+ENGINE_VERSION = "2.9.93"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -5406,6 +5406,13 @@ def enrich_financials(event: dict[str, Any], store: EventStore, ctx: SourceConte
             if alt is not None:
                 chosen = next((f for f in event.get("filings") or [] if f.get("xbrlUrl") == alt["xbrlUrl"]),
                               {"xbrlUrl": alt["xbrlUrl"], "basis": "STANDALONE", "source": "NSE_INTEGRATED_FILING"})
+    # 2.9.93: a document that holds only the six-month figures (ARVIND, AARTIIND, DEEPAKFERT consolidated
+    # Q2 FY27 filings) is remembered and the same period's other-basis quarterly filing is read instead.
+    no_quarter = set(event.get("xbrlNoQuarter") or [])
+    if chosen and chosen.get("xbrlUrl") in no_quarter and listing:
+        alt = next((r for r in listing_rows(listing, period_end) if r.get("xbrlUrl") not in no_quarter), None)
+        if alt is not None:
+            chosen = {"xbrlUrl": alt["xbrlUrl"], "basis": alt.get("basis"), "source": "NSE_INTEGRATED_FILING"}
     xbrl_url = (chosen or {}).get("xbrlUrl") or store.value(event, "xbrl_url")
 
     # 1) Exchange XBRL (highest authority). Re-fetch only for a new document.
@@ -5418,6 +5425,12 @@ def enrich_financials(event: dict[str, Any], store: EventStore, ctx: SourceConte
         retry_comparatives = (comparatives_missing(ev_vals) and rd_fin is not None
                               and (now_ist().date() - rd_fin).days <= 10 and
                               (last_try is None or (now_ist() - last_try).total_seconds() > 3 * 3600))
+        # 2.9.93: after 10 days, once a day while last year's same-basis filing is listed
+        # (UDS, NIVABUPA, HBLENGINE: one failed NSE fetch left YoY blank for weeks).
+        if (not retry_comparatives and comparatives_missing(ev_vals) and ev_vals.get("revenue_cr") is not None and listing
+                and listing_row(listing, _shift_quarters(period_end, -4), existing.get("basis") or (chosen or {}).get("basis")) is not None
+                and (last_try is None or (now_ist() - last_try).total_seconds() > 24 * 3600)):
+            retry_comparatives = True
         # 2.9.47: a stored parse whose year-ago figures equal this quarter's
         # (TAJGVK: comparative read from a copy of this document) is re-read
         # once with the copy check, without a parser bump for every company.
@@ -5433,6 +5446,8 @@ def enrich_financials(event: dict[str, Any], store: EventStore, ctx: SourceConte
                 snap = store_financial_snapshot(event, source, parsed, raw_ref=raw_ref, document_url=str(xbrl_url))
                 snap["parserVersion"] = XBRL_PARSER_VERSION
                 ok = (snap.get("validation") or {}).get("status") != "REJECTED"
+                if "NO_QUARTER_CONTEXT_FOR_PERIOD" in (((parsed or {}).get("_meta") or {}).get("issues") or []):
+                    event["xbrlNoQuarter"] = sorted(no_quarter | {str(xbrl_url)})     # 2.9.93: try the other basis next run
                 store.record_fetch(event, source, ok=ok, raw_ref=raw_ref,
                                    error=None if ok else "XBRL rejected: " + ",".join(snap["validation"]["issues"]))
             except Exception as exc:
@@ -7183,9 +7198,11 @@ def enrich_price(event: dict[str, Any], store: EventStore, ctx: SourceContext) -
         store.record_fetch(event, "PRICE_HISTORY", ok=False, raw_ref=raw_ref,
                            error=f"fetched history ends {new_last}, older than stored {stored_last}; stored prices kept")
         return
+    eod_ohlc: set = set()
     if price_source == "BSE_PRICE":                        # 2.9.51: give a close-only history its day ranges
         try:
-            frame, _ = overlay_eod(frame, sec.get("nseSymbol"), sec.get("bseCode"), load_eod())
+            frame, _eod = overlay_eod(frame, sec.get("nseSymbol"), sec.get("bseCode"), load_eod())
+            eod_ohlc = set(_eod.get("ohlc") or ())
         except Exception:
             pass
     metrics = price_metrics(frame, price_boundary, window_start)
@@ -7197,7 +7214,10 @@ def enrich_price(event: dict[str, Any], store: EventStore, ctx: SourceContext) -
         if field in POST_RESULT_FIELDS and not reaction_traded:
             # Scheduled-only or future sessions must never carry reaction data.
             continue
-        store.merge_field(event, field, value, source=price_source or "YAHOO_PRICE", raw_ref=raw_ref)
+        src = price_source or "YAHOO_PRICE"
+        if field in EOD_RANGE_FIELDS and reaction_date in eod_ohlc:
+            src = "EOD_PRICE"                              # 2.9.93: a real range, not BSE closes
+        store.merge_field(event, field, value, source=src, raw_ref=raw_ref)
     append_price_snapshot(event, metrics.get("last_price"), price_source)
     try:
         x = pead_plus.extended_features(
@@ -7455,6 +7475,8 @@ def enrich_events(store: EventStore, master: SymbolMaster, ctx: SourceContext) -
 # ---------------------------------------------------------------------------
 
 
+EOD_RANGE_FIELDS = {"result_day_low", "result_day_high", "result_day_return_pct", "result_day_rvol",
+                    "post_result_hold_5d", "post_result_hold_10d", "box_high", "box_breakout"}   # 2.9.93
 CLOSE_ONLY_SOURCES = {"BSE_PRICE"}   # 2.9.44: feeds without a daily high/low
 CLOSE_ONLY_WHY = ("Result-day high/low not available yet (the BSE feed has closing prices only): "
                   "entry and stop wait for the NSE day range.")
@@ -8562,6 +8584,8 @@ def rebuild_plus_from_raw(store: EventStore, event: dict[str, Any], raw_root: Pa
     # 2.5.4: pick the payload with the LATEST session (file mtimes are all
     # equal after a git checkout, so "newest file" picked a random one).
     frame, source, best_key = None, None, None
+    eod_info: dict[str, Any] = {"appended": 0, "filled": 0, "through": None, "ohlc": set()}
+    sec_ = event.get("security") or {}
     nse_sym = normalize_symbol((event.get("security") or {}).get("nseSymbol"))
     for is_nse, _, f, kind in candidates:
         try:
@@ -8575,17 +8599,20 @@ def rebuild_plus_from_raw(store: EventStore, event: dict[str, Any], raw_root: Pa
         fr = nse_history_to_frame(payload) if kind == "NSE" else bse_history_to_frame(payload)
         if fr is None or fr.empty:
             continue
-        key = (fr["Date"].iloc[-1], is_nse, len(fr))
+        # 2.9.93: compare payloads AFTER the end-of-day files extend them, so an NSE history (real
+        # day ranges) that the EOD files carry to today beats a newer BSE close-only one. RADICO:
+        # BSE ended 27 Nov, NSE 19 Nov; BSE won and its 28 Oct close (4178) differed from NSE's
+        # (4135.1) by 1.04%, so the EOD range was not laid on and the plan waited a month.
+        try:
+            fr_x, info_x = overlay_eod(fr, sec_.get("nseSymbol"), sec_.get("bseCode"), load_eod())
+        except Exception as exc:
+            fr_x, info_x = fr, {"appended": 0, "filled": 0, "through": None, "ohlc": set()}
+            print(f"EOD overlay {sec_.get('symbol')}: {type(exc).__name__}: {exc}")
+        key = (fr_x["Date"].iloc[-1], is_nse, len(fr_x))
         if best_key is None or key > best_key:
-            frame, source, best_key = fr, f"{kind}_PRICE", key
+            frame, source, best_key, eod_info = fr_x, f"{kind}_PRICE", key, info_x
     if frame is None or getattr(frame, "empty", True):
         return False
-    sec_ = event.get("security") or {}
-    try:                                                  # 2.9.51: the daily end-of-day files
-        frame, eod_info = overlay_eod(frame, sec_.get("nseSymbol"), sec_.get("bseCode"), load_eod())
-    except Exception as exc:
-        eod_info = {"appended": 0, "filled": 0, "through": None, "ohlc": set()}
-        print(f"EOD overlay {sec_.get('symbol')}: {type(exc).__name__}: {exc}")
     released = boolish(store.value(event, "results_released")) is True
     reaction = parse_date(store.value(event, "reaction_session"))
     result_date = parse_date(store.value(event, "result_date"))
@@ -8631,7 +8658,12 @@ def replay_plus(store: EventStore) -> int:
     n = 0
     for event in store.all():
         plus = event.get("plus") or {}
-        if not dashboard_activity(event) or (plus.get("price") and plus.get("plusVersion") == PLUS_VERSION):
+        if not dashboard_activity(event):
+            continue
+        # 2.9.93: a close-only result-day range (BSE history) is re-read every run until the stored
+        # end-of-day files give the reaction day's real high / low (ADANIPORTS, RADICO, MAHABANK sat
+        # a month without entry levels although master/eod held their ranges).
+        if plus.get("price") and plus.get("plusVersion") == PLUS_VERSION and not close_only_range(event):
             continue
         if rebuild_plus_from_raw(store, event):
             store.save(event)
