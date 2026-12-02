@@ -320,20 +320,26 @@ def alerts_for(page: dict, prices: dict[str, dict]) -> list[tuple[str, str, str,
 
 
 MAX_ENTRY_ALERTS = 5          # a day; trade alerts are never capped
+MAX_DARVAS_ALERTS = 5         # 2.9.91: its own daily limit (2 Dec: 5 PEAD entries by 11:14 used up the shared one and 4 setups were never sent)
 
 
 def send_alerts(found, sent: set[str], topic: str | None) -> list[str]:
     """Posts the ones not sent today; returns the keys posted."""
     import requests
     done = []
-    entries = sum(1 for k in sent if k.endswith(":entry") or k.endswith(":darvas"))
+    entries = sum(1 for k in sent if k.endswith(":entry"))
+    darvas = sum(1 for k in sent if k.endswith(":darvas"))
     for key, title, body, prio in found:
         if key in sent or not (topic or tg.configured()):
             continue
-        if key.endswith(":entry") or key.endswith(":darvas"):
+        if key.endswith(":entry"):
             if entries >= MAX_ENTRY_ALERTS:
                 continue
             entries += 1
+        if key.endswith(":darvas"):
+            if darvas >= MAX_DARVAS_ALERTS:
+                continue
+            darvas += 1
         ok = tg.send(title, body, key)                      # 2.9.74: Telegram with buttons (when configured)
         try:
             if topic:
@@ -345,6 +351,22 @@ def send_alerts(found, sent: set[str], topic: str | None) -> list[str]:
         if ok:
             done.append(key)
     return done
+
+
+def start_next_live_job() -> bool:
+    """2.9.91: hand over to a fresh live job (it queues behind this one in the concurrency group)."""
+    repo, token = os.getenv("GITHUB_REPOSITORY"), os.getenv("GITHUB_TOKEN")
+    if not repo or not token:
+        return False
+    try:
+        import requests
+        r = requests.post(f"https://api.github.com/repos/{repo}/actions/workflows/live.yml/dispatches",
+                          json={"ref": os.getenv("GITHUB_REF_NAME", "main")}, timeout=20,
+                          headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})
+        return r.status_code < 300
+    except Exception as exc:
+        print(f"Next live job not started: {type(exc).__name__}")
+        return False
 
 
 def git(*args: str) -> int:
@@ -467,7 +489,8 @@ def main() -> int:
             print(f"{now:%H:%M} IST: market closed, stopping.")
             return 0
         if time.time() - started > MAX_MINUTES * 60:
-            print("Time limit reached; the next engine run starts a new live job.")
+            # 2.9.91: 2 Dec the job started 9:29 and stopped at 2:59 pm, before the 3:08 Darvas check.
+            print("Time limit reached; " + ("started the next live job." if start_next_live_job() else "could not start the next live job."))
             return 0
         if time.time() - loaded > 1800:                    # pick up new results from the engine's runs
             git("pull", "-q", "--rebase", "origin", os.getenv("GITHUB_REF_NAME", "main"))

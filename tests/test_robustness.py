@@ -4133,6 +4133,27 @@ class PhoneAlertTests(unittest.TestCase):
                 self.assertEqual(lp.send_alerts(found, set(), "topic"), ["AAA:half", "CCC:entry"])
             self.assertEqual(lp.send_alerts(found, set(), None), [])                 # no topic: nothing sent
 
+    def test_darvas_alerts_not_blocked_by_entry_alerts(self):
+        """2.9.91: 2 Dec, five PEAD entry alerts by 11:14 used the shared cap and 4 Darvas setups at 3:15 were never sent."""
+        from unittest import mock
+        import live_prices as lp
+        sent_today = {f"S{i}:entry" for i in range(5)}
+        found = [("NEW:entry", "t", "b", "default"), ("ICICIBANK:darvas", "t", "b", "default"), ("ETERNAL:darvas", "t", "b", "default")]
+        with mock.patch("requests.post", return_value=mock.Mock(status_code=200)):
+            self.assertEqual(lp.send_alerts(found, sent_today, "topic"), ["ICICIBANK:darvas", "ETERNAL:darvas"])
+            with mock.patch.object(lp, "MAX_DARVAS_ALERTS", 1):
+                self.assertEqual(lp.send_alerts(found, set(), "topic"), ["NEW:entry", "ICICIBANK:darvas"])
+
+    def test_time_limit_starts_the_next_live_job(self):
+        from unittest import mock
+        import live_prices as lp
+        with mock.patch.dict("os.environ", {"GITHUB_REPOSITORY": "o/r", "GITHUB_TOKEN": "x", "GITHUB_REF_NAME": "main"}):
+            with mock.patch("requests.post", return_value=mock.Mock(status_code=204)) as post:
+                self.assertTrue(lp.start_next_live_job())
+                self.assertIn("/actions/workflows/live.yml/dispatches", post.call_args[0][0])
+        with mock.patch.dict("os.environ", {"GITHUB_TOKEN": ""}, clear=False):
+            self.assertFalse(lp.start_next_live_job())
+
 
 class TradeJournalTests(unittest.TestCase):
     """2.9.61 (23 Nov 2026): trade journal stats and mistake tags."""

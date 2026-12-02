@@ -8,6 +8,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  actions: write    # 2.9.91: a job that reaches its time limit starts the next one
 concurrency:
   group: pead-live-prices
   cancel-in-progress: false
@@ -43,6 +44,7 @@ jobs:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}      # 2.9.60: phone alerts (private topic name)
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}   # 2.9.74: never printed
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GITHUB_TOKEN: ${{ github.token }}   # 2.9.91: only to start the next live job
         run: |
           git config user.name "PEAD live bot"
           git config user.email "actions@users.noreply.github.com"
