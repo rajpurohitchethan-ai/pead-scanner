@@ -634,3 +634,4 @@ Engine 2.9.59 (owner request, 23 Nov 2026): Upstox live prices
 - Fix 3 (year-ago comparatives never retried after 10 days: UDS, NIVABUPA, HBLENGINE, INGERRAND, CRAMC): retried once a day while last year's same-basis filing is listed.
 - Not fixed (owner decision / larger work): ~63 companies newly listed on NSE have no year-ago NSE filing (MEESHO, MANIPALHOS, JPL...): the rule needs YoY. ~17 BSE-only companies (HAWKINCOOK, TIMEX, ULTRAMAR, ELANTAS, KOVAI) have only BSE's snapshot without a year-ago column.
 - Tests: MissingEntryLevelsTests.
+- OWNER DECISION (2 Dec 2026): newly listed companies without a year-ago quarter stay DATA_PENDING ("wait for year on year"). Do not judge them on QoQ growth.
