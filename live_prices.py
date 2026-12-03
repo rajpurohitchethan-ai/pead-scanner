@@ -31,6 +31,14 @@ def market_open(now: datetime) -> bool:
     return p.is_trading_day(now.date()) and (9, 15) <= (now.hour, now.minute) <= (15, 31)
 
 
+def seconds_to_open(now: datetime) -> float | None:
+    """2.9.97: a job started 8:45-9:15 on a trading day waits for the open instead of stopping (3 Dec: the
+    9:02 job stopped and the next one started at 9:25, so the first 10 minutes had no live prices or alerts)."""
+    if not p.is_trading_day(now.date()) or not ((8, 45) <= (now.hour, now.minute) < (9, 15)):
+        return None
+    return (now.replace(hour=9, minute=15, second=5, microsecond=0) - now).total_seconds()
+
+
 _PAGE: dict = {}
 
 
@@ -569,6 +577,11 @@ def main() -> int:
                                   "Exit and entry alerts come here.", "low")], sent, topic))
     while True:
         now = datetime.now(IST)
+        wait_open = seconds_to_open(now)
+        if wait_open is not None:
+            print(f"{now:%H:%M} IST: waiting {wait_open / 60:.0f} min for the 9:15 open.")
+            time.sleep(wait_open)
+            continue
         if not market_open(now):
             closing: dict = {}
             after_close = p.is_trading_day(now.date()) and (now.hour, now.minute) >= (15, 30)

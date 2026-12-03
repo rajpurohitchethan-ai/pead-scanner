@@ -5385,3 +5385,17 @@ class AfterCloseUpdateTests(unittest.TestCase):
         snap = lp.snapshot({"AAA": "INE1"}, {"AAA": {"price": 10, "prevClose": 9, "volume": 1}}, datetime(2026, 12, 2, 15, 31, tzinfo=lp.IST),
                            {"close"}, {"ETERNAL": {"stop": 359.5, "price": 371.7, "halfTarget": 396.1}}, [{"symbol": "ETERNAL", "low": 370, "high": 378}])
         self.assertIn("ETERNAL", snap["darvasSetups"]["setups"]); self.assertEqual(snap["darvasList"]["rows"][0]["symbol"], "ETERNAL")
+
+
+class LiveJobOpenTests(unittest.TestCase):
+    def test_early_job_waits_for_the_open(self):
+        """3 Dec: a live job started 9:02 stopped ("market closed"); nothing ran from 9:15 to 9:25."""
+        import live_prices as lp
+        from datetime import datetime
+        from unittest import mock
+        with mock.patch.object(lp.p, "is_trading_day", return_value=True):
+            self.assertAlmostEqual(lp.seconds_to_open(datetime(2026, 12, 3, 9, 2, 0, tzinfo=lp.IST)), 13 * 60 + 5)
+            self.assertIsNone(lp.seconds_to_open(datetime(2026, 12, 3, 8, 30, tzinfo=lp.IST)))     # too early: stop as before
+            self.assertIsNone(lp.seconds_to_open(datetime(2026, 12, 3, 9, 15, tzinfo=lp.IST)))     # open: no wait
+        with mock.patch.object(lp.p, "is_trading_day", return_value=False):
+            self.assertIsNone(lp.seconds_to_open(datetime(2026, 12, 5, 9, 2, tzinfo=lp.IST)))      # holiday

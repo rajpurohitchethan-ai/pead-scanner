@@ -667,3 +667,6 @@ Engine 2.9.59 (owner request, 23 Nov 2026): Upstox live prices
 - Darvas tab rewritten: "Darvas now" (market on/off, prices as of, counts), "Live 3 pm check today" from live.json, "Formed at today's close" (buy price, stop, risk, sell half at +2R), "Next session: where a buy is possible" with one plain line per stock: buy between A-B at 3:15-3:25 pm, the day's low must dip to X, stop about S (risk up to n%), and a status (closed inside the zone / needs an x% dip / below the zone). Track record, screener sessions, the full radar and the rules are folded away. Stacked rows (no wide tables) for a phone.
 - pead_plus.darvas_next_zone(state, market_ok): the next session's zone from darvas_live_setup itself on a grid of 3:15 prices (8% either side of the 10 EMA), best case for the rule (low dips exactly to the 10 EMA, close at the day's high); or {ok: False, why}. darvas_scan stores it as row.next on watch rows (DARVAS_REV 2.9.96).
 - Tests: AfterCloseUpdateTests.
+
+2.9.97 (3 Dec 2026, morning monitoring) - live job missed the open
+- A live job started 9:02 (scan chain) printed "market closed, stopping"; the next started 9:25, so 9:15-9:25 had no live prices or alerts. seconds_to_open(now): a job started 8:45-9:15 on a trading day sleeps until 9:15:05 and carries on. Test: LiveJobOpenTests.
