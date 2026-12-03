@@ -31,6 +31,7 @@ LAST_ENTRY_BAR = 11              # the 10:10-10:15 candle: orders not filled by 
 EXIT_BAR = 71                    # the 3:10-3:15 candle: exit at its close
 FINAL = {"SKIP", "NOT_TRIGGERED", "STOPPED", "CLOSED"}
 FLAT_BAND = 0.15                 # % : a sector within this of yesterday's close at 9:20 is flat
+ALERTS = False                   # 2.9.100 (owner, 3 Dec 2026: "No need for intraday signals for now"): paper record only
 CANDLE_URL = "https://api.upstox.com/v3/historical-candle/intraday/{key}/minutes/5"
 PAST_URL = "https://api.upstox.com/v3/historical-candle/{key}/minutes/5/{day}/{day}"
 LOG_PATH = Path(__file__).resolve().parent / "master" / "intraday_log.json"

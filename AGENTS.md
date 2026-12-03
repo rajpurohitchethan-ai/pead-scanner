@@ -685,3 +685,7 @@ Engine 2.9.59 (owner request, 23 Nov 2026): Upstox live prices
 - OWNER DECISION (3 Dec 2026): HALF size when the sector moves against the trade by more than 0.15% at 9:20; same way / flat / no peers: full size. Year: +91.8R, worst dip 10.1R (full size always +97.2R, 11.8R). Never a skip.
 - intraday_orb.prev_closes / sector_view; choose(prev=, sectors=) adds sector, sectorPeers, sectorMovePct, sectorWay (SAME / FLAT / AGAINST), size (FULL / HALF); the alert says it; record rows keep it and summary.totalR counts half-size trades half. live_prices passes page.json's sector names (216 of 218 F&O stocks; IDEA and YESBANK have none). Page: a sector line per stock with a "Half size" tag, a checklist step, the finding in the backtest notes. Research: scratchpad intra/context.py, context2.py.
 - Tests: IntradaySectorTests.
+
+2.9.100 (owner, 3 Dec 2026: "No need for intraday signals for now"; "Pead is best I think") - intraday phone alert OFF
+- intraday_orb.ALERTS = False: the live job still picks at 9:20 and paper-tracks the 3 stocks for the Intraday tab and master/intraday_log.json, but sends no ntfy alert. PEAD stays the main strategy. Turn ALERTS back on only when the owner asks.
+- Page: "Paper only (no phone alert for now)" on the Intraday tab. Tests: IntradayAlertsOffTests.

@@ -5526,7 +5526,8 @@ class IntradayOrbTests(unittest.TestCase):
                 mock.patch.object(lp.io_, "avg_volumes", return_value=avg), \
                 mock.patch.object(lp.io_, "fetch_candles", return_value=self.flat(50.0, 2)):
             self.assertEqual(lp.intraday_step(datetime(2026, 12, 3, 9, 19, 50, tzinfo=lp.IST), "tok"), [])   # candle not done
-            out = lp.intraday_step(datetime(2026, 12, 3, 9, 20, 15, tzinfo=lp.IST), "tok")
+            with mock.patch.object(lp.io_, "ALERTS", True):                              # 2.9.100: alerts off by default
+                out = lp.intraday_step(datetime(2026, 12, 3, 9, 20, 15, tzinfo=lp.IST), "tok")
             self.assertEqual(len(out), 1); self.assertEqual(out[0][0], "intraday:picks")
             self.assertIn("BBB: SELL below ₹47.00, stop ₹51.00", out[0][2])
             self.assertEqual([p["symbol"] for p in lp._INTRA["picks"]], ["BBB", "CCC", "AAA"])   # 90%, 60%, 50%
@@ -5595,3 +5596,22 @@ class IntradaySectorTests(unittest.TestCase):
             Path(td, "2026-12-02.json").write_text(json.dumps({"nse": {"AAA": [1, 1, 1, 95, 1, 1]}}))
             Path(td, "2026-12-03.json").write_text(json.dumps({"nse": {"AAA": [1, 1, 1, 99, 1, 1]}}))   # today: not used
             self.assertEqual(io_.prev_closes(Path(td), date(2026, 12, 3)), {"AAA": 95.0})
+
+
+class IntradayAlertsOffTests(unittest.TestCase):
+    """2.9.100 (owner, 3 Dec: "No need for intraday signals for now"): picks and paper tracking, no phone alert."""
+
+    def test_no_alert_but_picks_still_made(self):
+        import live_prices as lp
+        from datetime import datetime
+        from unittest import mock
+        self.assertFalse(lp.io_.ALERTS)
+        first = {"AAA": [100, 103, 99, 102, 500.0], "BBB": [50, 51, 47, 48, 900.0], "CCC": [10, 10.6, 9.5, 10.4, 60.0]}
+        lp._INTRA.clear()
+        with mock.patch.object(lp.p, "upstox_instrument_keys", return_value={"fno": {"AAA": "KA", "BBB": "KB", "CCC": "KC"}}), \
+                mock.patch.object(lp.io_, "first_candles", return_value=first), \
+                mock.patch.object(lp.io_, "avg_volumes", return_value={"AAA": 1000.0, "BBB": 1000.0, "CCC": 100.0}), \
+                mock.patch.object(lp.io_, "fetch_candles", return_value={0: [50, 51, 47, 48, 900.0]}):
+            self.assertEqual(lp.intraday_step(datetime(2026, 12, 4, 9, 20, 15, tzinfo=lp.IST), "tok"), [])
+            self.assertEqual(len(lp._INTRA["picks"]), 3)
+        lp._INTRA.clear()

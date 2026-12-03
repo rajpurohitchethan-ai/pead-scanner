@@ -948,9 +948,9 @@
           ${idSector(p)}
           <div class="dv-line">${idStatus(p)}</div>
           <div class="dv-sub">First 5 minutes: ${num(p.share) !== null ? (num(p.share) * 100).toFixed(0) + "% of a normal day's volume" : '—'} · ${f.length ? `open ${inr(f[0])}, high ${inr(f[1])}, low ${inr(f[2])}, close ${inr(f[3])}` : ''}</div></div>`; }).join('')}</div>
-        <p class="meta">Tracked on paper from 5-minute candles with the backtest's rules; results are before costs (about 0.15% a round trip).</p></section>`;
+        <p class="meta">Paper only (no phone alert for now). Tracked from 5-minute candles with the backtest's rules; results are before costs (about 0.15% a round trip).</p></section>`;
     } else {
-      todayCard = `<section class="card dv-now"><h3>Stocks in play</h3><p>${t && t.error && isToday ? esc(t.error) : "Today's 3 stocks appear here at 9:20 on trading days, with the buy-above / sell-below level and the stop. Your phone gets the same list."}</p></section>`;
+      todayCard = `<section class="card dv-now"><h3>Stocks in play</h3><p>${t && t.error && isToday ? esc(t.error) : "Today's 3 stocks appear here at 9:20 on trading days, with the buy-above / sell-below level and the stop. Paper only for now: no phone alert."}</p></section>`;
     }
     const how = `<section class="card"><h3>How to trade it</h3><ol class="steps">
       <li>At 9:20 take the 3 stocks above: F&amp;O stocks whose first 5-minute candle traded the biggest share of a normal day's volume.</li>
@@ -1347,7 +1347,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.99';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.100';   // must match the engine version (install check)
   function installBanner() {
     const d = S.data || {}, ic = (d.health || {}).installCheck || {};
     const engine = ic.engine || (String(d.version || '').match(/(\d+\.\d+\.\d+)\s*$/) || [])[1];

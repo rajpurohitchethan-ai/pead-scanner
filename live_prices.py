@@ -464,7 +464,7 @@ def intraday_step(now: datetime, token: str | None = None) -> list[tuple[str, st
         _INTRA.update(picks=picks, pickedAt=now.strftime("%H:%M"), universe=len(first), late=late)
         _INTRA.pop("error", None)
         print(f"{now:%H:%M} IST: intraday picks " + ", ".join(f"{x['symbol']} {x['side']}" for x in picks))
-        if (now.hour, now.minute) < (10, 15):
+        if io_.ALERTS and (now.hour, now.minute) < (10, 15):      # 2.9.100: off (owner, 3 Dec); page record only
             out.append(io_.alert(picks, late))
     done = io_.done_bars(now)
     for pk in _INTRA["picks"]:
