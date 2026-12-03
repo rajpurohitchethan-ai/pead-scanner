@@ -9,8 +9,9 @@ from datetime import date, timedelta
 import requests
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "out"
+MODE = sys.argv[2] if len(sys.argv) > 2 else "year"      # "today": today's 5-minute candles so far
 START, END = date(2025, 11, 1), date(2026, 12, 2)
-GAP = float(os.getenv("GAP_SEC", "1.15"))
+GAP = float(os.getenv("GAP_SEC", "0.3" if MODE == "today" else "1.15"))
 TOKEN = os.getenv("UPSTOX_TOKEN", "")
 H = {"Accept": "application/json"}
 if TOKEN:
@@ -33,7 +34,7 @@ print(f"F&O stocks {len(under)}; fetching {len(keys)} symbols, {START} to {END}"
 json.dump({s: {"key": k, "name": eq_names.get(k)} for s, k in keys.items()}, open(f"{OUT}/universe.json", "w"), indent=0)
 
 months = []
-a = START
+a = START if MODE != "today" else END + timedelta(days=99999)
 while a <= END:
     b = min(END, (date(a.year + (a.month == 12), a.month % 12 + 1, 1) - timedelta(days=1)))
     months.append((a, b))
@@ -62,8 +63,10 @@ bad = []
 for n, (sym, key) in enumerate(keys.items(), 1):
     candles = {}
     errs = 0
-    for a, b in months:
-        r = get(f"https://api.upstox.com/v3/historical-candle/{requests.utils.quote(key, safe='')}/minutes/5/{b}/{a}")
+    for a, b in ([("today", "today")] if MODE == "today" else months):
+        url = (f"https://api.upstox.com/v3/historical-candle/intraday/{requests.utils.quote(key, safe='')}/minutes/5" if MODE == "today"
+               else f"https://api.upstox.com/v3/historical-candle/{requests.utils.quote(key, safe='')}/minutes/5/{b}/{a}")
+        r = get(url)
         if r is None or r.status_code != 200:
             errs += 1
             if r is not None and errs == 1:

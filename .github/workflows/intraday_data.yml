@@ -4,6 +4,10 @@ name: Intraday research data
 # Not part of the scanner; never touches main.
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "year = one year of history, today = today's candles so far"
+        default: year
 permissions:
   contents: write
 jobs:
@@ -23,16 +27,17 @@ jobs:
       - name: Fetch candles
         env:
           UPSTOX_TOKEN: ${{ secrets.UPSTOX_TOKEN }}
-        run: python research/intraday_fetch.py "$RUNNER_TEMP/candles"
+        run: python research/intraday_fetch.py "$RUNNER_TEMP/candles" "${{ inputs.mode || 'year' }}"
       - name: Push to the research-intraday branch
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd "$RUNNER_TEMP/candles" || exit 0
-          git init -q -b research-intraday
+          B=research-intraday; [ "${{ inputs.mode }}" = "today" ] && B=research-today
+          git init -q -b "$B"
           git config user.name "research bot"
           git config user.email "actions@users.noreply.github.com"
           git add -A && git commit -qm "5-minute candles for the intraday study"
-          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}" research-intraday
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}" "$B"
           du -sh . ; ls | wc -l
