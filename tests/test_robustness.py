@@ -5399,3 +5399,153 @@ class LiveJobOpenTests(unittest.TestCase):
             self.assertIsNone(lp.seconds_to_open(datetime(2026, 12, 3, 9, 15, tzinfo=lp.IST)))     # open: no wait
         with mock.patch.object(lp.p, "is_trading_day", return_value=False):
             self.assertIsNone(lp.seconds_to_open(datetime(2026, 12, 5, 9, 2, tzinfo=lp.IST)))      # holiday
+
+
+class IntradayOrbTests(unittest.TestCase):
+    """2.9.98 (owner, 3 Dec: "Can we add this to our webpage?"): the intraday stocks-in-play breakout."""
+
+    @staticmethod
+    def flat(px, n=75):
+        return {i: [px, px, px, px, 1000.0] for i in range(n)}
+
+    def test_choose_ranks_by_share_of_a_normal_day(self):
+        import intraday_orb as io_
+        first = {"AAA": [100, 103, 99, 102, 500.0], "BBB": [50, 51, 47, 48, 900.0], "CCC": [10, 10.5, 9.5, 10, 50.0],
+                 "DDD": [20, 21, 19, 20.5, 10.0]}
+        avg = {"AAA": 1000.0, "BBB": 1000.0, "CCC": 100.0, "DDD": 1000.0}
+        picks = io_.choose(first, avg, {"AAA": "K1"})
+        self.assertEqual([p["symbol"] for p in picks], ["BBB", "AAA", "CCC"])        # 90%, 50%, 50% (name order on a tie)
+        b, a, c = picks
+        self.assertEqual((b["side"], b["level"], b["stop"]), ("SELL", 47, 51))           # red: short below the low
+        self.assertEqual((a["side"], a["level"], a["stop"], a["key"]), ("BUY", 103, 99, "K1"))
+        self.assertIsNone(c["side"])                                                     # no body: no trade
+        self.assertAlmostEqual(a["riskPct"], 3.88, places=2)
+
+    def test_long_fills_at_the_level_then_closes_at_315(self):
+        import intraday_orb as io_
+        pick = {"side": "BUY", "level": 103.0, "stop": 99.0}
+        c = self.flat(102.0)
+        c[3] = [102.0, 104.0, 101.5, 103.8, 1.0]                     # breaks 103 at 9:30
+        for i in range(4, 75):
+            c[i] = [105.0, 105.5, 104.5, 105.0, 1.0]
+        st = io_.track(pick, c, 75)
+        self.assertEqual((st["state"], st["entry"], st["entryAt"], st["exit"], st["exitAt"]), ("CLOSED", 103.0, "9:30", 105.0, "15:15"))
+        self.assertAlmostEqual(st["r"], 0.5, places=2)
+        mid = io_.track(pick, {i: v for i, v in c.items() if i <= 20}, 20)
+        self.assertEqual(mid["state"], "OPEN"); self.assertEqual(mid["last"], 105.0)
+
+    def test_stop_after_entry_and_gap_through_the_stop(self):
+        import intraday_orb as io_
+        pick = {"side": "BUY", "level": 103.0, "stop": 99.0}
+        c = self.flat(102.0, 30)
+        c[2] = [102.0, 103.5, 101.8, 103.2, 1.0]
+        c[5] = [98.0, 98.5, 97.0, 97.5, 1.0]                         # opens under the stop: filled at the open
+        st = io_.track(pick, c, 30)
+        self.assertEqual((st["state"], st["exit"], st["exitAt"]), ("STOPPED", 98.0, "9:40"))      # the 9:40-9:45 candle
+        self.assertLess(st["r"], -1.0)
+
+    def test_entry_candle_path(self):
+        import intraday_orb as io_
+        pick = {"side": "BUY", "level": 103.0, "stop": 99.0}
+        green = self.flat(102.0, 30); green[1] = [102.0, 103.5, 98.5, 103.2, 1.0]   # low came before the break
+        self.assertEqual(io_.track(pick, green, 30)["state"], "OPEN")
+        red = self.flat(100.0, 30); red[1] = [102.0, 103.5, 98.5, 100.0, 1.0]       # high first, then the low: stopped
+        self.assertEqual(io_.track(pick, red, 30)["state"], "STOPPED")
+
+    def test_short_and_the_1015_cancel(self):
+        import intraday_orb as io_
+        pick = {"side": "SELL", "level": 47.0, "stop": 51.0}
+        c = self.flat(48.0, 40)
+        self.assertEqual(io_.track(pick, {i: c[i] for i in range(8)}, 8)["state"], "WAITING")
+        self.assertEqual(io_.track(pick, c, 40)["state"], "NOT_TRIGGERED")
+        c[13] = [47.5, 47.6, 46.0, 46.2, 1.0]                        # breaks after 10:15: too late
+        self.assertEqual(io_.track(pick, c, 40)["state"], "NOT_TRIGGERED")
+        c[6] = [47.5, 47.6, 46.5, 46.8, 1.0]                         # 9:45 break: short at 47
+        st = io_.track(pick, c, 40)
+        self.assertEqual((st["state"], st["entry"], st["entryAt"]), ("OPEN", 47.0, "9:45"))
+        self.assertAlmostEqual(st["pnlPct"], -2.13, places=2)                         # back at 48: a short loses
+        self.assertEqual(st["last"], 48.0)
+        self.assertEqual(io_.track({"side": None}, c, 40)["state"], "SKIP")
+
+    def test_parse_candles_and_clock(self):
+        import intraday_orb as io_
+        payload = {"data": {"candles": [["2026-12-03T09:20:00+05:30", 10, 11, 9.5, 10.5, 100, 0],
+                                         ["2026-12-03T09:15:00+05:30", 10, 10.2, 9.8, 10, 300, 0],
+                                         ["2026-12-02T15:25:00+05:30", 9, 9, 9, 9, 1, 0],
+                                         ["2026-12-03T09:25:00+05:30", 10, 9, 9.5, 10, 1, 0]]}}   # high under the open: dropped
+        c = io_.parse_candles(payload)
+        self.assertEqual(sorted(c), [0, 1]); self.assertEqual(c[0][4], 300.0)
+        self.assertEqual(io_.clock(0), "9:15"); self.assertEqual(io_.clock(71, end=True), "15:15")
+        from datetime import datetime
+        self.assertEqual(io_.done_bars(datetime(2026, 12, 3, 9, 20, 10)), 0)
+        self.assertEqual(io_.done_bars(datetime(2026, 12, 3, 9, 20, 40)), 1)
+        self.assertGreater(io_.done_bars(datetime(2026, 12, 3, 15, 16)), io_.EXIT_BAR)
+
+    def test_average_volume_uses_past_sessions_only(self):
+        import intraday_orb as io_, tempfile, json
+        from datetime import date
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as td:
+            for i in range(1, 23):
+                d = f"2026-11-{i:02d}"
+                Path(td, d + ".json").write_text(json.dumps({"date": d, "nse": {"AAA": [1, 1, 1, 1, 1, 100.0 * i], "NEW": [1, 1, 1, 1, 1, 5.0] if i > 20 else None}}))
+            Path(td, "2026-12-03.json").write_text(json.dumps({"nse": {"AAA": [1, 1, 1, 1, 1, 10 ** 9]}}))   # today: ignored
+            av = io_.avg_volumes(Path(td), date(2026, 12, 3))
+        self.assertAlmostEqual(av["AAA"], sum(100.0 * i for i in range(3, 23)) / 20)
+        self.assertNotIn("NEW", av)                                                     # 2 sessions only
+
+    def test_log_once_when_final(self):
+        import intraday_orb as io_, tempfile
+        from pathlib import Path
+        st = {"date": "2026-12-03", "picks": [
+            {"symbol": "AAA", "side": "BUY", "level": 103, "stop": 99, "riskPct": 3.9, "share": 0.5, "status": {"state": "OPEN"}},
+            {"symbol": "BBB", "side": None, "status": {"state": "SKIP"}}]}
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td, "log.json")
+            self.assertFalse(io_.append_day(st, path))                                  # still open
+            st["picks"][0]["status"] = {"state": "CLOSED", "entry": 103, "exit": 105, "pnlPct": 1.94, "r": 0.5}
+            self.assertTrue(io_.append_day(st, path))
+            self.assertFalse(io_.append_day(st, path))                                  # once a day
+            sm = io_.summary(io_.load_log(path))
+        self.assertEqual((sm["trades"], sm["wins"], sm["totalR"], sm["days"], sm["since"]), (1, 1, 0.5, 1, "2026-12-03"))
+        self.assertEqual(len(sm["rows"]), 2)
+
+    def test_live_job_picks_at_920_and_alerts_once(self):
+        import live_prices as lp
+        from datetime import datetime
+        from unittest import mock
+        first = {"AAA": [100, 103, 99, 102, 500.0], "BBB": [50, 51, 47, 48, 900.0], "CCC": [10, 10.6, 9.5, 10.4, 60.0]}
+        avg = {"AAA": 1000.0, "BBB": 1000.0, "CCC": 100.0}
+        lp._INTRA.clear()
+        with mock.patch.object(lp.p, "is_trading_day", return_value=True):
+            self.assertAlmostEqual(lp.intraday_due(datetime(2026, 12, 3, 9, 18, 40, tzinfo=lp.IST)), 90)
+            self.assertEqual(lp.intraday_due(datetime(2026, 12, 3, 9, 25, tzinfo=lp.IST)), 60.0)      # missed: retry
+            self.assertIsNone(lp.intraday_due(datetime(2026, 12, 3, 11, 0, tzinfo=lp.IST)))
+        with mock.patch.object(lp.p, "upstox_instrument_keys", return_value={"fno": {"AAA": "KA", "BBB": "KB", "CCC": "KC"}}), \
+                mock.patch.object(lp.io_, "first_candles", return_value=first), \
+                mock.patch.object(lp.io_, "avg_volumes", return_value=avg), \
+                mock.patch.object(lp.io_, "fetch_candles", return_value=self.flat(50.0, 2)):
+            self.assertEqual(lp.intraday_step(datetime(2026, 12, 3, 9, 19, 50, tzinfo=lp.IST), "tok"), [])   # candle not done
+            out = lp.intraday_step(datetime(2026, 12, 3, 9, 20, 15, tzinfo=lp.IST), "tok")
+            self.assertEqual(len(out), 1); self.assertEqual(out[0][0], "intraday:picks")
+            self.assertIn("BBB: SELL below ₹47.00, stop ₹51.00", out[0][2])
+            self.assertEqual([p["symbol"] for p in lp._INTRA["picks"]], ["BBB", "CCC", "AAA"])   # 90%, 60%, 50%
+            self.assertEqual(lp.intraday_step(datetime(2026, 12, 3, 9, 25, 10, tzinfo=lp.IST), "tok"), [])   # no repeat
+            with mock.patch.object(lp.p, "is_trading_day", return_value=True):
+                self.assertIsNone(lp.intraday_due(datetime(2026, 12, 3, 9, 25, tzinfo=lp.IST)))         # picked
+            snap = lp.snapshot({}, {}, datetime(2026, 12, 3, 9, 25, tzinfo=lp.IST))
+            self.assertEqual(snap["intraday"]["date"], "2026-12-03")
+        lp._INTRA.clear()
+        with mock.patch.object(lp.p, "upstox_instrument_keys", return_value={"fno": {"AAA": "KA", "BBB": "KB", "CCC": "KC"}}), \
+                mock.patch.object(lp.io_, "first_candles", return_value={"AAA": first["AAA"]}):
+            self.assertEqual(lp.intraday_step(datetime(2026, 12, 3, 9, 20, 15, tzinfo=lp.IST), "tok"), [])    # 1 of 3: retry
+            self.assertIn("retrying", lp._INTRA["error"])
+        lp._INTRA.clear()
+
+    def test_page_has_the_intraday_tab(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        js, html = (root / "intelligence.js").read_text(encoding="utf-8"), (root / "index.html").read_text(encoding="utf-8")
+        self.assertIn('data-tab="intraday"', html)
+        self.assertIn("intraday: viewIntraday", js)
+        self.assertIn("function viewIntraday()", js)

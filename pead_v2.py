@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.97"
+ENGINE_VERSION = "2.9.98"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -5792,7 +5792,11 @@ def upstox_instrument_keys(timeout: int = 60) -> dict[str, dict[str, str]]:
     rows = json.loads(gzip.decompress(resp.content))
     by_sym: dict[str, str] = {}
     by_isin: dict[str, str] = {}
+    fno: dict[str, str] = {}
     for r in rows if isinstance(rows, list) else []:
+        if isinstance(r, dict) and r.get("segment") == "NSE_FO" and r.get("instrument_type") == "FUT" \
+                and r.get("underlying_type") == "EQUITY" and r.get("underlying_symbol") and r.get("underlying_key"):
+            fno[str(r["underlying_symbol"]).upper()] = str(r["underlying_key"])    # 2.9.98: the F&O stocks (intraday)
         if not isinstance(r, dict) or r.get("segment") != "NSE_EQ" or not r.get("instrument_key"):
             continue
         sym = normalize_symbol(r.get("trading_symbol"))
@@ -5800,7 +5804,7 @@ def upstox_instrument_keys(timeout: int = 60) -> dict[str, dict[str, str]]:
             by_sym[sym] = r["instrument_key"]
         if r.get("isin"):
             by_isin[str(r["isin"]).upper()] = r["instrument_key"]
-    _UPSTOX_KEYS.update({"symbol": by_sym, "isin": by_isin})
+    _UPSTOX_KEYS.update({"symbol": by_sym, "isin": by_isin, "fno": fno})
     return _UPSTOX_KEYS
 
 

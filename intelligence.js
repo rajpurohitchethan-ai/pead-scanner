@@ -904,6 +904,61 @@
         <div class="dv-sub">${esc(r.sector || '—')} ${rs(r.sectorRs)} · hit ${r.hits.map(dt).join(', ')}${r.newListing ? ' · recent listing' : ''}</div>${dvBlock(r)}${dvFlags(r)}</div>`).join('')}</div></details>
       <details class="td"><summary>The rules (v2, 30 Nov)</summary><p class="note">Your 4% screen (up 4%+ on higher volume, top quarter of the range after a red day, at a 20-day high, above the 50-day average, market cap over ₹1,000 Cr) runs on every stock at each close; a stock stays on the list ${8} sessions after a hit. Buy at the close (3:15-3:25 pm) of a day whose low touches the 10 EMA and that closes in the upper half, at most 2% above the 10 EMA, Stage 2, above the 20 EMA, within 15% of the 52-week high, with the NIFTY 500 above its 50 EMA. Stop: the lower of the day's low and 1% under the 20 EMA (risk at most 5%). Sell half at +2R; the rest keeps the stop until a close at +0.5R, then trails the 10 EMA on the close. ${dv.scanned} stocks scanned.</p></details>`;
   }
+  // 2.9.98 (owner, 3 Dec: "Can we add this to our webpage?"): the intraday stocks-in-play breakout. The live job
+  // picks 3 F&O stocks at 9:20 from the first 5-minute candle (its volume against a normal day) and replays their
+  // candles with the backtest's rules every 5 minutes; nothing is ordered. The paper record is master/intraday_log.json.
+  const ID_STATE = { WAITING: ['Order waiting', 'watch'], OPEN: ['In the trade', 'go'], STOPPED: ['Stopped out', 'bad'],
+    CLOSED: ['Closed at 3:15', 'good'], NOT_TRIGGERED: ['Not filled', ''], SKIP: ['No trade', ''] };
+  const ID_BT = { trades: 518, winPct: 55, avgR: 0.19, avgPct: 0.45, costPct: 0.15, pf: 1.6, monthsUp: '12 of 13', maxDdR: 11.8, redDaysPct: 44, stocks: 218, period: '2 Dec 2025 - 2 Dec 2026' };
+  const rTxt = v => num(v) === null ? '—' : `${num(v) > 0 ? '+' : ''}${num(v).toFixed(2)}R`;
+  function idStatus(p) {
+    const st = p.status || {}, res = `${pct(st.pnlPct, 2)}, ${rTxt(st.r)}`;
+    switch (st.state) {
+      case 'OPEN': return `Entered ${esc(st.entryAt)} at <b class="n">${inr(st.entry)}</b>. Now <b class="n">${inr(st.last)}</b> <span class="${cls(st.pnlPct)}">(${res})</span>. The stop stays at ${inr(p.stop)}; exit at 3:10-3:15.`;
+      case 'STOPPED': return `Entered ${esc(st.entryAt)} at ${inr(st.entry)}, stopped ${esc(st.exitAt)} at ${inr(st.exit)} <span class="down">(${res})</span>.`;
+      case 'CLOSED': return `Entered ${esc(st.entryAt)} at ${inr(st.entry)}, out at 3:15 at ${inr(st.exit)} <span class="${cls(st.pnlPct)}">(${res})</span>.`;
+      case 'NOT_TRIGGERED': return 'The price never reached the level by 10:15, so the order was cancelled. No trade.';
+      case 'SKIP': return 'The first candle closed where it opened (no colour): no trade.';
+      default: return `Waiting for the price to go ${p.side === 'BUY' ? 'above' : 'below'} ${inr(p.level)}. The order is valid till 10:15.`;
+    }
+  }
+  function viewIntraday() {
+    const lv = S.liveRaw || {}, today = istDate(), t = lv.intraday || null, rec = lv.intradayRecord || null;
+    const isToday = !!t && t.date === today, picks = (t && t.picks) || [], bt = Object.assign({}, ID_BT, (rec && rec.backtest) || {});
+    let todayCard;
+    if (picks.length) {
+      const traded = picks.filter(p => ['OPEN', 'STOPPED', 'CLOSED'].includes((p.status || {}).state));
+      const dayR = traded.reduce((a, p) => a + (num(p.status.r) || 0), 0);
+      todayCard = `<section class="card dv-now"><h3>${isToday ? 'Today' : 'Last session, ' + dt(t.date)}: stocks in play</h3>
+        <p class="meta">Picked at ${esc(t.pickedAt)} from ${esc(t.universe)} F&amp;O stocks${t.updatedAt ? ` · updated ${esc(t.updatedAt)}` : ''}${t.late ? ' · <span class="tag warn">picked late</span>' : ''}.
+        ${traded.length ? `Result so far: <b class="${cls(dayR)}">${rTxt(dayR)}</b> on ${traded.length} trade${traded.length === 1 ? '' : 's'} (before costs).` : ''}</p>
+        <div class="dv-list">${picks.map(p => { const st = (p.status || {}).state || 'WAITING', lab = ID_STATE[st] || ID_STATE.WAITING, f = p.first || [];
+          return `<div class="dv-row${st === 'OPEN' ? ' dv-ok' : ''}">
+          <div class="dv-top"><b class="dv-name">${esc(p.symbol)}</b><span class="tag ${lab[1]}">${lab[0]}</span></div>
+          ${p.side ? `<div class="dv-line">${p.side === 'BUY' ? 'Buy above' : 'Sell (short) below'} <b class="n">${inr(p.level)}</b> · stop <b class="n">${inr(p.stop)}</b> <span class="meta">(risk ${num(p.riskPct) !== null ? num(p.riskPct).toFixed(1) + '%' : '—'})</span></div>` : ''}
+          <div class="dv-line">${idStatus(p)}</div>
+          <div class="dv-sub">First 5 minutes: ${num(p.share) !== null ? (num(p.share) * 100).toFixed(0) + "% of a normal day's volume" : '—'} · ${f.length ? `open ${inr(f[0])}, high ${inr(f[1])}, low ${inr(f[2])}, close ${inr(f[3])}` : ''}</div></div>`; }).join('')}</div>
+        <p class="meta">Tracked on paper from 5-minute candles with the backtest's rules; results are before costs (about 0.15% a round trip).</p></section>`;
+    } else {
+      todayCard = `<section class="card dv-now"><h3>Stocks in play</h3><p>${t && t.error && isToday ? esc(t.error) : "Today's 3 stocks appear here at 9:20 on trading days, with the buy-above / sell-below level and the stop. Your phone gets the same list."}</p></section>`;
+    }
+    const how = `<section class="card"><h3>How to trade it</h3><ol class="steps">
+      <li>At 9:20 take the 3 stocks above: F&amp;O stocks whose first 5-minute candle traded the biggest share of a normal day's volume.</li>
+      <li>Green first candle: a buy stop-loss order just above its high. Red: a sell (short) stop-loss order just below its low. No colour: no trade.</li>
+      <li>Stop-loss: the other end of the first candle. Do not tighten it; tight stops lost in the test.</li>
+      <li>Quantity: the same rupee risk on every trade, divided by (entry - stop). A wide candle means fewer shares, not a skip.</li>
+      <li>Not filled by 10:15? Cancel it. One trade per stock a day; never chase.</li>
+      <li>No target: exit yourself at 3:10-3:15 (before the broker's auto square-off and your 3:15 PEAD buys).</li>
+      <li>Take every signal; do not pick by feel. About ${bt.redDaysPct}% of days are red and 6-8 red days in a row happen.</li></ol></section>`;
+    const rows = rec && rec.rows ? rec.rows.slice().reverse() : [];
+    const record = `<section class="card"><h3>Paper record</h3>${rec && rec.trades ? `<p>Since ${dt(rec.since)}: <b>${rec.trades}</b> trade${rec.trades === 1 ? '' : 's'} over ${rec.days} day${rec.days === 1 ? '' : 's'}, ${rec.wins} won (${(rec.wins / rec.trades * 100).toFixed(0)}%), total <b class="${cls(rec.totalR)}">${rTxt(rec.totalR)}</b>, ${rTxt(rec.avgR)} a trade (before costs).</p>` : '<p class="meta">Starts with the first day the live job closes (after 3:15).</p>'}
+      ${rows.length ? `<div class="dv-list">${rows.map(r => `<div class="dv-row"><div class="dv-top"><b class="dv-name">${esc(r.symbol)}</b><span class="meta">${dt(r.date)}</span>
+        <span class="dv-px n ${cls(r.r)}">${['STOPPED', 'CLOSED'].includes(r.state) ? `${rTxt(r.r)} <small>${pct(r.pnlPct, 2)}</small>` : esc((ID_STATE[r.state] || ['—'])[0])}</span></div>
+        <div class="dv-sub">${r.side ? (r.side === 'BUY' ? 'Buy above ' : 'Short below ') + inr(r.level) + ' · stop ' + inr(r.stop) : 'No trade'}${r.state === 'STOPPED' ? ' · stopped' : r.state === 'CLOSED' ? ' · out at 3:15' : ''}</div></div>`).join('')}</div>` : ''}</section>`;
+    const test = `<details class="td"><summary>The backtest behind it</summary><p class="note">${esc(bt.period)}, ${bt.stocks} F&amp;O stocks, 5-minute candles, these exact rules: ${bt.trades} trades, ${bt.winPct}% won, ${rTxt(bt.avgR)} a trade (${pct(bt.avgPct, 2)} of the position) after ${bt.costPct}% costs, profit factor ${bt.pf}, ${esc(bt.monthsUp)} months up, worst dip ${bt.maxDdR}R; the first and second halves of the year were the same. Shorts did better than buys, and it worked on result days and normal days. Risking ₹1,000 a trade, that year made about ₹97,000 with a worst dip of about ₹12,000 (one year of data; not a promise).</p>
+      <p class="note">What lost money in the same test: EMA crossovers (9/21, 10/20, 20/50 on 5, 10 and 15-minute charts), VWAP pullbacks, the plain opening range breakout on all stocks, yesterday's high / low break, gap fades, "first 30 minutes predicts the last hour", and NIFTY / BANK NIFTY breakouts. Adding VWAP, EMA, NIFTY-direction or daily-trend filters did not help. What a big mover looks like at 9:30 (heavy opening volume, a big gap, a volatile stock) tells you it will move, not which way: that is why the first candle's breakout decides the side.</p></details>`;
+    return todayCard + how + record + test;
+  }
   function viewTrades() {
     const list = S.data.positions || [];
     if (!list.length) return journalBlock() + closedBlock() + `<div class="empty">No open trades. Tell Claude when you buy, and the trade is tracked here against the screener's plan.</div>`;
@@ -1279,7 +1334,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.97';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.98';   // must match the engine version (install check)
   function installBanner() {
     const d = S.data || {}, ic = (d.health || {}).installCheck || {};
     const engine = ic.engine || (String(d.version || '').match(/(\d+\.\d+\.\d+)\s*$/) || [])[1];
@@ -1317,7 +1372,7 @@
     const fails = (sa.checks || []).filter(c => c.status === 'FAIL');
     const auditBanner = fails.length ? `<div class="install-bad"><b>Data check found ${fails.length} problem${fails.length > 1 ? 's' : ''}:</b> ${esc(fails.map(c => c.check).join('; '))}. Details in Data health.</div>` : '';
     $('season').innerHTML = installBanner() + auditBanner + `<strong>${decl.length}</strong> results declared, <strong>${act}</strong> with an actionable setup, <strong>${soon}</strong> companies reporting in the next 7 days.`;
-    $('c-setups').textContent = decl.length; $('c-radar').textContent = (() => { const r = radarAll().filter(it => !heldPos(it)); const a = r.filter(it => (P(it).grade || {}).tier === 'A').length; return a ? `${a} best · ${r.length}` : `${r.length}`; })(); $('c-trades').textContent = (d.positions || []).length; $('c-darvas').textContent = (() => { const r = (d.darvas || {}).rows || []; const t = r.filter(x => x.entry !== null && x.entry !== undefined).length; return r.length ? (t ? `${t} buy · ${r.length}` : `${r.length}`) : ''; })(); $('c-watch').textContent = upcoming().filter(it => { const n = daysTo(it.resultDate); return n === null || n >= 0; }).length; $('c-sectors').textContent = (d.sectors || []).length;
+    $('c-setups').textContent = decl.length; $('c-radar').textContent = (() => { const r = radarAll().filter(it => !heldPos(it)); const a = r.filter(it => (P(it).grade || {}).tier === 'A').length; return a ? `${a} best · ${r.length}` : `${r.length}`; })(); $('c-trades').textContent = (d.positions || []).length; $('c-darvas').textContent = (() => { const r = (d.darvas || {}).rows || []; const t = r.filter(x => x.entry !== null && x.entry !== undefined).length; return r.length ? (t ? `${t} buy · ${r.length}` : `${r.length}`) : ''; })(); $('c-watch').textContent = upcoming().filter(it => { const n = daysTo(it.resultDate); return n === null || n >= 0; }).length; $('c-sectors').textContent = (d.sectors || []).length; $('c-intraday').textContent = (() => { const t = (S.liveRaw || {}).intraday; return t && t.date === istDate() && (t.picks || []).length ? String(t.picks.length) : ''; })();   // 2.9.98
   }
 
   function chips() {
@@ -1363,7 +1418,7 @@
     if (strip && strip.scrollTo) strip.scrollTo({ left: Math.max(0, active.offsetLeft - strip.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2) });
     const fresh = S.lastTab !== S.tab; S.lastTab = S.tab;
     $('view').classList.toggle('enter', fresh);
-    $('view').innerHTML = { screen: viewScreen, setups: viewSetups, radar: viewRadar, trades: viewTrades, darvas: viewDarvas, watch: viewWatch, sectors: viewSectors, score: viewScore, health: viewHealth }[S.tab]();
+    $('view').innerHTML = { screen: viewScreen, setups: viewSetups, radar: viewRadar, trades: viewTrades, darvas: viewDarvas, intraday: viewIntraday, watch: viewWatch, sectors: viewSectors, score: viewScore, health: viewHealth }[S.tab]();
     foldNotes($('view'));
     if (S.hashTarget) { const el = document.getElementById(S.hashTarget); if (el) { el.scrollIntoView({ block: 'start' }); S.hashTarget = null; } }
   }
@@ -1444,6 +1499,7 @@
   S.tab = store.get('tab', 'screen'); if (!store.get('seenScreen', false)) { S.tab = 'screen'; store.set('seenScreen', true); }
   // 2.9.74: links from alerts: #t-SYMBOL opens that trade, #s-SYMBOL finds the stock in the screener.
   if (location.hash === '#darvas') S.tab = 'darvas';
+  if (location.hash === '#intraday') S.tab = 'intraday';                // 2.9.98: the 9:20 alert's link
   const hashLink = (location.hash || '').match(/^#([ts])-([A-Za-z0-9&-]+)$/);
   if (hashLink) {
     S.tab = hashLink[1] === 't' ? 'trades' : 'screen';
@@ -1496,7 +1552,7 @@
     getJson('live.json').then(lv => {
       S.liveRaw = lv || {};                                          // 2.9.96: the Darvas 3 pm list and confirmations
       const ch = applyLive(lv);
-      if (ch || (S.tab === 'darvas' && (lv.darvasList || lv.darvasSetups))) { const y = window.scrollY; render(); if (!first) window.scrollTo(0, y); }
+      if (ch || (S.tab === 'darvas' && (lv.darvasList || lv.darvasSetups)) || (S.tab === 'intraday' && lv.intraday) || (first && lv.intraday)) { const y = window.scrollY; render(); if (!first) window.scrollTo(0, y); }
     }).catch(() => {});
   }
   setInterval(() => { if (S.data && marketOpenIST() && !document.hidden) pullLive(false); }, 5 * 60000);

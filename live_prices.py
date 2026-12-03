@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import intraday_orb as io_
 import pead_v2 as p
 import pead_plus as pp
 import telegram_bot as tg
@@ -40,6 +41,8 @@ def seconds_to_open(now: datetime) -> float | None:
 
 
 _PAGE: dict = {}
+_INTRA: dict = {}        # 2.9.98: today's intraday picks and their tracking (live.json "intraday")
+_INTRA_REC: dict = {}    # 2.9.98: summary of master/intraday_log.json (live.json "intradayRecord")
 
 
 def load_page() -> dict:
@@ -70,6 +73,8 @@ def snapshot(watch: dict[str, str], prices: dict[str, dict], now: datetime, sent
             "alerts": {"date": now.date().isoformat(), "sent": sorted(sent or [])},
             **({"darvasSetups": {"date": now.date().isoformat(), "setups": darvas}} if darvas else {}),
             **({"darvasList": {"date": now.date().isoformat(), "rows": darvas_list}} if darvas_list else {}),   # 2.9.96
+            **({"intraday": _INTRA} if _INTRA.get("picks") or _INTRA.get("error") else {}),                    # 2.9.98
+            **({"intradayRecord": _INTRA_REC} if _INTRA_REC else {}),
             "prices": {sym: [round(q["price"], 2), q.get("prevClose"), q.get("volume")]
                        for sym, q in prices.items() if sym in watch}}
 
@@ -412,6 +417,112 @@ def start_next_live_job() -> bool:
         return False
 
 
+# ---------------------------------------------------------------------------
+# 2.9.98 Intraday stocks in play (owner, 3 Dec: "Can we add this to our webpage?"). At 9:20 the first
+# 5-minute candle of every F&O stock gives the day's 3 picks (intraday_orb.choose) and one phone alert;
+# each run then replays the 3 stocks' candles with the backtest's rules (paper; nothing is ordered).
+# After 3:15 the day goes into master/intraday_log.json, the page's paper record.
+# ---------------------------------------------------------------------------
+def intraday_due(now: datetime) -> float | None:
+    """Seconds until 9:20:10 while today's picks are still to come (the loop wakes then, not at its usual time)."""
+    if _INTRA.get("date") == now.date().isoformat() and _INTRA.get("picks"):
+        return None
+    if not p.is_trading_day(now.date()):
+        return None
+    s = (now.replace(hour=io_.PICK_AT[0], minute=io_.PICK_AT[1], second=io_.PICK_AT[2], microsecond=0) - now).total_seconds()
+    if 0 < s <= 600:
+        return s
+    return 60.0 if -900 < s <= 0 else None              # picks failed (Upstox slow): retry every minute until 9:35
+
+
+def intraday_step(now: datetime, token: str | None = None) -> list[tuple[str, str, str, str]]:
+    """Today's picks once the first candle is complete, then the trades' state. Returns the alert to send."""
+    today = now.date().isoformat()
+    if _INTRA.get("date") != today:
+        _INTRA.clear()
+        _INTRA["date"] = today
+    if (now.hour, now.minute, now.second) < io_.PICK_AT:
+        return []
+    token = token or p.upstox_token()
+    out = []
+    if not _INTRA.get("picks"):
+        fno = p.upstox_instrument_keys().get("fno") or {}
+        if not fno:
+            _INTRA["error"] = "The F&O list could not be read from Upstox."
+            return []
+        first = io_.first_candles(fno, token)
+        if len(first) < 0.8 * len(fno):                     # a partial list could miss the real top 3
+            _INTRA["error"] = f"First candles came for only {len(first)} of {len(fno)} F&O stocks; retrying."
+            return []
+        picks = io_.choose(first, io_.avg_volumes(ROOT / "master" / "eod", now.date()), fno)
+        if not picks:
+            _INTRA["error"] = f"First candles came for {len(first)} of {len(fno)} F&O stocks; no picks."
+            return []
+        late = (now.hour, now.minute) >= (9, 35)
+        _INTRA.update(picks=picks, pickedAt=now.strftime("%H:%M"), universe=len(first), late=late)
+        _INTRA.pop("error", None)
+        print(f"{now:%H:%M} IST: intraday picks " + ", ".join(f"{x['symbol']} {x['side']}" for x in picks))
+        if (now.hour, now.minute) < (10, 15):
+            out.append(io_.alert(picks, late))
+    done = io_.done_bars(now)
+    for pk in _INTRA["picks"]:
+        if not pk.get("side"):
+            pk["status"] = {"state": "SKIP"}
+            continue
+        if done > io_.EXIT_BAR and (pk.get("status") or {}).get("state") in io_.FINAL:
+            continue
+        try:
+            pk["status"] = io_.track(pk, io_.fetch_candles(pk["key"], token), done)
+        except PermissionError:
+            raise
+        except Exception as exc:
+            print(f"Intraday {pk.get('symbol')}: {type(exc).__name__}: {exc}")
+    _INTRA["updatedAt"] = now.strftime("%H:%M")
+    return out
+
+
+def intraday_log_day() -> bool:
+    """After 3:15: today's rows into master/intraday_log.json (once); refreshes the page's record."""
+    changed = io_.append_day(_INTRA)
+    _INTRA_REC.clear()
+    _INTRA_REC.update(io_.summary(io_.load_log()))
+    return changed
+
+
+def intraday_finish_past(state: dict, token: str | None = None) -> bool:
+    """A day whose close the live job missed (job ended early): replay that day's candles and log it."""
+    if not state.get("picks") or not state.get("date"):
+        return False
+    if any(r.get("date") == state["date"] for r in io_.load_log().get("rows") or []):
+        return False
+    token = token or p.upstox_token()
+    for pk in state["picks"]:
+        if pk.get("side") and pk.get("key"):
+            try:
+                pk["status"] = io_.track(pk, io_.fetch_candles(pk["key"], token, day=state["date"]), 75)
+            except PermissionError:
+                raise
+            except Exception as exc:
+                print(f"Intraday {state['date']} {pk.get('symbol')}: {type(exc).__name__}")
+                return False
+        else:
+            pk["status"] = {"state": "SKIP"}
+    return io_.append_day(state)
+
+
+def save_intraday() -> None:
+    """Writes the intraday blocks into the current live.json without touching its prices."""
+    try:
+        doc = json.loads(LIVE_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        doc = {}
+    if _INTRA.get("picks") or _INTRA.get("error"):
+        doc["intraday"] = _INTRA
+    if _INTRA_REC:
+        doc["intradayRecord"] = _INTRA_REC
+    LIVE_PATH.write_text(json.dumps(doc, separators=(",", ":")) + "\n", encoding="utf-8")
+
+
 def git(*args: str) -> int:
     return subprocess.run(["git", *args], cwd=ROOT).returncode
 
@@ -471,9 +582,9 @@ def push(now: datetime, extra: tuple[str, ...] = ()) -> None:
     git("add", "live.json")
     for f in extra:
         git("add", "--sparse", f)
-    for f in ("master/positions.json", "master/telegram_state.json"):     # 2.9.74: Telegram button records
+    for f in ("master/positions.json", "master/telegram_state.json", "master/intraday_log.json"):     # 2.9.74, 2.9.98
         if (ROOT / f).exists():
-            git("add", f)
+            git("add", "--sparse", f)
     if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=ROOT).returncode == 0:
         return
     git("commit", "-q", "-m", f"Live prices {now:%H:%M} IST")
@@ -566,8 +677,16 @@ def main() -> int:
             darvas_setups = dict((prev_live["darvasSetups"].get("setups")) or {})
         if (prev_live.get("darvasList") or {}).get("date") == today:
             darvas_list = list((prev_live["darvasList"].get("rows")) or [])
+        prev_intra = prev_live.get("intraday") or {}                 # 2.9.98: a restarted job keeps today's picks
+        if prev_intra.get("date") == today:
+            _INTRA.update(prev_intra)
+        elif prev_intra.get("date") and intraday_finish_past(prev_intra):
+            print(f"Intraday {prev_intra['date']}: finished from that day's candles and logged.")
     except (OSError, ValueError, AttributeError):
         pass
+    except PermissionError as exc:
+        print(f"{exc}.")
+    _INTRA_REC.update(io_.summary(io_.load_log()))
     fails, last_error = 0, ""
     print(f"Watching {len(watch)} stocks. Phone alerts: {'on' if topic else 'off (NTFY_TOPIC not set)'}.")
     if (topic or tg.configured()) and "hello" not in sent:                       # 2.9.67: one quiet "alerts are running" a day
@@ -617,6 +736,17 @@ def main() -> int:
                     raise
                 except Exception as exc:
                     print(f"Provisional EOD not written: {type(exc).__name__}: {exc}")
+            # 2.9.98: after 3:15 the intraday day is final: log it (picks too, if the job missed 9:20)
+            if p.is_trading_day(now.date()) and io_.done_bars(now) > io_.EXIT_BAR:
+                try:
+                    intraday_step(now)
+                    logged = intraday_log_day()
+                    save_intraday()
+                    push(now, extra=("master/intraday_log.json",) if logged else ())
+                except PermissionError:
+                    raise
+                except Exception as exc:
+                    print(f"Intraday close: {type(exc).__name__}: {exc}")
             print(f"{now:%H:%M} IST: market closed, stopping.")
             return 0
         if time.time() - started > MAX_MINUTES * 60:
@@ -654,6 +784,14 @@ def main() -> int:
                     raise
                 except Exception as exc:
                     print(f"Darvas 3:15 check: {type(exc).__name__}: {exc}")
+            try:                                                                     # 2.9.98
+                extra.extend(intraday_step(now))
+                if io_.done_bars(now) > io_.EXIT_BAR:
+                    intraday_log_day()
+            except PermissionError:
+                raise
+            except Exception as exc:
+                print(f"Intraday: {type(exc).__name__}: {exc}")
             if topic or tg.configured():
                 new = send_alerts(alerts_for(_PAGE, prices) + extra + health_messages(now, _PAGE, 0), sent, topic)
                 if new:
@@ -674,6 +812,9 @@ def main() -> int:
             if topic or tg.configured():
                 sent.update(send_alerts(health_messages(now, _PAGE, fails, last_error), sent, topic))
         wait_until = time.time() + max(30, EVERY - (time.time() - started) % EVERY)
+        due = intraday_due(datetime.now(IST))                                        # 2.9.98: the 9:20 picks on time
+        if due is not None:
+            wait_until = min(wait_until, time.time() + due)
         while time.time() < wait_until:                     # 2.9.74: answer Telegram buttons within seconds
             if not tg.configured():
                 time.sleep(max(1, wait_until - time.time()))
