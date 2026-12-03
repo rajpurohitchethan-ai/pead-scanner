@@ -8,6 +8,9 @@ The rules (backtested on 218 F&O stocks, 2 Dec 2025 - 2 Dec 2026, 5-minute candl
   * Green first candle: buy on a break above its high. Red: sell short on a break below its low. No body: no trade.
   * Stop: the other end of the first candle (never tighter; tight stops failed the test). A wide first candle
     means a smaller quantity for the same rupee risk, not a skip (the 5%+ candles were among the best trades).
+  * 2.9.99 (owner, 3 Dec: "does the sector play a role?"): half the quantity when the stock's sector (the other
+    F&O stocks of its sector, average move from yesterday's close to 9:20) moves AGAINST the trade by more than
+    0.15%. Same way or flat: full size. NIFTY / market mood at 9:20 tested and has no value (see BACKTEST).
   * An order not filled by 10:15 is cancelled. Exit at 3:15 (close of the 3:10-3:15 candle) unless stopped.
     One trade per stock per day.
 Tracked results are before costs (about 0.15% a round trip)."""
@@ -27,12 +30,18 @@ PICK_AT = (9, 20, 10)            # the first candle (9:15-9:20) is complete
 LAST_ENTRY_BAR = 11              # the 10:10-10:15 candle: orders not filled by 10:15 are cancelled
 EXIT_BAR = 71                    # the 3:10-3:15 candle: exit at its close
 FINAL = {"SKIP", "NOT_TRIGGERED", "STOPPED", "CLOSED"}
+FLAT_BAND = 0.15                 # % : a sector within this of yesterday's close at 9:20 is flat
 CANDLE_URL = "https://api.upstox.com/v3/historical-candle/intraday/{key}/minutes/5"
 PAST_URL = "https://api.upstox.com/v3/historical-candle/{key}/minutes/5/{day}/{day}"
 LOG_PATH = Path(__file__).resolve().parent / "master" / "intraday_log.json"
 BACKTEST = {"period": "2 Dec 2025 - 2 Dec 2026", "sessions": 247, "stocks": 218, "trades": 518, "winPct": 55,
             "avgR": 0.19, "avgPct": 0.45, "costPct": 0.15, "pf": 1.6, "monthsUp": "12 of 13", "maxDdR": 11.8,
-            "firstHalfR": 0.19, "secondHalfR": 0.19, "redDaysPct": 44}
+            "firstHalfR": 0.19, "secondHalfR": 0.19, "redDaysPct": 44,
+            # 2.9.99 sector / market tests (same year, same trades, 0.15% costs)
+            "sectorSame": {"trades": 277, "winPct": 58, "avgR": 0.24}, "sectorFlat": {"trades": 72, "winPct": 60, "avgR": 0.26},
+            "sectorAgainst": {"trades": 161, "winPct": 49, "avgR": 0.07},
+            "fullSize": {"totalR": 97.2, "maxDdR": 11.8}, "halfAgainst": {"totalR": 91.8, "maxDdR": 10.1},
+            "shortsSectorDown": {"trades": 143, "winPct": 71, "avgR": 0.42}}
 
 
 def bar_index(stamp: str) -> int | None:
@@ -92,9 +101,45 @@ def avg_volumes(eod_dir: Path, today: date, days: int = AVG_DAYS) -> dict[str, f
     return {s: sum(v) / len(v) for s, v in vols.items() if len(v) >= min(MIN_AVG_DAYS, len(files))}
 
 
+def prev_closes(eod_dir: Path, today: date) -> dict[str, float]:
+    """Yesterday's close for every stock (the last master/eod file before today, row[3])."""
+    for f in sorted((f for f in eod_dir.glob("*.json") if f.stem < today.isoformat()), reverse=True):
+        try:
+            rows = json.loads(f.read_text(encoding="utf-8")).get("nse") or {}
+        except (OSError, ValueError):
+            continue
+        out = {}
+        for sym, row in rows.items():
+            try:
+                c = float(row[3])
+            except (TypeError, ValueError, IndexError):
+                continue
+            if c > 0:
+                out[sym] = c
+        if out:
+            return out
+    return {}
+
+
+def sector_view(sym: str, side: str | None, first: dict[str, list[float]], prev: dict[str, float],
+                sectors: dict[str, str]) -> dict:
+    """2.9.99: the other F&O stocks of the same sector, average move from yesterday's close to the 9:20 candle's
+    close, and what it means for the trade: SAME / FLAT / AGAINST (beyond FLAT_BAND) -> FULL or HALF size."""
+    sec = (sectors or {}).get(sym)
+    peers = [x for x in first if x != sym and sec and (sectors or {}).get(x) == sec and (prev or {}).get(x)]
+    if not sec or not peers:
+        return {"sector": sec, "sectorPeers": 0, "sectorMovePct": None, "sectorWay": None, "size": "FULL"}
+    move = sum(first[x][3] / prev[x] - 1 for x in peers) / len(peers) * 100
+    s = 1 if side == "BUY" else (-1 if side == "SELL" else 0)
+    way = None if not s else ("SAME" if s * move > FLAT_BAND else ("AGAINST" if s * move < -FLAT_BAND else "FLAT"))
+    return {"sector": sec, "sectorPeers": len(peers), "sectorMovePct": round(move, 2), "sectorWay": way,
+            "size": "HALF" if way == "AGAINST" else "FULL"}
+
+
 def choose(first: dict[str, list[float]], avg: dict[str, float], keys: dict[str, str] | None = None,
-           top: int = TOP_N) -> list[dict]:
-    """First candles {SYM: [o, h, l, c, v]} + average daily volume -> today's picks, highest share first."""
+           top: int = TOP_N, prev: dict[str, float] | None = None, sectors: dict[str, str] | None = None) -> list[dict]:
+    """First candles {SYM: [o, h, l, c, v]} + average daily volume -> today's picks, highest share first
+    (with the sector view when yesterday's closes and the sector names are given)."""
     ranked = []
     for sym, (o, h, l, c, v) in first.items():
         a = avg.get(sym)
@@ -107,7 +152,8 @@ def choose(first: dict[str, list[float]], avg: dict[str, float], keys: dict[str,
         level, stop = ((h, l) if side == "BUY" else (l, h)) if side else (None, None)
         out.append({"symbol": sym, "key": (keys or {}).get(sym), "share": round(share, 4),
                     "first": [o, h, l, c, v], "side": side, "level": level, "stop": stop,
-                    "riskPct": round(abs(level - stop) / level * 100, 2) if side else None})
+                    "riskPct": round(abs(level - stop) / level * 100, 2) if side else None,
+                    **sector_view(sym, side, first, prev or {}, sectors or {})})
     return out
 
 
@@ -179,7 +225,11 @@ def alert(picks: list[dict], late: bool = False) -> tuple[str, str, str, str]:
         share = f"{p['share'] * 100:.0f}% of a normal day's volume in 5 min"
         if p["side"]:
             word = "BUY above" if p["side"] == "BUY" else "SELL below"
-            lines.append(f"{p['symbol']}: {word} ₹{p['level']:,.2f}, stop ₹{p['stop']:,.2f} ({p['riskPct']:.1f}%). {share}.")
+            sec = ""
+            if p.get("sectorWay"):
+                sec = (f" Sector {p['sector']} {p['sectorMovePct']:+.2f}%: " +
+                       {"SAME": "same way, full size.", "FLAT": "flat, full size.", "AGAINST": "AGAINST, HALF size."}[p["sectorWay"]])
+            lines.append(f"{p['symbol']}: {word} ₹{p['level']:,.2f}, stop ₹{p['stop']:,.2f} ({p['riskPct']:.1f}%). {share}.{sec}")
         else:
             lines.append(f"{p['symbol']}: no trade (first candle has no body). {share}.")
     body = "\n".join(lines) + ("\nPicked late: check the page before placing orders." if late else "") + \
@@ -195,7 +245,9 @@ def record_rows(state: dict) -> list[dict]:
         out.append({"date": state.get("date"), "symbol": p["symbol"], "side": p.get("side"), "level": p.get("level"),
                     "stop": p.get("stop"), "riskPct": p.get("riskPct"), "share": p.get("share"), "state": st.get("state"),
                     "entry": st.get("entry"), "entryAt": st.get("entryAt"), "exit": st.get("exit"),
-                    "exitAt": st.get("exitAt"), "pnlPct": st.get("pnlPct"), "r": st.get("r")})
+                    "exitAt": st.get("exitAt"), "pnlPct": st.get("pnlPct"), "r": st.get("r"),
+                    "sector": p.get("sector"), "sectorMovePct": p.get("sectorMovePct"), "sectorWay": p.get("sectorWay"),
+                    "size": p.get("size") or "FULL"})
     return out
 
 
@@ -228,7 +280,7 @@ def summary(doc: dict, last: int = 30) -> dict:
     rows = doc.get("rows") or []
     traded = [r for r in rows if r.get("state") in ("STOPPED", "CLOSED") and r.get("r") is not None]
     days = sorted({r["date"] for r in rows if r.get("date")})
-    tot = sum(r["r"] for r in traded)
+    tot = sum(r["r"] * (0.5 if r.get("size") == "HALF" else 1.0) for r in traded)    # at the rule's size
     return {"since": days[0] if days else None, "days": len(days), "trades": len(traded),
             "wins": sum(1 for r in traded if r["r"] > 0), "totalR": round(tot, 2),
             "avgR": round(tot / len(traded), 3) if traded else None,

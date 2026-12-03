@@ -454,7 +454,9 @@ def intraday_step(now: datetime, token: str | None = None) -> list[tuple[str, st
         if len(first) < 0.8 * len(fno):                     # a partial list could miss the real top 3
             _INTRA["error"] = f"First candles came for only {len(first)} of {len(fno)} F&O stocks; retrying."
             return []
-        picks = io_.choose(first, io_.avg_volumes(ROOT / "master" / "eod", now.date()), fno)
+        sectors = {str(it.get("symbol") or "").upper(): it.get("sector") for it in (_PAGE or load_page()).get("items") or []}
+        picks = io_.choose(first, io_.avg_volumes(ROOT / "master" / "eod", now.date()), fno,
+                           prev=io_.prev_closes(ROOT / "master" / "eod", now.date()), sectors=sectors)     # 2.9.99: sector view
         if not picks:
             _INTRA["error"] = f"First candles came for {len(first)} of {len(fno)} F&O stocks; no picks."
             return []

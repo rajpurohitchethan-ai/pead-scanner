@@ -5549,3 +5549,49 @@ class IntradayOrbTests(unittest.TestCase):
         self.assertIn('data-tab="intraday"', html)
         self.assertIn("intraday: viewIntraday", js)
         self.assertIn("function viewIntraday()", js)
+
+
+class IntradaySectorTests(unittest.TestCase):
+    """2.9.99 (owner, 3 Dec: "does the sector play a role?"): half size when the sector moves against at 9:20."""
+
+    def test_sector_view(self):
+        import intraday_orb as io_
+        first = {"AAA": [100, 103, 99, 102, 500.0], "P1": [10, 10.2, 9.9, 10.10, 1.0], "P2": [20, 20.4, 19.8, 20.20, 1.0],
+                 "Q1": [50, 50, 49, 49.0, 1.0]}
+        prev = {"AAA": 100.0, "P1": 10.0, "P2": 20.0, "Q1": 50.0}
+        sectors = {"AAA": "Autos", "P1": "Autos", "P2": "Autos", "Q1": "Banks"}
+        v = io_.sector_view("AAA", "BUY", first, prev, sectors)                          # peers +1%: same way
+        self.assertEqual((v["sectorWay"], v["size"], v["sectorPeers"], v["sectorMovePct"]), ("SAME", "FULL", 2, 1.0))
+        self.assertEqual(io_.sector_view("AAA", "SELL", first, prev, sectors)["size"], "HALF")   # short into a rising sector
+        flat = dict(first, P1=[10, 10.1, 9.9, 10.01, 1.0], P2=[20, 20.1, 19.9, 19.99, 1.0])
+        self.assertEqual(io_.sector_view("AAA", "SELL", flat, prev, sectors)["sectorWay"], "FLAT")   # within 0.15%
+        lone = io_.sector_view("Q1", "SELL", first, prev, sectors)
+        self.assertEqual((lone["sectorWay"], lone["size"]), (None, "FULL"))              # no peer: full size
+        picks = io_.choose(first, {"AAA": 1000.0, "P1": 0.5, "P2": 10.0, "Q1": 1000.0}, prev=prev, sectors=sectors, top=1)   # P1: 2x a day
+        self.assertEqual(picks[0]["symbol"], "P1"); self.assertIn("sectorWay", picks[0])
+
+    def test_alert_and_record_use_the_size(self):
+        import intraday_orb as io_, tempfile
+        from pathlib import Path
+        pk = {"symbol": "CROMPTON", "side": "SELL", "level": 194.09, "stop": 205.99, "riskPct": 6.13, "share": 0.79,
+              "sector": "Consumer Durables", "sectorMovePct": 1.08, "sectorWay": "AGAINST", "size": "HALF"}
+        self.assertIn("AGAINST, HALF size", io_.alert([pk])[2])
+        st = {"date": "2026-12-04", "picks": [dict(pk, status={"state": "CLOSED", "entry": 194.09, "exit": 190.0, "pnlPct": 2.1, "r": 0.4}),
+                                              {"symbol": "B", "side": "BUY", "level": 10, "stop": 9, "size": "FULL",
+                                               "status": {"state": "STOPPED", "entry": 10, "exit": 9, "pnlPct": -10, "r": -1.0}}]}
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td, "log.json")
+            self.assertTrue(io_.append_day(st, path))
+            sm = io_.summary(io_.load_log(path))
+        self.assertAlmostEqual(sm["totalR"], 0.5 * 0.4 - 1.0)                            # the half-size trade counts half
+        self.assertEqual(next(r for r in sm["rows"] if r["symbol"] == "CROMPTON")["size"], "HALF")
+
+    def test_prev_closes_from_the_last_file_before_today(self):
+        import intraday_orb as io_, tempfile, json
+        from datetime import date
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as td:
+            Path(td, "2026-12-01.json").write_text(json.dumps({"nse": {"AAA": [1, 1, 1, 90, 1, 1]}}))
+            Path(td, "2026-12-02.json").write_text(json.dumps({"nse": {"AAA": [1, 1, 1, 95, 1, 1]}}))
+            Path(td, "2026-12-03.json").write_text(json.dumps({"nse": {"AAA": [1, 1, 1, 99, 1, 1]}}))   # today: not used
+            self.assertEqual(io_.prev_closes(Path(td), date(2026, 12, 3)), {"AAA": 95.0})

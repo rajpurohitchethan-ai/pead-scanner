@@ -911,6 +911,15 @@
     CLOSED: ['Closed at 3:15', 'good'], NOT_TRIGGERED: ['Not filled', ''], SKIP: ['No trade', ''] };
   const ID_BT = { trades: 518, winPct: 55, avgR: 0.19, avgPct: 0.45, costPct: 0.15, pf: 1.6, monthsUp: '12 of 13', maxDdR: 11.8, redDaysPct: 44, stocks: 218, period: '2 Dec 2025 - 2 Dec 2026' };
   const rTxt = v => num(v) === null ? '—' : `${num(v) > 0 ? '+' : ''}${num(v).toFixed(2)}R`;
+  // 2.9.99 (owner, 3 Dec: "does the sector play a role?"): half size when the sector moves against the trade at 9:20
+  function idSector(p) {
+    if (!p.side || !p.sector) return '';
+    if (!p.sectorWay) return `<div class="dv-sub">Sector ${esc(p.sector)}: no other F&amp;O stock to compare; full size.</div>`;
+    const mv = pct(p.sectorMovePct, 2);
+    const txt = { SAME: `moving the same way (${mv} at 9:20): <b>full size</b>`, FLAT: `flat (${mv} at 9:20): <b>full size</b>`,
+      AGAINST: `moving against the trade (${mv} at 9:20): <b>half size</b>` }[p.sectorWay];
+    return `<div class="dv-line">${p.sectorWay === 'AGAINST' ? '<span class="tag warn">Half size</span> ' : ''}Sector ${esc(p.sector)} ${txt}.</div>`;
+  }
   function idStatus(p) {
     const st = p.status || {}, res = `${pct(st.pnlPct, 2)}, ${rTxt(st.r)}`;
     switch (st.state) {
@@ -936,6 +945,7 @@
           return `<div class="dv-row${st === 'OPEN' ? ' dv-ok' : ''}">
           <div class="dv-top"><b class="dv-name">${esc(p.symbol)}</b><span class="tag ${lab[1]}">${lab[0]}</span></div>
           ${p.side ? `<div class="dv-line">${p.side === 'BUY' ? 'Buy above' : 'Sell (short) below'} <b class="n">${inr(p.level)}</b> · stop <b class="n">${inr(p.stop)}</b> <span class="meta">(risk ${num(p.riskPct) !== null ? num(p.riskPct).toFixed(1) + '%' : '—'})</span></div>` : ''}
+          ${idSector(p)}
           <div class="dv-line">${idStatus(p)}</div>
           <div class="dv-sub">First 5 minutes: ${num(p.share) !== null ? (num(p.share) * 100).toFixed(0) + "% of a normal day's volume" : '—'} · ${f.length ? `open ${inr(f[0])}, high ${inr(f[1])}, low ${inr(f[2])}, close ${inr(f[3])}` : ''}</div></div>`; }).join('')}</div>
         <p class="meta">Tracked on paper from 5-minute candles with the backtest's rules; results are before costs (about 0.15% a round trip).</p></section>`;
@@ -947,16 +957,19 @@
       <li>Green first candle: a buy stop-loss order just above its high. Red: a sell (short) stop-loss order just below its low. No colour: no trade.</li>
       <li>Stop-loss: the other end of the first candle. Do not tighten it; tight stops lost in the test.</li>
       <li>Quantity: the same rupee risk on every trade, divided by (entry - stop). A wide candle means fewer shares, not a skip.</li>
+      <li>Half that quantity when the stock's sector is moving against the trade at 9:20 (shown on each stock). Same way or flat: full size. Ignore NIFTY's mood; it made no difference.</li>
       <li>Not filled by 10:15? Cancel it. One trade per stock a day; never chase.</li>
       <li>No target: exit yourself at 3:10-3:15 (before the broker's auto square-off and your 3:15 PEAD buys).</li>
       <li>Take every signal; do not pick by feel. About ${bt.redDaysPct}% of days are red and 6-8 red days in a row happen.</li></ol></section>`;
     const rows = rec && rec.rows ? rec.rows.slice().reverse() : [];
-    const record = `<section class="card"><h3>Paper record</h3>${rec && rec.trades ? `<p>Since ${dt(rec.since)}: <b>${rec.trades}</b> trade${rec.trades === 1 ? '' : 's'} over ${rec.days} day${rec.days === 1 ? '' : 's'}, ${rec.wins} won (${(rec.wins / rec.trades * 100).toFixed(0)}%), total <b class="${cls(rec.totalR)}">${rTxt(rec.totalR)}</b>, ${rTxt(rec.avgR)} a trade (before costs).</p>` : '<p class="meta">Starts with the first day the live job closes (after 3:15).</p>'}
+    const record = `<section class="card"><h3>Paper record</h3>${rec && rec.trades ? `<p>Since ${dt(rec.since)}: <b>${rec.trades}</b> trade${rec.trades === 1 ? '' : 's'} over ${rec.days} day${rec.days === 1 ? '' : 's'}, ${rec.wins} won (${(rec.wins / rec.trades * 100).toFixed(0)}%), total <b class="${cls(rec.totalR)}">${rTxt(rec.totalR)}</b> at the rule's size (half-size trades count half), ${rTxt(rec.avgR)} a trade, before costs.</p>` : '<p class="meta">Starts with the first day the live job closes (after 3:15).</p>'}
       ${rows.length ? `<div class="dv-list">${rows.map(r => `<div class="dv-row"><div class="dv-top"><b class="dv-name">${esc(r.symbol)}</b><span class="meta">${dt(r.date)}</span>
         <span class="dv-px n ${cls(r.r)}">${['STOPPED', 'CLOSED'].includes(r.state) ? `${rTxt(r.r)} <small>${pct(r.pnlPct, 2)}</small>` : esc((ID_STATE[r.state] || ['—'])[0])}</span></div>
-        <div class="dv-sub">${r.side ? (r.side === 'BUY' ? 'Buy above ' : 'Short below ') + inr(r.level) + ' · stop ' + inr(r.stop) : 'No trade'}${r.state === 'STOPPED' ? ' · stopped' : r.state === 'CLOSED' ? ' · out at 3:15' : ''}</div></div>`).join('')}</div>` : ''}</section>`;
+        <div class="dv-sub">${r.side ? (r.side === 'BUY' ? 'Buy above ' : 'Short below ') + inr(r.level) + ' · stop ' + inr(r.stop) : 'No trade'}${r.state === 'STOPPED' ? ' · stopped' : r.state === 'CLOSED' ? ' · out at 3:15' : ''}${r.size === 'HALF' ? ' · half size (sector against)' : ''}</div></div>`).join('')}</div>` : ''}</section>`;
     const test = `<details class="td"><summary>The backtest behind it</summary><p class="note">${esc(bt.period)}, ${bt.stocks} F&amp;O stocks, 5-minute candles, these exact rules: ${bt.trades} trades, ${bt.winPct}% won, ${rTxt(bt.avgR)} a trade (${pct(bt.avgPct, 2)} of the position) after ${bt.costPct}% costs, profit factor ${bt.pf}, ${esc(bt.monthsUp)} months up, worst dip ${bt.maxDdR}R; the first and second halves of the year were the same. Shorts did better than buys, and it worked on result days and normal days. Risking ₹1,000 a trade, that year made about ₹97,000 with a worst dip of about ₹12,000 (one year of data; not a promise).</p>
-      <p class="note">What lost money in the same test: EMA crossovers (9/21, 10/20, 20/50 on 5, 10 and 15-minute charts), VWAP pullbacks, the plain opening range breakout on all stocks, yesterday's high / low break, gap fades, "first 30 minutes predicts the last hour", and NIFTY / BANK NIFTY breakouts. Adding VWAP, EMA, NIFTY-direction or daily-trend filters did not help. What a big mover looks like at 9:30 (heavy opening volume, a big gap, a volatile stock) tells you it will move, not which way: that is why the first candle's breakout decides the side.</p></details>`;
+      <p class="note">What lost money in the same test: EMA crossovers (9/21, 10/20, 20/50 on 5, 10 and 15-minute charts), VWAP pullbacks, the plain opening range breakout on all stocks, yesterday's high / low break, gap fades, "first 30 minutes predicts the last hour", and NIFTY / BANK NIFTY breakouts. Adding VWAP, EMA, NIFTY-direction or daily-trend filters did not help. NIFTY's mood at 9:20 (gap, first candle, direction, breadth, trend, BANK NIFTY) made no difference: its 9:20 direction matched the rest of its day on only 54% of days.</p>
+      <p class="note">The sector did matter: with the stock's sector moving the same way at 9:20, ${bt.sectorSame ? bt.sectorSame.trades : 277} trades won ${bt.sectorSame ? bt.sectorSame.winPct : 58}% (${rTxt(bt.sectorSame ? bt.sectorSame.avgR : 0.24)} a trade); sector flat ${rTxt(bt.sectorFlat ? bt.sectorFlat.avgR : 0.26)}; sector against ${bt.sectorAgainst ? bt.sectorAgainst.trades : 161} trades won ${bt.sectorAgainst ? bt.sectorAgainst.winPct : 49}% (${rTxt(bt.sectorAgainst ? bt.sectorAgainst.avgR : 0.07)}). Shorts with the sector also down did best (${bt.shortsSectorDown ? bt.shortsSectorDown.winPct : 71}% won). Half size when the sector is against: ${rTxt(bt.halfAgainst ? bt.halfAgainst.totalR : 91.8)} for the year with a worst dip of ${bt.halfAgainst ? bt.halfAgainst.maxDdR : 10.1}R (full size always: ${rTxt(bt.fullSize ? bt.fullSize.totalR : 97.2)}, ${bt.fullSize ? bt.fullSize.maxDdR : 11.8}R). The sector evidence is weaker than the main rule's, so it only halves the size; it never skips a trade.</p>
+      <p class="note">What a big mover looks like at 9:30 (heavy opening volume, a big gap, a volatile stock) tells you it will move, not which way: that is why the first candle's breakout decides the side.</p></details>`;
     return todayCard + how + record + test;
   }
   function viewTrades() {
@@ -1334,7 +1347,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.98';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.99';   // must match the engine version (install check)
   function installBanner() {
     const d = S.data || {}, ic = (d.health || {}).installCheck || {};
     const engine = ic.engine || (String(d.version || '').match(/(\d+\.\d+\.\d+)\s*$/) || [])[1];
