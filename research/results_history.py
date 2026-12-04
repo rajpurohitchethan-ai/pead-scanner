@@ -54,6 +54,9 @@ for n, (sym, code) in enumerate(sorted(U.items()), 1):
     except Exception as exc:
         errs[sym] = f"{type(exc).__name__}: {str(exc)[:120]}"
     res[sym] = sorted({tuple(x) for x in rows if x[0]})
+    if n == 10 and len(errs) == 10:                      # every call failing: stop instead of retrying for hours
+        print("first 10 stocks all failed:", list(errs.items())[:3], flush=True)
+        break
     if n % 50 == 0 or n == len(U):
         print(f"{n}/{len(U)} done ({sym}: {len(res[sym])} result announcements; errors so far {len(errs)})", flush=True)
         json.dump(res, open(f"{OUT}/results.json", "w"))
