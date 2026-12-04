@@ -5778,3 +5778,97 @@ class FamousTraderAdditionsTests(unittest.TestCase):
         self.assertEqual(out[0][0], "AAA:entry")
         self.assertIn("edge 4/5", out[0][1])
         self.assertIn("Stage 2 trend", out[0][2]); self.assertIn("HALF SIZE: RS 42", out[0][2])
+
+
+class ProvisionalCloseReplacedTests(unittest.TestCase):
+    """2.9.104 (evening check, 4 Dec 2026): THELEELA's price analytics were
+    rebuilt by a price fetch at 15:48 IST, when today's end-of-day file was the
+    provisional Upstox one (close = last trade 694.00). The exchange file came
+    at 18:14 (close 690.60) but replay_eod skipped the stock: its history
+    already reached 4 Dec and the fetch had rebuilt plus without the eodProv
+    stamp. My trades judged the evening on 694.00 (357 stocks the same). A
+    history that covers day D but was built before 18:00 IST on D is now
+    rebuilt once the exchange's file for D is in."""
+
+    def _run(self, events, provisional=False):
+        from datetime import date as _d
+        store = mock.Mock()
+        store.all.return_value = events
+        store.value.return_value = None
+        days = [{"date": _d(2026, 12, 4), "nse": {}, "bse": {}, "provisional": "UPSTOX" if provisional else None}]
+        with mock.patch.object(p, "load_eod", return_value=days), \
+                mock.patch.object(p, "dashboard_activity", return_value=True), \
+                mock.patch.object(p, "close_only_range", return_value=False), \
+                mock.patch.object(p, "rebuild_plus_from_raw", return_value=True) as rb:
+            p.replay_eod(store, budget_seconds=60)
+        return [c[0][1] for c in rb.call_args_list]
+
+    def test_history_built_before_the_exchange_file_is_rebuilt(self):
+        early = {"eventId": "THELEELA", "plus": {"computedAt": "2026-12-04T10:18:32Z", "price": {"last_session": "2026-12-04"}}}
+        late = {"eventId": "OK", "plus": {"computedAt": "2026-12-04T13:00:00Z", "price": {"last_session": "2026-12-04"}}}
+        self.assertEqual(self._run([early, late]), [early])
+
+    def test_not_rebuilt_while_the_file_is_still_provisional(self):
+        early = {"eventId": "THELEELA", "plus": {"computedAt": "2026-12-04T10:18:32Z", "price": {"last_session": "2026-12-04"}}}
+        self.assertEqual(self._run([early], provisional=True), [])
+
+    def test_rebuilt_once_only(self):
+        early = {"eventId": "THELEELA", "plus": {"computedAt": "2026-12-04T10:18:32Z", "price": {"last_session": "2026-12-04"}}}
+        self.assertEqual(len(self._run([early])), 1)
+        # rebuild_plus_from_raw is mocked (plus not replaced): the stamp stops a second try
+        self.assertEqual(self._run([early]), [])
+
+
+class BseFrameVolumeBasisTests(unittest.TestCase):
+    """2.9.104 (evening check, 4 Dec 2026): LALPATHLAB's history is BSE's
+    (about 12,000 shares a day); overlay_eod appended 4 Dec from the NSE row
+    (659,565 shares), so My trades flagged "last session fell on 29.05x
+    volume" and selling pressure. All five open trades had the same 10-50x jump.
+    A BSE history is extended with BSE rows only (same volume basis); a day
+    with no BSE row (the 15:36 Upstox provisional file has NSE rows only) ends
+    the extension instead of mixing exchanges."""
+
+    def _frame(self):
+        import pandas as pd
+        d = pd.bdate_range("2026-12-01", periods=3)
+        return pd.DataFrame({"Date": d, "Open": [2000.0] * 3, "High": [2010.0] * 3, "Low": [1990.0] * 3,
+                             "Close": [1991.05, 1993.8, 1993.8], "Volume": [12000.0, 11000.0, 11867.0]})
+
+    def test_bse_history_takes_bse_rows(self):
+        from datetime import date as _d
+        days = [{"date": _d(2026, 12, 4), "nse": {"LALPATHLAB": [2004.0, 2022.0, 1981.2, 1991.0, 1992.9, 659565.0]},
+                 "bse": {"539524": [1996.05, 2021.35, 1980.1, 1990.0, 1993.8, 13783.0]}}]
+        out, info = p.overlay_eod(self._frame(), "LALPATHLAB", "539524", days, set(), prefer="bse")
+        self.assertEqual(info["appended"], 1)
+        self.assertEqual(out["Volume"].iloc[-1], 13783.0)
+        self.assertEqual(out["Close"].iloc[-1], 1990.0)
+
+    def test_nse_only_day_is_not_appended_to_a_bse_history(self):
+        from datetime import date as _d
+        days = [{"date": _d(2026, 12, 4), "provisional": "UPSTOX",
+                 "nse": {"LALPATHLAB": [2004.0, 2022.0, 1981.2, 1989.0, 1992.9, 659565.0]}, "bse": {}}]
+        out, info = p.overlay_eod(self._frame(), "LALPATHLAB", "539524", days, set(), prefer="bse")
+        self.assertEqual((info["appended"], len(out)), (0, 3))
+
+    def test_nse_history_unchanged(self):
+        from datetime import date as _d
+        days = [{"date": _d(2026, 12, 4), "nse": {"LALPATHLAB": [2004.0, 2022.0, 1981.2, 1991.0, 1993.8, 659565.0]},
+                 "bse": {"539524": [1996.05, 2021.35, 1980.1, 1990.0, 1993.8, 13783.0]}}]
+        out, info = p.overlay_eod(self._frame(), "LALPATHLAB", "539524", days, set())
+        self.assertEqual(out["Volume"].iloc[-1], 659565.0)
+
+    def test_stored_bse_history_with_old_rev_is_rebuilt_once(self):
+        from datetime import date as _d
+        ev = {"eventId": "LALPATHLAB", "plus": {"priceSource": "BSE_PRICE", "eodRev": "2.9.67",
+                                               "computedAt": "2026-12-04T14:00:00Z", "price": {"last_session": "2026-12-04"}}}
+        nse = {"eventId": "N", "plus": {"priceSource": "NSE_PRICE", "eodRev": "2.9.67",
+                                        "computedAt": "2026-12-04T14:00:00Z", "price": {"last_session": "2026-12-04"}}}
+        store = mock.Mock(); store.all.return_value = [ev, nse]; store.value.return_value = None
+        days = [{"date": _d(2026, 12, 4), "nse": {}, "bse": {}}]
+        with mock.patch.object(p, "load_eod", return_value=days), \
+                mock.patch.object(p, "dashboard_activity", return_value=True), \
+                mock.patch.object(p, "close_only_range", return_value=False), \
+                mock.patch.object(p, "rebuild_plus_from_raw", return_value=True) as rb:
+            p.replay_eod(store, budget_seconds=60)
+            p.replay_eod(store, budget_seconds=60)
+        self.assertEqual([c[0][1] for c in rb.call_args_list], [ev])

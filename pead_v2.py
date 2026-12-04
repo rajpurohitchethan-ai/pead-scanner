@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.103"
+ENGINE_VERSION = "2.9.104"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -7329,7 +7329,7 @@ def enrich_price(event: dict[str, Any], store: EventStore, ctx: SourceContext) -
     eod_ohlc: set = set()
     if price_source == "BSE_PRICE":                        # 2.9.51: give a close-only history its day ranges
         try:
-            frame, _eod = overlay_eod(frame, sec.get("nseSymbol"), sec.get("bseCode"), load_eod())
+            frame, _eod = overlay_eod(frame, sec.get("nseSymbol"), sec.get("bseCode"), load_eod(), prefer="bse")
             eod_ohlc = set(_eod.get("ohlc") or ())
         except Exception:
             pass
@@ -7362,6 +7362,7 @@ def enrich_price(event: dict[str, Any], store: EventStore, ctx: SourceContext) -
                 "computedAt": iso_now(),
                 "plusVersion": PLUS_VERSION,
                 "corporateActions": frame.attrs.get("corporateActions"),
+                "eodRev": EOD_REPLAY_REV,                  # 2.9.104: built with the current overlay rules
             }
     except Exception as exc:
         store.record_fetch(event, "PLUS_FEATURES", ok=False, error=f"{type(exc).__name__}: {exc}")
@@ -8454,7 +8455,7 @@ def sessions_between(a: date, b: date, holidays: set[date]) -> int:
 
 
 def overlay_eod(frame: Any, nse_symbol: str | None, bse_code: str | None, days: list[dict[str, Any]],
-                holidays: set[date] | None = None) -> tuple[Any, dict[str, Any]]:
+                holidays: set[date] | None = None, prefer: str = "nse") -> tuple[Any, dict[str, Any]]:
     """Lay the stored end-of-day rows over one stock's history.
     - A stored date that is already in the frame without a day range (BSE's
       close-only history) gets its open / high / low when the closes agree
@@ -8469,8 +8470,13 @@ def overlay_eod(frame: Any, nse_symbol: str | None, bse_code: str | None, days: 
         return frame, info
     sym, code = normalize_symbol(nse_symbol) if nse_symbol else None, str(bse_code or "").strip() or None
 
-    def row_for(day: dict[str, Any]) -> list[float | None] | None:
-        return (day["nse"].get(sym) if sym else None) or (day["bse"].get(code) if code else None)
+    def row_for(day: dict[str, Any], append: bool = False) -> list[float | None] | None:
+        n = (day.get("nse") or {}).get(sym) if sym else None
+        b = (day.get("bse") or {}).get(code) if code else None
+        if prefer == "bse":
+            # 2.9.104: a BSE history is extended with BSE rows only (NSE volume on BSE volume: LALPATHLAB "29x")
+            return b if append else (b or n)
+        return n or b
 
     f = frame.sort_values("Date").reset_index(drop=True).copy()
     for col in ("Open", "High", "Low", "Volume"):
@@ -8496,7 +8502,10 @@ def overlay_eod(frame: Any, nse_symbol: str | None, bse_code: str | None, days: 
                 info["ohlc"].add(day["date"])
         else:
             info["ohlc"].add(day["date"])
-    later = [(day["date"], row_for(day)) for day in days if day["date"] > last_date]
+    later = [(day["date"], row_for(day, True)) for day in days if day["date"] > last_date]
+    if prefer == "bse":                                    # stop at the first day without a BSE row (no holes)
+        cut = next((k for k, (_, r) in enumerate(later) if r is None), len(later))
+        later = later[:cut]
     later = [(d, r) for d, r in later if r is not None]
     contiguous = bool(days) and sessions_between(last_date, days[0]["date"], holidays) == 0 if days[0]["date"] > last_date else True
     if later and contiguous:
@@ -8536,7 +8545,29 @@ def eod_replay_order(events: list[dict[str, Any]], held: set[str], turnover) -> 
 
 # 2.9.55: bump to try every stock still behind the newest file once more after
 # a fix to the replay path (renamed symbols' own NSE prices were rejected).
-EOD_REPLAY_REV = "2.9.67"   # 2.9.67: rebuild every chart once so it carries session dates (backtest)
+EOD_REPLAY_REV = "2.9.104"   # 2.9.67: charts carry session dates; 2.9.104: BSE histories rebuilt with BSE-only appended rows
+
+
+EOD_OFFICIAL_HOUR = 18     # the exchange's end-of-day file is asked for from 18:00 IST
+
+
+def _built_before_official(plus: dict[str, Any], latest: str) -> bool:
+    """2.9.104: price analytics that cover day `latest` but were built before
+    18:00 IST that day used the provisional Upstox file (or an intraday
+    history): THELEELA kept the 15:36 last trade 694.00 all evening, the
+    exchange close was 690.60. Any builder (enrich_price, rebuild_plus_from_raw)
+    replaces plus, so this reads computedAt instead of a stamp."""
+    last = str((plus.get("price") or {}).get("last_session") or "")[:10]
+    if last != latest:
+        return False
+    try:
+        built = datetime.fromisoformat(str(plus.get("computedAt") or "").replace("Z", "+00:00"))
+        if built.tzinfo is None:
+            built = built.replace(tzinfo=timezone.utc)
+        official = datetime.combine(date.fromisoformat(latest), dtime(EOD_OFFICIAL_HOUR, 0), IST)
+    except (TypeError, ValueError):
+        return False
+    return built < official
 
 
 def replay_eod(store: "EventStore", *, budget_seconds: float | None = None) -> dict[str, int]:
@@ -8558,7 +8589,9 @@ def replay_eod(store: "EventStore", *, budget_seconds: float | None = None) -> d
         if plus.get("eodTried") == signature and plus.get("eodRev") == EOD_REPLAY_REV:
             continue
         last = str((plus.get("price") or {}).get("last_session") or "")[:10]
-        if last >= latest and not close_only_range(event) and not (plus.get("eodProv") and not days[-1].get("provisional")):
+        if last >= latest and not close_only_range(event) and not (plus.get("eodProv") and not days[-1].get("provisional")) \
+                and not (not days[-1].get("provisional") and _built_before_official(plus, latest)) \
+                and not (plus.get("priceSource") == "BSE_PRICE" and plus.get("eodRev") != EOD_REPLAY_REV):
             continue
         todo.append(event)
     try:
@@ -8743,7 +8776,8 @@ def rebuild_plus_from_raw(store: EventStore, event: dict[str, Any], raw_root: Pa
         # BSE ended 27 Nov, NSE 19 Nov; BSE won and its 28 Oct close (4178) differed from NSE's
         # (4135.1) by 1.04%, so the EOD range was not laid on and the plan waited a month.
         try:
-            fr_x, info_x = overlay_eod(fr, sec_.get("nseSymbol"), sec_.get("bseCode"), load_eod())
+            fr_x, info_x = overlay_eod(fr, sec_.get("nseSymbol"), sec_.get("bseCode"), load_eod(),
+                                       prefer="bse" if kind == "BSE" else "nse")
         except Exception as exc:
             fr_x, info_x = fr, {"appended": 0, "filled": 0, "through": None, "ohlc": set()}
             print(f"EOD overlay {sec_.get('symbol')}: {type(exc).__name__}: {exc}")
@@ -8765,7 +8799,7 @@ def rebuild_plus_from_raw(store: EventStore, event: dict[str, Any], raw_root: Pa
         return False
     event["plus"] = {"price": {k: v for k, v in x.items() if k != "chart"}, "chart": x.get("chart"),
                      "priceSource": source, "computedAt": iso_now(), "replayedFromRaw": True,
-                     "plusVersion": PLUS_VERSION, "corporateActions": frame.attrs.get("corporateActions"),
+                     "plusVersion": PLUS_VERSION, "corporateActions": frame.attrs.get("corporateActions"), "eodRev": EOD_REPLAY_REV,
                      "eod": {"appended": eod_info["appended"], "filled": eod_info["filled"]} if (eod_info["appended"] or eod_info["filled"]) else None}
     # Pre-result context (run-up, 52-week distance, turnover, last price) from
     # the same split-adjusted frame.
