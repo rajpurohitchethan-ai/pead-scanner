@@ -2,7 +2,7 @@
   "schemaVersion": "pead-event-v2.1",
   "eventId": "INE118H01025|2026-09-30",
   "createdAt": "2026-10-13T11:31:34Z",
-  "updatedAt": "2026-12-04T10:07:03Z",
+  "updatedAt": "2026-12-04T10:38:33Z",
   "security": {
     "symbol": "BSE",
     "nseSymbol": "BSE",
@@ -69,7 +69,7 @@
     "reaction_session": {
       "value": "2026-11-05",
       "source": "DERIVED",
-      "fetchedAt": "2026-11-26T11:47:00Z",
+      "fetchedAt": "2026-12-04T10:24:02Z",
       "status": "OK",
       "rank": 10,
       "rawRef": null,
@@ -78,7 +78,7 @@
     "filing_session": {
       "value": "AFTER_CLOSE",
       "source": "DERIVED",
-      "fetchedAt": "2026-11-26T11:47:00Z",
+      "fetchedAt": "2026-12-04T10:24:02Z",
       "status": "OK",
       "rank": 10,
       "rawRef": null,
@@ -204,7 +204,7 @@
     "trailing_pe": {
       "value": 54.17,
       "source": "NSE_QUOTE",
-      "fetchedAt": "2026-12-02T10:24:20Z",
+      "fetchedAt": "2026-12-04T10:24:02Z",
       "status": "OK",
       "rank": 90,
       "rawRef": null,
@@ -546,17 +546,17 @@
   },
   "fetch": {
     "PRICE_HISTORY": {
-      "lastAttempt": "2026-11-26T11:47:03Z",
-      "lastSuccess": "2026-11-26T11:47:03Z",
+      "lastAttempt": "2026-12-04T10:24:02Z",
+      "lastSuccess": "2026-12-04T10:24:02Z",
       "status": "OK",
       "error": null,
       "rawRef": "raw/nse_price/INE118H01025_2026-09-30/equity_history-ac0760f2dfa3c311.json"
     },
     "EXCHANGE_META": {
-      "lastAttempt": "2026-12-02T10:24:20Z",
+      "lastAttempt": "2026-12-04T10:24:02Z",
       "lastSuccess": "2026-12-02T10:24:20Z",
-      "status": "OK",
-      "error": null,
+      "status": "FAILED",
+      "error": "NSE quote: HTTPStatusError: Client error '403 Forbidden' for url 'https://www.nseindia.in/option-chain'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403",
       "rawRef": null
     },
     "NSE_INTEGRATED_FILING": {
@@ -567,10 +567,10 @@
       "rawRef": "raw/nse/INE118H01025_2026-09-30/integrated_filings-8e2b685448a61f74.json"
     },
     "NSE_RESULT_LISTING": {
-      "lastAttempt": "2026-12-02T11:41:50Z",
+      "lastAttempt": "2026-12-04T10:24:02Z",
       "lastSuccess": "2026-12-02T11:41:50Z",
-      "status": "OK",
-      "error": null,
+      "status": "FAILED",
+      "error": "HTTPStatusError: Client error '403 Forbidden' for url 'https://www.nseindia.in/option-chain'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403",
       "rawRef": "raw/nse/INE118H01025_2026-09-30/integrated_filings-8e2b685448a61f74.json"
     },
     "PREV_QUARTER": {
@@ -581,7 +581,7 @@
       "rawRef": null
     },
     "YAHOO_FUNDAMENTALS": {
-      "lastAttempt": "2026-12-02T11:41:53Z",
+      "lastAttempt": "2026-12-04T10:24:02Z",
       "lastSuccess": "2026-12-01T11:25:16Z",
       "status": "FAILED",
       "error": "Yahoo fundamentals budget exhausted for this run",
@@ -595,10 +595,10 @@
       "rawRef": "raw/nse_xbrl/INE118H01025_2026-09-30/xbrl-e7742d129d0a6bb8.xml"
     },
     "NSE_RESULTS_COMPARISON": {
-      "lastAttempt": "2026-12-02T11:41:53Z",
+      "lastAttempt": "2026-12-04T10:24:02Z",
       "lastSuccess": null,
       "status": "FAILED",
-      "error": "no quarterly row for event period",
+      "error": "HTTPStatusError: Client error '403 Forbidden' for url 'https://www.nseindia.in/option-chain'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403",
       "rawRef": "raw/nse/INE118H01025_2026-09-30/results_comparison-c3b8654fcc474ebe.json"
     },
     "CONCALL": {
@@ -652,11 +652,7 @@
           "Both revenue and profit fell from last quarter (check if the business is seasonal)."
         ]
       },
-      "relativeStrength": {
-        "indexReturnPct": 5.62,
-        "relativePct": 7.63,
-        "indexAsOf": "2026-12-03"
-      },
+      "relativeStrength": null,
       "hands": {
         "sessions": 19,
         "checks": [
@@ -694,26 +690,20 @@
             "key": "higherLows",
             "label": "Higher lows",
             "status": "ok",
-            "note": "Low of the last 5 sessions 3,941.30 vs 3,694.00 for the 5 before."
+            "note": "Low of the last 5 sessions 3,961.60 vs 3,694.00 for the 5 before."
           },
           {
             "key": "rs",
             "label": "Beats the index",
-            "status": "ok",
-            "note": "+7.6 pp against the NIFTY 500 since the result."
+            "status": "na",
+            "note": "Index data not current."
           }
         ],
-        "passed": 5,
-        "known": 7,
+        "passed": 4,
+        "known": 6,
         "label": "MIXED"
       },
-      "live": {
-        "price": 4121.4,
-        "at": "2026-12-04T09:59:13Z",
-        "entry": 3954.2,
-        "distancePct": 4.23,
-        "state": "ABOVE_TRIGGER"
-      },
+      "live": null,
       "strength": "STRONG",
       "q1Strength": "STRONG",
       "q1Setup": true,
@@ -768,11 +758,11 @@
       "sector": {
         "sector": "Financial Services",
         "stocks": 702,
-        "momentum63dMedian": -4.68,
-        "relativeToMarket": 2.06,
-        "declared": 191,
-        "strongResults": 109,
-        "avgReaction": -0.51,
+        "momentum63dMedian": -5.01,
+        "relativeToMarket": 1.83,
+        "declared": 187,
+        "strongResults": 106,
+        "avgReaction": -0.64,
         "tailwind": "NEUTRAL"
       },
       "identity": {
@@ -784,35 +774,35 @@
         "bseGroup": null
       },
       "price": {
-        "ema10": 3954.8,
-        "ema21": 3846.35,
-        "ema63": 3631.71,
-        "ema20": 3855.57,
+        "ema10": 3984.07,
+        "ema21": 3866.12,
+        "ema63": 3640.38,
+        "ema20": 3875.96,
         "stage": {
           "stage": null,
           "label": "Not stage 2",
           "note": "The averages are not lined up: the 50 / 150 / 200-day order is broken (stage 1 or 3).",
-          "sma50": 3548.21,
-          "sma150": 3651.85,
-          "sma200": 3488.09,
+          "sma50": 3554.64,
+          "sma150": 3653.99,
+          "sma200": 3489.7,
           "sma200Rising": true
         },
-        "prev_close": 3970.0,
-        "prev_ema10": 3927.29,
-        "prev_ema21": 3823.12,
-        "ret_5d_pct": 2.21,
-        "d5_from": "2026-11-26",
+        "prev_close": 4078.6,
+        "prev_ema10": 3953.55,
+        "prev_ema21": 3840.59,
+        "ret_5d_pct": 4.47,
+        "d5_from": "2026-11-27",
         "d21_from": "2026-11-03",
-        "ret_21d_pct": 11.26,
-        "ret_63d_pct": 25.81,
-        "ret_126d_pct": 2.84,
+        "ret_21d_pct": 12.43,
+        "ret_63d_pct": 27.13,
+        "ret_126d_pct": 3.92,
         "high_52w": 4403.3,
-        "low_52w": 2578.1,
-        "last_session": "2026-12-03",
-        "atr14": 128.66,
+        "low_52w": 2581.0,
+        "last_session": "2026-12-04",
+        "atr14": 129.72,
         "hvq": false,
         "hvy": false,
-        "hve": null,
+        "hve": false,
         "hv_label": null,
         "reaction_window_sessions": 1,
         "reaction_close": 3790.0,
@@ -821,16 +811,16 @@
         "gap_held": true,
         "close_in_range_pct": 72.67,
         "sessions_since_reaction": 19,
-        "return_since_result_pct": 13.25,
+        "return_since_result_pct": 14.44,
         "pre_result_session": "2026-11-04",
         "post_result_high": 4164.8,
         "post_result_low": 3651.7,
-        "prev_session_high": 4086.7,
-        "day_before_high": 4088.0,
-        "reclaimed_prev_high": false,
-        "drawdown_from_post_high_pct": -2.07,
+        "prev_session_high": 4128.9,
+        "day_before_high": 4086.7,
+        "reclaimed_prev_high": true,
+        "drawdown_from_post_high_pct": -1.04,
         "base_broken": false,
-        "fwd_5d_pct": 8.54,
+        "fwd_5d_pct": 9.33,
         "fwd_20d_pct": null,
         "fwd_60d_pct": null,
         "q1_reaction_date": "2026-08-05",
@@ -845,21 +835,21 @@
         "nh52_prior": false,
         "rsi_weekly": {
           "timeframe": "weekly",
-          "rsi": 64.53,
+          "rsi": 64.99,
           "divergence": null,
           "note": "No divergence.",
-          "asOf": "2026-12-03"
+          "asOf": "2026-12-04"
         },
         "pressure": {
           "label": "NEUTRAL",
-          "distributionDays": 3,
+          "distributionDays": 2,
           "accumulationDays": 3,
           "sessions": 25,
-          "upDownVolume": 2.27,
-          "lastCloseInRangePct": 92.22,
+          "upDownVolume": 2.4,
+          "lastCloseInRangePct": 92.1,
           "lastDownOnVolume": false,
-          "lastRvol": 1.09,
-          "asOf": "2026-12-03"
+          "lastRvol": 0.72,
+          "asOf": "2026-12-04"
         }
       },
       "deliveryPct": 44.56,
@@ -871,7 +861,7 @@
           {
             "key": "rs",
             "ok": true,
-            "text": "1 month +11.3% vs NIFTY 500 +6.8%"
+            "text": "1 month +12.4% vs NIFTY 500 +6.8%"
           },
           {
             "key": "vol",
@@ -975,39 +965,44 @@
       "timestamp": "2026-11-26T11:47:03Z",
       "price": 3990.4,
       "source": "NSE_PRICE"
+    },
+    {
+      "timestamp": "2026-12-04T10:24:02Z",
+      "price": 4121.4,
+      "source": "YAHOO_PRICE"
     }
   ],
   "plus": {
     "price": {
-      "ema10": 3954.8,
-      "ema21": 3846.35,
-      "ema63": 3631.71,
-      "ema20": 3855.57,
+      "ema10": 3984.07,
+      "ema21": 3866.12,
+      "ema63": 3640.38,
+      "ema20": 3875.96,
       "stage": {
         "stage": null,
         "label": "Not stage 2",
         "note": "The averages are not lined up: the 50 / 150 / 200-day order is broken (stage 1 or 3).",
-        "sma50": 3548.21,
-        "sma150": 3651.85,
-        "sma200": 3488.09,
+        "sma50": 3554.64,
+        "sma150": 3653.99,
+        "sma200": 3489.7,
         "sma200Rising": true
       },
-      "prev_close": 3970.0,
-      "prev_ema10": 3927.29,
-      "prev_ema21": 3823.12,
-      "ret_5d_pct": 2.21,
-      "d5_from": "2026-11-26",
+      "prev_close": 4078.6,
+      "prev_ema10": 3953.55,
+      "prev_ema21": 3840.59,
+      "ret_5d_pct": 4.47,
+      "d5_from": "2026-11-27",
       "d21_from": "2026-11-03",
-      "ret_21d_pct": 11.26,
-      "ret_63d_pct": 25.81,
-      "ret_126d_pct": 2.84,
+      "ret_21d_pct": 12.43,
+      "ret_63d_pct": 27.13,
+      "ret_126d_pct": 3.92,
       "high_52w": 4403.3,
-      "low_52w": 2578.1,
-      "last_session": "2026-12-03",
-      "atr14": 128.66,
+      "low_52w": 2581.0,
+      "last_session": "2026-12-04",
+      "atr14": 129.72,
       "hvq": false,
       "hvy": false,
-      "hve": null,
+      "hve": false,
       "hv_label": null,
       "reaction_window_sessions": 1,
       "reaction_close": 3790.0,
@@ -1016,16 +1011,16 @@
       "gap_held": true,
       "close_in_range_pct": 72.67,
       "sessions_since_reaction": 19,
-      "return_since_result_pct": 13.25,
+      "return_since_result_pct": 14.44,
       "pre_result_session": "2026-11-04",
       "post_result_high": 4164.8,
       "post_result_low": 3651.7,
-      "prev_session_high": 4086.7,
-      "day_before_high": 4088.0,
-      "reclaimed_prev_high": false,
-      "drawdown_from_post_high_pct": -2.07,
+      "prev_session_high": 4128.9,
+      "day_before_high": 4086.7,
+      "reclaimed_prev_high": true,
+      "drawdown_from_post_high_pct": -1.04,
       "base_broken": false,
-      "fwd_5d_pct": 8.54,
+      "fwd_5d_pct": 9.33,
       "fwd_20d_pct": null,
       "fwd_60d_pct": null,
       "hands": {
@@ -1065,7 +1060,7 @@
             "key": "higherLows",
             "label": "Higher lows",
             "status": "ok",
-            "note": "Low of the last 5 sessions 3,941.30 vs 3,694.00 for the 5 before."
+            "note": "Low of the last 5 sessions 3,961.60 vs 3,694.00 for the 5 before."
           }
         ],
         "passed": 4,
@@ -1084,26 +1079,26 @@
       "nh52_prior": false,
       "rsi_weekly": {
         "timeframe": "weekly",
-        "rsi": 64.53,
+        "rsi": 64.99,
         "divergence": null,
         "note": "No divergence.",
-        "asOf": "2026-12-03"
+        "asOf": "2026-12-04"
       },
       "pressure": {
         "label": "NEUTRAL",
-        "distributionDays": 3,
+        "distributionDays": 2,
         "accumulationDays": 3,
         "sessions": 25,
-        "upDownVolume": 2.27,
-        "lastCloseInRangePct": 92.22,
+        "upDownVolume": 2.4,
+        "lastCloseInRangePct": 92.1,
         "lastDownOnVolume": false,
-        "lastRvol": 1.09,
-        "asOf": "2026-12-03"
+        "lastRvol": 0.72,
+        "asOf": "2026-12-04"
       }
     },
     "chart": {
       "from": "2026-08-17",
-      "to": "2026-12-03",
+      "to": "2026-12-04",
       "close": [
         3332.0,
         3308.0,
@@ -1162,7 +1157,6 @@
         3601.5,
         3790.0,
         3800.0,
-        3800.0,
         3816.6,
         3906.0,
         3909.1,
@@ -1179,7 +1173,8 @@
         4052.6,
         4080.0,
         3970.0,
-        4078.6
+        4078.6,
+        4121.4
       ],
       "ema21": [
         3555.47,
@@ -1239,24 +1234,24 @@
         3413.78,
         3447.98,
         3479.98,
-        3509.08,
-        3537.03,
-        3570.57,
-        3601.35,
-        3631.93,
-        3655.15,
-        3674.22,
-        3681.63,
-        3689.21,
-        3697.55,
-        3702.96,
-        3709.52,
-        3735.06,
-        3754.14,
-        3781.28,
-        3808.43,
-        3823.12,
-        3846.35
+        3510.58,
+        3546.53,
+        3579.49,
+        3612.06,
+        3637.09,
+        3657.8,
+        3666.7,
+        3675.63,
+        3685.21,
+        3691.74,
+        3699.33,
+        3725.79,
+        3745.72,
+        3773.61,
+        3801.47,
+        3816.79,
+        3840.59,
+        3866.12
       ],
       "reactionIndex": 55,
       "volume": [
@@ -1317,7 +1312,6 @@
         4215321,
         10411266,
         4103624,
-        909523,
         2620063,
         3908936,
         3064405,
@@ -1334,7 +1328,8 @@
         2964481,
         4659851,
         2560547,
-        4280006
+        4280006,
+        2961629
       ],
       "days": [
         0,
@@ -1394,7 +1389,6 @@
         79,
         80,
         81,
-        83,
         84,
         86,
         87,
@@ -1411,21 +1405,14 @@
         105,
         106,
         107,
-        108
+        108,
+        109
       ]
     },
-    "priceSource": "NSE_PRICE",
-    "computedAt": "2026-12-03T12:31:19Z",
-    "replayedFromRaw": true,
+    "priceSource": "YAHOO_PRICE",
+    "computedAt": "2026-12-04T10:24:02Z",
     "plusVersion": "2.9.48",
-    "corporateActions": null,
-    "eod": {
-      "appended": 5,
-      "filled": 0
-    },
-    "eodTried": "2026-12-03+2026-11-08",
-    "eodRev": "2.9.67",
-    "eodProv": false
+    "corporateActions": null
   },
   "nseResultListing": {
     "fetchedAt": "2026-12-02T11:41:50Z",
@@ -1570,7 +1557,7 @@
       "xbrlUrl": "https://nsearchives.nseindia.com/corporate/xbrl/INTEGRATED_FILING_INDAS_1753025_04112026071425_WEB.xml",
       "headline": "Integrated Filing - Financials Standalone Original",
       "rawRef": "raw/nse/INE118H01025_2026-09-30/integrated_filings-2f9c159f7d2209a5.json",
-      "seenAt": "2026-12-04T10:04:34Z"
+      "seenAt": "2026-12-04T10:31:24Z"
     },
     {
       "source": "NSE_INTEGRATED_FILING",
@@ -1582,7 +1569,7 @@
       "xbrlUrl": "https://nsearchives.nseindia.in/corporate/xbrl/INTEGRATED_FILING_INDAS_1753025_04112026071425_WEB.xml",
       "headline": "Integrated Filing - Financials Standalone Original",
       "rawRef": "raw/nse/INE118H01025_2026-09-30/integrated_filings-8e2b685448a61f74.json",
-      "seenAt": "2026-12-04T10:04:34Z"
+      "seenAt": "2026-12-04T10:31:24Z"
     },
     {
       "source": "NSE_INTEGRATED_FILING",
@@ -1594,7 +1581,7 @@
       "xbrlUrl": "https://nsearchives.nseindia.com/corporate/xbrl/INTEGRATED_FILING_INDAS_1753030_04112026071644_WEB.xml",
       "headline": "Integrated Filing - Financials Consolidated Original",
       "rawRef": "raw/nse/INE118H01025_2026-09-30/integrated_filings-2f9c159f7d2209a5.json",
-      "seenAt": "2026-12-04T10:04:34Z"
+      "seenAt": "2026-12-04T10:31:24Z"
     },
     {
       "source": "NSE_INTEGRATED_FILING",
@@ -1606,7 +1593,7 @@
       "xbrlUrl": "https://nsearchives.nseindia.in/corporate/xbrl/INTEGRATED_FILING_INDAS_1753030_04112026071644_WEB.xml",
       "headline": "Integrated Filing - Financials Consolidated Original",
       "rawRef": "raw/nse/INE118H01025_2026-09-30/integrated_filings-8e2b685448a61f74.json",
-      "seenAt": "2026-12-04T10:04:34Z"
+      "seenAt": "2026-12-04T10:31:24Z"
     }
   ],
   "lateDeclaredAt": "2026-11-04T16:21:52Z",
@@ -1803,7 +1790,7 @@
     }
   },
   "financialIntegrity": {
-    "checkedAt": "2026-12-04T10:04:34Z",
+    "checkedAt": "2026-12-04T10:31:24Z",
     "snapshotsConsidered": 1,
     "status": "VERIFIED",
     "issues": [],
