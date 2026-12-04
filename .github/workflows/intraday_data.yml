@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "year = one year of 5-minute history, today = today's candles so far, daily = daily candles since 2018"
+        description: "year = one year of 5-minute history, today = today's candles so far, daily = daily candles since 2018, dailyfix = the daily run's empty symbols by trading symbol"
         default: year
 permissions:
   contents: write
@@ -34,7 +34,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd "$RUNNER_TEMP/candles" || exit 0
-          B=research-intraday; [ "${{ inputs.mode }}" = "today" ] && B=research-today; [ "${{ inputs.mode }}" = "daily" ] && B=research-daily
+          B=research-intraday; [ "${{ inputs.mode }}" = "today" ] && B=research-today; [ "${{ inputs.mode }}" = "daily" ] && B=research-daily; [ "${{ inputs.mode }}" = "dailyfix" ] && B=research-daily2
           git init -q -b "$B"
           git config user.name "research bot"
           git config user.email "actions@users.noreply.github.com"

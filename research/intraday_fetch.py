@@ -10,8 +10,9 @@ import requests
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "out"
 MODE = sys.argv[2] if len(sys.argv) > 2 else "year"      # "today": today's 5-minute candles so far; "daily": 2018- daily
+DAILY = MODE in ("daily", "dailyfix")                    # "dailyfix": the daily run's empty symbols, keyed by trading symbol
 START, END = date(2025, 11, 1), date(2026, 12, 2)
-GAP = float(os.getenv("GAP_SEC", "0.3" if MODE == "today" else "1.0" if MODE == "daily" else "1.15"))
+GAP = float(os.getenv("GAP_SEC", "0.3" if MODE == "today" else "1.0" if DAILY else "1.15"))
 DAILY_FROM = date(2018, 1, 1)
 TOKEN = os.getenv("UPSTOX_TOKEN", "")
 H = {"Accept": "application/json"}
@@ -33,6 +34,17 @@ keys["NIFTY50"] = "NSE_INDEX|Nifty 50"
 keys["NIFTYBANK"] = "NSE_INDEX|Nifty Bank"
 if MODE == "daily":                     # Rs 1,000 Cr+ stocks from the scanner's page (research/daily_universe.json)
     keys = json.load(open(os.path.join(os.path.dirname(__file__), "daily_universe.json")))
+if MODE == "dailyfix":
+    # 4 Dec: 290 symbols came back empty because the page's ISIN is the pre-split one (HDFCBANK INE040A01018,
+    # trading under INE040A01034): look the current NSE_EQ key up by trading symbol instead.
+    by_sym = {}
+    for r in rows:
+        if r.get("segment") == "NSE_EQ" and r.get("trading_symbol"):
+            if r.get("instrument_type") == "EQ" or r["trading_symbol"] not in by_sym:
+                by_sym[r["trading_symbol"]] = r.get("instrument_key")
+    miss = json.load(open(os.path.join(os.path.dirname(__file__), "daily_missing.json")))
+    keys = {s: by_sym[s] for s in miss if by_sym.get(s)}
+    print("not in the instrument list:", [s for s in miss if not by_sym.get(s)], flush=True)
 print(f"F&O stocks {len(under)}; fetching {len(keys)} symbols, {START} to {END}", flush=True)
 json.dump({s: {"key": k, "name": eq_names.get(k)} for s, k in keys.items()}, open(f"{OUT}/universe.json", "w"), indent=0)
 
@@ -66,14 +78,15 @@ bad = []
 for n, (sym, key) in enumerate(keys.items(), 1):
     candles = {}
     errs = 0
-    ranges = ([("today", "today")] if MODE == "today" else [(DAILY_FROM, END)] if MODE == "daily" else months)
+    ranges = ([("today", "today")] if MODE == "today" else [(DAILY_FROM, END)] if DAILY else months)
     for a, b in ranges:
         q = requests.utils.quote(key, safe='')
         url = (f"https://api.upstox.com/v3/historical-candle/intraday/{q}/minutes/5" if MODE == "today"
-               else f"https://api.upstox.com/v3/historical-candle/{q}/days/1/{b}/{a}" if MODE == "daily"
+               else f"https://api.upstox.com/v3/historical-candle/{q}/days/1/{b}/{a}" if DAILY
                else f"https://api.upstox.com/v3/historical-candle/{q}/minutes/5/{b}/{a}")
         r = get(url)
-        if MODE == "daily" and r is not None and r.status_code == 400:      # range too long for one call: 2-year pieces
+        if DAILY and r is not None and r.status_code == 400:      # range too long for one call: 2-year pieces
+            print(f"  {sym}: HTTP 400 {r.text[:120]}", flush=True)
             for y in range(DAILY_FROM.year, END.year + 1, 2):
                 a2, b2 = date(y, 1, 1), min(END, date(y + 1, 12, 31))
                 r2 = get(f"https://api.upstox.com/v3/historical-candle/{q}/days/1/{b2}/{a2}")
@@ -86,7 +99,7 @@ for n, (sym, key) in enumerate(keys.items(), 1):
                 print(f"  {sym} {a}: HTTP {r.status_code} {r.text[:160]}", flush=True)
             continue
         for c in (r.json().get("data") or {}).get("candles") or []:
-            ts = c[0][:10].replace("-", "") if MODE == "daily" else c[0][:16].replace("-", "").replace("T", "").replace(":", "")
+            ts = c[0][:10].replace("-", "") if DAILY else c[0][:16].replace("-", "").replace("T", "").replace(":", "")
             candles[ts] = c[1:6]
     if not candles:
         bad.append(sym)
