@@ -9,9 +9,10 @@ from datetime import date, timedelta
 import requests
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "out"
-MODE = sys.argv[2] if len(sys.argv) > 2 else "year"      # "today": today's 5-minute candles so far
+MODE = sys.argv[2] if len(sys.argv) > 2 else "year"      # "today": today's 5-minute candles so far; "daily": 2018- daily
 START, END = date(2025, 11, 1), date(2026, 12, 2)
-GAP = float(os.getenv("GAP_SEC", "0.3" if MODE == "today" else "1.15"))
+GAP = float(os.getenv("GAP_SEC", "0.3" if MODE == "today" else "1.0" if MODE == "daily" else "1.15"))
+DAILY_FROM = date(2018, 1, 1)
 TOKEN = os.getenv("UPSTOX_TOKEN", "")
 H = {"Accept": "application/json"}
 if TOKEN:
@@ -30,6 +31,8 @@ eq_names = {r.get("instrument_key"): r.get("name") for r in rows if r.get("segme
 keys = dict(sorted(under.items()))
 keys["NIFTY50"] = "NSE_INDEX|Nifty 50"
 keys["NIFTYBANK"] = "NSE_INDEX|Nifty Bank"
+if MODE == "daily":                     # Rs 1,000 Cr+ stocks from the scanner's page (research/daily_universe.json)
+    keys = json.load(open(os.path.join(os.path.dirname(__file__), "daily_universe.json")))
 print(f"F&O stocks {len(under)}; fetching {len(keys)} symbols, {START} to {END}", flush=True)
 json.dump({s: {"key": k, "name": eq_names.get(k)} for s, k in keys.items()}, open(f"{OUT}/universe.json", "w"), indent=0)
 
@@ -63,17 +66,27 @@ bad = []
 for n, (sym, key) in enumerate(keys.items(), 1):
     candles = {}
     errs = 0
-    for a, b in ([("today", "today")] if MODE == "today" else months):
-        url = (f"https://api.upstox.com/v3/historical-candle/intraday/{requests.utils.quote(key, safe='')}/minutes/5" if MODE == "today"
-               else f"https://api.upstox.com/v3/historical-candle/{requests.utils.quote(key, safe='')}/minutes/5/{b}/{a}")
+    ranges = ([("today", "today")] if MODE == "today" else [(DAILY_FROM, END)] if MODE == "daily" else months)
+    for a, b in ranges:
+        q = requests.utils.quote(key, safe='')
+        url = (f"https://api.upstox.com/v3/historical-candle/intraday/{q}/minutes/5" if MODE == "today"
+               else f"https://api.upstox.com/v3/historical-candle/{q}/days/1/{b}/{a}" if MODE == "daily"
+               else f"https://api.upstox.com/v3/historical-candle/{q}/minutes/5/{b}/{a}")
         r = get(url)
+        if MODE == "daily" and r is not None and r.status_code == 400:      # range too long for one call: 2-year pieces
+            for y in range(DAILY_FROM.year, END.year + 1, 2):
+                a2, b2 = date(y, 1, 1), min(END, date(y + 1, 12, 31))
+                r2 = get(f"https://api.upstox.com/v3/historical-candle/{q}/days/1/{b2}/{a2}")
+                for c in ((r2.json().get("data") or {}).get("candles") or []) if r2 is not None and r2.status_code == 200 else []:
+                    candles[c[0][:10].replace("-", "")] = c[1:6]
+            continue
         if r is None or r.status_code != 200:
             errs += 1
             if r is not None and errs == 1:
                 print(f"  {sym} {a}: HTTP {r.status_code} {r.text[:160]}", flush=True)
             continue
         for c in (r.json().get("data") or {}).get("candles") or []:
-            ts = c[0][:16].replace("-", "").replace("T", "").replace(":", "")
+            ts = c[0][:10].replace("-", "") if MODE == "daily" else c[0][:16].replace("-", "").replace("T", "").replace(":", "")
             candles[ts] = c[1:6]
     if not candles:
         bad.append(sym)
