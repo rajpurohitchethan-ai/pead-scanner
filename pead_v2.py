@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.102"
+ENGINE_VERSION = "2.9.103"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -7774,7 +7774,10 @@ def build_plus(store: EventStore, event: dict[str, Any], *, released: bool, resu
     _icloses = idx.get("closes") or []
     _today = now_ist().date().isoformat()
     edge = pead_plus.edge_score(px.get("ret_21d_pct"), pead_plus.ret_on(_idates, _icloses, _today) if _icloses else None,
-                                rvol, plan.get("entry"), plan.get("sl"))
+                                rvol, plan.get("entry"), plan.get("sl"),
+                                stage2=pead_plus.trend_template(px.get("stage"), store.value(event, "last_price"),
+                                                                px.get("high_52w"), px.get("low_52w")),       # 2.9.103
+                                rev_qoq=store.value(event, "revenue_qoq_pct"), pat_qoq=store.value(event, "pat_qoq_pct"))
     _ch = (event.get("plus") or {}).get("chart") or {}
     for t_ in (event.get("tradeLog") or {}).values():
         if not isinstance(t_, dict) or "edge" in t_ or not t_.get("date"):
@@ -9448,6 +9451,8 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
         print(f"Peer read-through skipped: {type(exc).__name__}: {exc}")
     try:                                                              # 2.9.63
         pead_plus.rs_ratings(items)
+        print(f"RS half size (rating under {pead_plus.RS_HALF_BELOW}): "
+              f"{pead_plus.rs_size(items, now_ist().date().isoformat())} plans")                 # 2.9.103
         sector_heat = pead_plus.sector_heat(items)
     except Exception as exc:
         print(f"RS rating skipped: {type(exc).__name__}: {exc}")
@@ -9538,6 +9543,18 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
         industry_movers = pead_plus.industry_movers(items, load_eod())
     except Exception as exc:
         print(f"Industry movers skipped: {type(exc).__name__}: {exc}")
+    ep_paper = None
+    try:                                                              # 2.9.103 gap-up result day (paper)
+        ep_path = MASTER_DIR / "ep_log.json"
+        ep_log = (_eod_read(ep_path) or {}) if ep_path.exists() else {}
+        ep_changed, ep_paper = pead_plus.ep_refresh(ep_log, items, now_ist().date().isoformat())
+        if ep_changed or not ep_path.exists():
+            ep_log["note"] = ("Paper record of the gap-up result-day entry (pead_plus.ep_refresh): result day gapped up 5%+ "
+                              "on 3x+ volume and closed in the upper half; bought at its close, stop 1% under its low, "
+                              "the owner's exit rule, 0.25% costs. Display only.")
+            json_dump_atomic(ep_path, ep_log)
+    except Exception as exc:
+        print(f"Gap-up paper record skipped: {type(exc).__name__}: {exc}")
     shadow = None
     darvas = None
     try:                                                              # 2.9.78 Darvas radar
@@ -9589,6 +9606,7 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
         "scorecard": card | {"timing": timing, "runup": runup, "backtest": backtest},
         "sectorHeat": sector_heat,
         "industryMovers": industry_movers,                             # 2.9.102
+        "epPaper": ep_paper,                                           # 2.9.103
         "shadow": shadow,
         "darvas": darvas,
         "positions": positions,

@@ -5067,8 +5067,8 @@ class EdgeScoreTests(unittest.TestCase):
                                         "grade": {"tier": "A", "score": 90}, "liquidity": {"pass": True},
                                         "edge": pp_edge()}}
         out = lp.alerts_for({"positions": [], "items": [it]}, {"AAA": {"price": 101.0}})
-        self.assertIn("edge 2/3", out[0][1])
-        self.assertIn("Edge 2/3 (beats the NIFTY 500, risk 6% or less)", out[0][2])
+        self.assertIn("edge 2/5", out[0][1])                  # 2.9.103: the score is out of 5 (two more checks)
+        self.assertIn("Edge 2/5 (beats the NIFTY 500, risk 6% or less)", out[0][2])
 
 
 def pp_edge():
@@ -5702,3 +5702,79 @@ class IndustryMoversTests(unittest.TestCase):
         self.assertGreater(top["w1"], 0); self.assertLess(m["top"][-1]["w1"], 0)
         self.assertIsNone(pp.industry_movers(items, days[:10]))                         # not enough history
         self.assertIn("industryMovers", open(__import__("pathlib").Path(pp.__file__).with_name("pead_v2.py")).read())
+
+
+class FamousTraderAdditionsTests(unittest.TestCase):
+    """2.9.103 (owner, 4 Dec): RS half size, Edge out of 5 (trend template, growth vs last quarter), gap-up paper test."""
+
+    def test_trend_template(self):
+        import pead_plus as pp
+        self.assertTrue(pp.trend_template({"stage": 2}, 100, 120, 70))                 # 43% over the low, 17% under the high
+        self.assertFalse(pp.trend_template({"stage": 2}, 100, 140, 70))                # 29% under the high
+        self.assertFalse(pp.trend_template({"stage": 2}, 100, 110, 80))                # only 25% over the low
+        self.assertFalse(pp.trend_template({"stage": None}, 100, 110, 50))             # not Stage 2
+        self.assertIsNone(pp.trend_template(None, 100, 110, 50))
+
+    def test_edge_five_checks_and_the_logged_three(self):
+        import pead_plus as pp
+        e = pp.edge_score(10, 5, 2.0, 100, 95, stage2=True, rev_qoq=3.0, pat_qoq=5.0)
+        self.assertEqual((e["score"], e["known"], e["of"]), (5, 5, 5))
+        e = pp.edge_score(10, 5, 2.0, 100, 95, stage2=False, rev_qoq=3.0, pat_qoq=-1.0)
+        self.assertEqual((e["score"], e["known"]), (3, 5))
+        old = pp.edge_score(10, 5, 2.0, 100, 95)                                       # how logged entries are stamped
+        self.assertEqual((old["score"], old["known"], old["of"]), (3, 3, 5))
+
+    def test_rs_size_halves_under_50_only(self):
+        import pead_plus as pp
+        items = [{"symbol": "A", "plus": {"rsRating": 42, "plan": {"entry": 100, "sl": 95, "sizeFraction": 1.0},
+                                          "tradeLog": {"full": {"date": "2026-12-04", "entry": 100}}}},
+                 {"symbol": "B", "plus": {"rsRating": 50, "plan": {"entry": 100, "sl": 95, "sizeFraction": 1.0}}},
+                 {"symbol": "C", "plus": {"rsRating": 30, "plan": {"entry": 100, "sl": 95, "sizeFraction": 1 / 3}}},
+                 {"symbol": "D", "plus": {"rsRating": None, "plan": {"entry": 100, "sl": 95, "sizeFraction": 1.0}}},
+                 {"symbol": "E", "plus": {"rsRating": 20, "plan": {"signal": "NO_ENTRY"}}}]
+        self.assertEqual(pp.rs_size(items, "2026-12-04"), 2)
+        self.assertEqual(pp.rs_size(items, "2026-12-04"), 0)                          # once
+        p = {i["symbol"]: i["plus"]["plan"] for i in items}
+        self.assertEqual((p["A"]["sizeFraction"], p["A"]["rsHalf"]), (0.5, True))
+        self.assertEqual((p["B"]["sizeFraction"], p["B"]["rsHalf"]), (1.0, False))
+        self.assertAlmostEqual(p["C"]["sizeFraction"], 0.17, places=2)                 # starter 1/3, halved
+        self.assertFalse(p["D"]["rsHalf"])                                              # no rating: full size
+        self.assertNotIn("rsHalf", p["E"])
+        self.assertEqual(items[0]["plus"]["tradeLog"]["full"]["rs"], 42)
+
+    def test_gap_up_paper_record(self):
+        import pead_plus as pp
+        from datetime import date, timedelta
+        def stock(sym, gap, rvol, cir, o, c, low, closes):
+            return {"symbol": sym, "reactionSession": "2026-11-02", "marketCapCr": 5000, "resultDayLow": low,
+                    "priceContext": {"relativeVolume": rvol},
+                    "plus": {"strength": "STRONG", "rsRating": 80, "liquidity": {"pass": True},
+                             "price": {"gap_pct": gap, "close_in_range_pct": cir, "reaction_open": o, "reaction_close": c},
+                             "chart": {"from": "2026-11-02", "days": list(range(len(closes))), "close": closes}}}
+        win = stock("WIN", 8.0, 5.0, 80, 104, 108, 103, [108, 110, 115, 121, 125, 130, 128, 126, 115])
+        lose = stock("LOSE", 6.0, 4.0, 70, 104, 106, 102, [106, 104, 100, 98])
+        skip = [stock("SMALLGAP", 3.0, 5.0, 80, 104, 108, 103, [108]), stock("LOWVOL", 8.0, 2.0, 80, 104, 108, 103, [108]),
+                stock("LOWHALF", 8.0, 5.0, 30, 104, 108, 103, [108]), stock("WIDE", 8.0, 5.0, 80, 104, 108, 90, [108])]
+        log = {}
+        changed, view = pp.ep_refresh(log, [win, lose] + skip, "2026-12-04")
+        self.assertTrue(changed)
+        rows = {r["symbol"]: r for r in view["rows"]}
+        self.assertEqual(sorted(rows), ["LOSE", "WIN"])
+        self.assertTrue(rows["WIN"]["replayed"])                                        # found after the day
+        self.assertAlmostEqual(rows["WIN"]["stop"], 101.97, places=2)
+        self.assertTrue(rows["LOSE"]["closed"]); self.assertLess(rows["LOSE"]["r"], -1)
+        self.assertTrue(rows["WIN"]["closed"]); self.assertGreater(rows["WIN"]["r"], 1)  # +1R, then out under the 20 EMA
+        self.assertEqual(view["summary"]["trades"], 2)
+        again, _ = pp.ep_refresh(log, [win, lose], "2026-12-05")
+        self.assertFalse(again)                                                         # closed rows are frozen
+
+    def test_entry_alert_says_half_size_and_edge_out_of_5(self):
+        import live_prices as lp
+        page = {"positions": [], "items": [{"symbol": "AAA", "plus": {"liquidity": {"pass": True}, "grade": {"tier": "A", "score": 80},
+                "plan": {"signal": "ENTRY_EARLY", "entry": 100.0, "sl": 95.0, "rsHalf": True, "rsRating": 42},
+                "edge": {"score": 4, "known": 5, "of": 5, "checks": [{"key": "rs", "ok": True}, {"key": "vol", "ok": True},
+                         {"key": "risk", "ok": True}, {"key": "stage2", "ok": True}, {"key": "accel", "ok": False}]}, "price": {}}}]}
+        out = lp.alerts_for(page, {"AAA": {"price": 101.0}})
+        self.assertEqual(out[0][0], "AAA:entry")
+        self.assertIn("edge 4/5", out[0][1])
+        self.assertIn("Stage 2 trend", out[0][2]); self.assertIn("HALF SIZE: RS 42", out[0][2])

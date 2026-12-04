@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.102"
+MODULE_VERSION = "2.9.103"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -3307,6 +3307,114 @@ def rs_ratings(items: list[dict[str, Any]]) -> int:
     return n
 
 
+RS_HALF_BELOW = 50          # 2.9.103: half size when the RS rating is under this
+
+
+def rs_size(items: list[dict[str, Any]], today: str) -> int:
+    """2.9.103 (owner, 4 Dec): every PEAD plan with an entry carries the RS rating; under RS_HALF_BELOW the size is
+    halved (logged entries 4 Dec: RS 50+ won 65%, +0.96R a trade; under 50 won 44%, +0.14R). Nothing is skipped.
+    Also stamps the rating on entries logged today (for a later scorecard row). Returns how many plans were halved."""
+    n = 0
+    for it in items:
+        plus = it.get("plus") or {}
+        plan, rating = plus.get("plan") or {}, _num(plus.get("rsRating"))
+        if _num(plan.get("entry")) is not None and _num(plan.get("sl")) is not None and "rsHalf" not in plan:
+            half = rating is not None and rating < RS_HALF_BELOW
+            plan["rsRating"], plan["rsHalf"] = rating, half
+            if half and _num(plan.get("sizeFraction")) is not None:
+                plan["sizeFraction"] = _r2(_num(plan["sizeFraction"]) * 0.5)
+                n += 1
+        for t in (plus.get("tradeLog") or {}).values():
+            if isinstance(t, dict) and t.get("date") == today and "rs" not in t:
+                t["rs"] = rating
+    return n
+
+
+# ---------------------------------------------------------------------------
+# 2.9.103 (owner, 4 Dec: "the gap-up result-day entry on paper only"): Qullamaggie / Stockbee's Episodic Pivot.
+# Buy the result day's close when it gapped up 5%+ on 3x+ volume and closed in the upper half of its range, stop
+# 1% under that day's low (risk at most 12%); the owner's exit rule. Backtest 4 seasons: 107 trades, positive in
+# all four, median +0.23R (average +0.76R, carried by a few big winners). Paper only: no alert, no rule uses it.
+# ---------------------------------------------------------------------------
+EP_GAP_PCT, EP_RVOL, EP_MAX_RISK_PCT, EP_SINCE = 5.0, 3.0, 12.0, "2026-10-01"
+
+
+def ep_candidate(it: dict[str, Any]) -> dict[str, Any] | None:
+    plus = it.get("plus") or {}
+    px, pc = plus.get("price") or {}, it.get("priceContext") or {}
+    day = str(it.get("reactionSession") or "")[:10]
+    gap, rvol, cir = _num(px.get("gap_pct")), _num(pc.get("relativeVolume")), _num(px.get("close_in_range_pct"))
+    o, c, low = _num(px.get("reaction_open")), _num(px.get("reaction_close")), _num(it.get("resultDayLow"))
+    if not day or None in (gap, rvol, cir, o, c, low) or (it.get("marketCapCr") or 0) < 1000:
+        return None
+    if not (gap >= EP_GAP_PCT and rvol >= EP_RVOL and cir >= 50 and c >= o * 0.99):
+        return None
+    stop = low * 0.99
+    risk = (c - stop) / c * 100 if c > stop else None
+    if risk is None or risk > EP_MAX_RISK_PCT:
+        return None
+    return {"symbol": it.get("symbol"), "date": day, "entry": _r2(c), "stop": _r2(stop), "riskPct": _r2(risk),
+            "gapPct": _r2(gap), "rvol": _r2(rvol), "rangePct": _r2(cir), "strength": plus.get("strength"),
+            "rsRating": plus.get("rsRating"), "liquid": (plus.get("liquidity") or {}).get("pass")}
+
+
+def _chart_series(plus: dict[str, Any]) -> tuple[list[str], list[float]]:
+    ch = plus.get("chart") or {}
+    try:
+        d0 = date.fromisoformat(str(ch.get("from"))[:10])
+    except ValueError:
+        return [], []
+    dates = [(d0 + timedelta(days=int(k))).isoformat() for k in ch.get("days") or []]
+    closes = [_num(x) for x in ch.get("close") or []]
+    if len(dates) != len(closes) or any(x is None for x in closes):
+        return [], []
+    return dates, closes
+
+
+def ep_refresh(log: dict[str, Any], items: list[dict[str, Any]], today: str) -> tuple[bool, dict[str, Any]]:
+    """Adds new gap-up result days, replays every open paper trade with the owner's exit rule. Rows logged on the
+    day itself are "live"; rows found later (this season's back-fill) are "replayed". Closed results are frozen."""
+    rows = log.setdefault("rows", [])
+    have = {(r.get("symbol"), r.get("date")) for r in rows}
+    changed = False
+    by_sym = {str(it.get("symbol") or ""): it for it in items}
+    for it in items:
+        cand = ep_candidate(it)
+        if cand and cand["date"] >= EP_SINCE and (cand["symbol"], cand["date"]) not in have:
+            rows.append({**cand, "logged": today, "replayed": cand["date"] < today})
+            have.add((cand["symbol"], cand["date"]))
+            changed = True
+    view = []
+    for r in rows:
+        if not r.get("closed"):
+            it = by_sym.get(r.get("symbol")) or {}
+            dates, closes = _chart_series(it.get("plus") or {})
+            sim = simulate_exit_rule(dates, closes, r["date"], r["entry"], r["stop"]) if dates else None
+            if sim:
+                cost = EP_COST_PCT / 100 * r["entry"] / (r["entry"] - r["stop"])
+                cur = {"r": _r2(sim["r"] - cost), "how": sim.get("how"), "exitOn": sim.get("exitOn"),
+                       "last": _r2(closes[-1]), "asOf": dates[-1]}
+                if not sim["open"]:
+                    r.update(closed=True, **cur)
+                    changed = True
+                else:
+                    r.update(**{k: v for k, v in cur.items()})
+        view.append(r)
+    done = [r for r in view if r.get("r") is not None]
+    closed = [r for r in done if r.get("closed")]
+    rs = [r["r"] for r in done]
+    summary = {"trades": len(done), "closed": len(closed), "open": len(done) - len(closed),
+               "won": sum(1 for x in rs if x > 0), "totalR": _r2(sum(rs)) if rs else None,
+               "avgR": _r2(sum(rs) / len(rs)) if rs else None,
+               "medianR": _r2(sorted(rs)[len(rs) // 2]) if rs else None,
+               "live": sum(1 for r in view if not r.get("replayed")), "since": EP_SINCE}
+    return changed, {"summary": summary, "rows": sorted(view, key=lambda r: (r.get("date") or "", r.get("symbol") or ""), reverse=True)[:60],
+                     "rules": {"gapPct": EP_GAP_PCT, "rvol": EP_RVOL, "maxRiskPct": EP_MAX_RISK_PCT, "costPct": EP_COST_PCT}}
+
+
+EP_COST_PCT = 0.25
+
+
 def sector_heat(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Median 1-week, 1-month and 3-month return and median RS rating per
     sector, liquid stocks only, sectors with 3 or more such stocks."""
@@ -4229,8 +4337,21 @@ EDGE_VOL_MAX = 3.0
 EDGE_RISK_MAX_PCT = 6.0
 
 
-def edge_score(stock_ret21: Any, index_ret21: Any, rvol: Any, entry: Any, sl: Any) -> dict[str, Any] | None:
-    """{score, known, checks: [{key, ok (True / False / None), text}]}; None when nothing is known."""
+def trend_template(stage: Any, last: Any, high_52w: Any, low_52w: Any) -> bool | None:
+    """2.9.103 Minervini's trend template: Stage 2 (price over the 50 / 150 / rising 200-day averages, trend_stage)
+    and the price at least 30% over its 52-week low and within 25% of its 52-week high."""
+    st, c, hi, lo = (stage or {}).get("stage") if isinstance(stage, dict) else None, _num(last), _num(high_52w), _num(low_52w)
+    if not isinstance(stage, dict) or c is None or hi is None or lo is None:
+        return None
+    return bool(st == 2 and c >= 1.3 * lo and c >= 0.75 * hi)
+
+
+def edge_score(stock_ret21: Any, index_ret21: Any, rvol: Any, entry: Any, sl: Any,
+               stage2: bool | None = None, rev_qoq: Any = None, pat_qoq: Any = None) -> dict[str, Any] | None:
+    """{score, known, of, checks: [{key, ok (True / False / None), text}]}; None when nothing is known.
+    2.9.103 (owner, 4 Dec): two more checks from the famous-trader backtest: Minervini's trend template
+    ("stage2") and revenue and profit both up on the last quarter ("accel"). Logged entries keep the
+    original three (the scorecard groups by them)."""
     s, i, v, e, l = _num(stock_ret21), _num(index_ret21), _num(rvol), _num(entry), _num(sl)
     checks = []
     if s is not None and i is not None:
@@ -4246,10 +4367,17 @@ def edge_score(stock_ret21: Any, index_ret21: Any, rvol: Any, entry: Any, sl: An
         checks.append({"key": "risk", "ok": r <= EDGE_RISK_MAX_PCT, "text": f"risk {r:.1f}% to the stop (edge at {EDGE_RISK_MAX_PCT:.0f}% or less)"})
     else:
         checks.append({"key": "risk", "ok": None, "text": "no entry and stop yet"})
+    checks.append({"key": "stage2", "ok": stage2,
+                   "text": "Stage 2 trend template (above rising 50 / 150 / 200-day averages, near the 52-week high)"
+                   if stage2 else "not in a Stage 2 trend template" if stage2 is False else "trend template not known"})
+    rq, pq = _num(rev_qoq), _num(pat_qoq)
+    checks.append({"key": "accel", "ok": (rq > 0 and pq > 0) if rq is not None and pq is not None else None,
+                   "text": f"vs last quarter: revenue {rq:+.1f}%, profit {pq:+.1f}% (edge when both are up)"
+                   if rq is not None and pq is not None else "growth vs last quarter not known"})
     known = sum(c["ok"] is not None for c in checks)
     if not known:
         return None
-    return {"score": sum(c["ok"] is True for c in checks), "known": known, "checks": checks}
+    return {"score": sum(c["ok"] is True for c in checks), "known": known, "of": len(checks), "checks": checks}
 
 
 def ret_on(dates: list[str], closes: list[float], day: str, n: int = 21) -> float | None:

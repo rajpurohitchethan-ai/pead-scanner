@@ -154,7 +154,8 @@
     const qty = Math.floor(fullQty * frac);
     if (qty < 1) return '<p class="qty">Risk budget is smaller than one share’s stop distance.</p>';
     const atRisk = qty * (e - s), used = qty * e;
-    const lead = frac < 1 ? `Starter: ${qty.toLocaleString('en-IN')} of ${fullQty.toLocaleString('en-IN')} shares` : `${qty.toLocaleString('en-IN')} shares`;
+    const why = [plan.stage === 'STARTER' ? 'starter 1/3' : '', plan.rsHalf ? `half size: RS ${Math.round(num(plan.rsRating))} is under 50` : ''].filter(Boolean).join(', ');
+    const lead = frac < 1 ? `${qty.toLocaleString('en-IN')} of ${fullQty.toLocaleString('en-IN')} shares (${why})` : `${qty.toLocaleString('en-IN')} shares`;
     const capPct = num(store.get('pcap', 15)) ?? 15, budget = cap * capPct / 100, share = used / cap * 100;
     const over = used > budget;
     return `<p class="qty">${lead} risks ${inr(atRisk, 0)} and uses ${inr(used, 0)} (${share.toFixed(0)}% of capital).</p>
@@ -232,11 +233,13 @@
   // result). Display only: it does not change the plan or the Radar grade.
   const HANDS = { STRONG: ['Strong hands', 'good'], MIXED: ['Mixed hands', 'watch'], WEAK: ['Weak hands', 'bad'] };
   // 2.9.90: PEAD edge score (display only): beating the NIFTY 500 over 1 month, quiet result-day volume, risk <= 6%.
-  const edgeTag = e => e ? ` <span class="tag ${e.score >= 2 && e.known === 3 ? 'good' : e.score === 0 && e.known === 3 ? 'bad' : 'warn'}" title="Edge score: ${esc(e.checks.map(c => (c.ok === true ? '✓ ' : c.ok === false ? '✗ ' : '? ') + c.text).join('; '))}">Edge ${e.score}/3${e.known < 3 ? '?' : ''}</span>` : '';
+  // 2.9.103: out of 5 (Stage 2 trend template and growth vs last quarter added, owner 4 Dec)
+  const edgeOf = e => num(e.of) || 3, edgeTone = e => e.score >= Math.ceil(edgeOf(e) * 0.6) ? 'good' : e.score === 0 && e.known === edgeOf(e) ? 'bad' : 'warn';
+  const edgeTag = e => e ? ` <span class="tag ${edgeTone(e)}" title="Edge score: ${esc(e.checks.map(c => (c.ok === true ? '✓ ' : c.ok === false ? '✗ ' : '? ') + c.text).join('; '))}">Edge ${e.score}/${edgeOf(e)}${e.known < edgeOf(e) ? '?' : ''}</span>` : '';
   function edgeLine(e) {
     if (!e) return '';
     const mark = c => c.ok === true ? '<b class="up">✓</b>' : c.ok === false ? '<b class="down">✗</b>' : '<b>?</b>';
-    return `<p class="meta smart"><span class="tag ${e.score >= 2 && e.known === 3 ? 'good' : e.score === 0 && e.known === 3 ? 'bad' : 'warn'}">Edge ${e.score}/3</span> ${e.checks.map(c => `${mark(c)} ${esc(c.text)}`).join(' · ')}. <span class="meta">This season, entries with 2+ won 69% (+1.3R at 10 sessions), 3 of 3 won 86%; 0 of 3 lost. Display only.</span></p>`;
+    return `<p class="meta smart"><span class="tag ${edgeTone(e)}">Edge ${e.score}/${edgeOf(e)}</span> ${e.checks.map(c => `${mark(c)} ${esc(c.text)}`).join(' · ')}. <span class="meta">First three checks: this season entries with 2+ won 69% (+1.3R at 10 sessions), 3 of 3 won 86%; 0 of 3 lost. Added 4 Dec from the famous-trader backtest: Stage 2 trend template (logged entries +1.05R vs +0.55R) and revenue and profit both up on the last quarter (+0.46R vs +0.11R). Display only.</span></p>`;
   }
   function handsTag(h) {
     if (!h || !HANDS[h.label]) return '';
@@ -459,7 +462,7 @@
       ${slimNote}${topDownStrip(it)}${stageLine(px(it).stage)}${handsStrip(P(it).hands)}
       ${sectorCompact(it)}
       ${peersLine(it)}
-      <div class="plan"><div class="plan-top"><span class="plan-sig ${sTone}">${sLabel}${plan.stage === 'STARTER' && num(plan.entry) !== null ? ' <span class="tag warn">Starter, 1/3 size</span>' : plan.stage === 'FULL' && num(plan.entry) !== null ? ' <span class="tag go">Full size</span>' : ''}</span>${num(plan.rNow) !== null ? `<span class="n">${num(plan.rNow).toFixed(1)}R</span>` : ''}</div>
+      <div class="plan"><div class="plan-top"><span class="plan-sig ${sTone}">${sLabel}${plan.stage === 'STARTER' && num(plan.entry) !== null ? ' <span class="tag warn">Starter, 1/3 size</span>' : plan.stage === 'FULL' && num(plan.entry) !== null && !plan.rsHalf ? ' <span class="tag go">Full size</span>' : ''}${plan.rsHalf && num(plan.entry) !== null ? ` <span class="tag warn" title="Owner 4 Dec: RS rating under 50 halves the size (logged entries: RS 50+ +0.96R a trade, under 50 +0.14R)">Half size: RS ${Math.round(num(plan.rsRating))}</span>` : ''}</span>${num(plan.rNow) !== null ? `<span class="n">${num(plan.rNow).toFixed(1)}R</span>` : ''}</div>
         <p class="plan-why">${esc(plan.why || 'Plan not computed yet.')}</p>${levels}</div>
       ${(reasons.length || risks.length) ? `<details class="why"><summary>Why it scores ${num(it.convictionScore) ?? '—'}</summary><div class="why-cols">
         <div class="pos"><h4>Supporting</h4><ul>${reasons.map(r => `<li>${esc(r)}</li>`).join('') || '<li>Nothing verified yet.</li>'}</ul></div>
@@ -566,7 +569,7 @@
   const SCR_COLS = [
     ['sym', 'Stock', it => it.symbol, 'text'],
     ['grade', 'Grade', it => grade(it).score],
-    ['edge', 'Edge', it => P(it).edge ? P(it).edge.score + (P(it).edge.known === 3 ? 0.1 : 0) : null],
+    ['edge', 'Edge', it => P(it).edge ? P(it).edge.score + (P(it).edge.known === edgeOf(P(it).edge) ? 0.1 : 0) : null],
     ['rs', 'RS', it => num(P(it).rsRating)],
     ['signal', 'Signal', it => -(RADAR[P(it).plan?.signal] ?? 99)],
     ['stage', 'Stage', it => px(it).stage?.stage === 2 ? 2 : px(it).stage?.stage === 4 ? -1 : px(it).stage ? 0 : null],
@@ -660,7 +663,20 @@
     const nA = byTier('A').length;
     return copyBar(rest, 'radar') + `<p class="note">Ranked best to worst for taking only a few trades: how ready the setup is, earnings quality, risk from today's price to the stop, the reaction and where the result day closed, distance from the 52-week high, climax volume, run-up before the result, volume since, strength against its sector index, sector favour and red flags. ${nA ? `<b>${nA} in the top group.</b>` : '<b>Nothing in the top group right now: waiting is fine.</b>'} Tap a row for the full card. A ranking to help you choose, not a rule.</p>
       ${['A', 'B', 'C', 'D'].map(sect).join('')}
-      ${held.length ? `<h3 class="radar-sub">Already in your trades <span class="meta">(${held.length})</span></h3><div class="ledger">${held.map(radarRow).join('')}</div>` : ''}`;
+      ${held.length ? `<h3 class="radar-sub">Already in your trades <span class="meta">(${held.length})</span></h3><div class="ledger">${held.map(radarRow).join('')}</div>` : ''}
+      ${epPaper()}`;
+  }
+  // 2.9.103 (owner, 4 Dec: "the gap-up result-day entry on paper only"): Qullamaggie / Stockbee's Episodic Pivot
+  function epPaper() {
+    const ep = S.data.epPaper;
+    if (!ep || !ep.summary) return '';
+    const s = ep.summary, R = v => num(v) === null ? '—' : `${num(v) > 0 ? '+' : ''}${num(v).toFixed(2)}R`;
+    const row = r => `<div class="dv-row"><div class="dv-top"><b class="dv-name">${esc(r.symbol)}</b><span class="meta">${dt(r.date)}${r.replayed ? ' · replayed' : ' · live'}</span><span class="dv-px n ${cls(r.r)}">${R(r.r)}</span></div>
+      <div class="dv-sub">Gap ${pct(r.gapPct)} on ${num(r.rvol) !== null ? num(r.rvol).toFixed(1) : '—'}x volume · bought ${inr(r.entry)}, stop ${inr(r.stop)} (${num(r.riskPct) !== null ? num(r.riskPct).toFixed(1) : '—'}%) · ${r.closed ? (r.how === 'STOP' ? 'stopped' : 'closed') + (r.exitOn ? ' ' + dt(r.exitOn) : '') : `open, last ${inr(r.last)}`}${r.strength ? ' · ' + esc(String(r.strength).toLowerCase()) + ' results' : ''}</div></div>`;
+    return `<details class="td"><summary>Paper test: buying the gap-up result day (${s.trades} trades, ${R(s.totalR)})</summary>
+      <p class="note">Kullamägi's / Stockbee's "episodic pivot": the result day gapped up ${ep.rules.gapPct}%+ on ${ep.rules.rvol}x+ volume and closed in the upper half of its range. Bought at that day's close (in practice 3:15-3:25), stop 1% under its low (at most ${ep.rules.maxRiskPct}% risk), then your exit rule; ${ep.rules.costPct}% costs. Paper only, no alerts: it does not change PEAD. Backtest over 4 seasons: 107 trades, positive in every season, median +0.23R.</p>
+      <p class="meta">Since ${dt(s.since)}: ${s.trades} trades (${s.closed} closed, ${s.open} open), ${s.won} up, total <b class="${cls(s.totalR)}">${R(s.totalR)}</b>, average ${R(s.avgR)}, median ${R(s.medianR)}. "Replayed" rows were found after the day (this season's back-fill); "live" rows were logged on the day.</p>
+      <div class="dv-list">${(ep.rows || []).map(row).join('')}</div></details>`;
   }
   // 2.9.44: the owner asked for targets and the trailing stop on every Radar
   // row. Display only, from the existing rules: target 1 = +1R (stop moves to
@@ -674,7 +690,7 @@
     const byRisk = cap && rk ? Math.floor(Math.floor(cap * rk / 100 / r) * frac) : 0;
     const capPct = num(store.get('pcap', 15)) ?? 15, byCap = cap ? Math.floor(cap * capPct / 100 / e) : 0;   // one trade never above the PEAD budget
     const qty = Math.min(byRisk, byCap);
-    const size = qty >= 1 ? `<br><span class="meta">Size: <b>${qty.toLocaleString('en-IN')} shares</b>${frac < 1 ? ' (starter 1/3)' : ''} ≈ ${inr(qty * e, 0)}, risking ${inr(qty * r, 0)}${byCap < byRisk ? ` (held to ${capPct}% of capital)` : ` (${rk}% of capital)`}. Set capital and risk at the top of the page.</span>` : '';
+    const size = qty >= 1 ? `<br><span class="meta">Size: <b>${qty.toLocaleString('en-IN')} shares</b>${pl.stage === 'STARTER' ? ' (starter 1/3)' : ''}${pl.rsHalf ? ` (half size: RS ${Math.round(num(pl.rsRating))} under 50)` : ''} ≈ ${inr(qty * e, 0)}, risking ${inr(qty * r, 0)}${byCap < byRisk ? ` (held to ${capPct}% of capital)` : ` (${rk}% of capital)`}. Set capital and risk at the top of the page.</span>` : '';
     return `<div class="radar-why radar-lv">Entry <b>${inr(e)}</b> · Stop <b>${inr(sl)}</b> <span class="meta">(${(r / e * 100).toFixed(1)}%)</span> · Target 1 <b>${inr(e + r)}</b> <span class="meta">+1R</span> · Target 2 <b>${inr(e + 2 * r)}</b> <span class="meta">+2R</span><br><span class="meta">TSL: the stop above until a close over Target 1; then cost ${inr(e)}. After that sell half on a close below the 10 EMA${e10 !== null ? ` (now ${inr(e10)})` : ''} and the rest below the 20 EMA${e20 !== null ? ` (now ${inr(e20)})` : ''}.</span>${size}</div>`;
   }
   function radarRow(it) {
@@ -686,7 +702,7 @@
         const trig = hp ? num(hp.oneR) : num(pl.entry), toTrig = last !== null && trig ? (trig / last - 1) * 100 : null;
         const open = S.open.has(it.eventId);
         return `<div class="row radar-row" role="button" tabindex="0" aria-expanded="${open}" data-id="${esc(it.eventId)}">
-          <div><div class="s">${esc(it.symbol)} <span class="gpill g${grade(it).tier}" title="Radar grade">${grade(it).tier} ${grade(it).score}</span></div><div class="nm"><span class="tag ${s[1]}">${esc(s[0])}</span>${(P(it).themes || []).map(t => ` <span class="tag theme">${esc(t)}</span>`).join('')}${stageTag(px(it).stage)}${handsTag(P(it).hands)}${edgeTag(P(it).edge)}${hp ? ' <span class="tag go">You hold</span>' : ''}${pl.stage === 'STARTER' ? ' <span class="tag watch">Starter 1/3</span>' : ''}${bigEnough(it) ? '' : ` <span class="tag pending">${num(it.marketCapCr) !== null ? `₹${Math.round(num(it.marketCapCr)).toLocaleString('en-IN')} Cr` : 'Mcap unknown'}</span>`}</div></div>
+          <div><div class="s">${esc(it.symbol)} <span class="gpill g${grade(it).tier}" title="Radar grade">${grade(it).tier} ${grade(it).score}</span></div><div class="nm"><span class="tag ${s[1]}">${esc(s[0])}</span>${(P(it).themes || []).map(t => ` <span class="tag theme">${esc(t)}</span>`).join('')}${stageTag(px(it).stage)}${handsTag(P(it).hands)}${edgeTag(P(it).edge)}${hp ? ' <span class="tag go">You hold</span>' : ''}${pl.stage === 'STARTER' ? ' <span class="tag watch">Starter 1/3</span>' : ''}${pl.rsHalf ? ` <span class="tag warn" title="RS rating under 50: half size (owner 4 Dec; logged entries RS 50+ +0.96R a trade, under 50 +0.14R)">Half size · RS ${Math.round(num(pl.rsRating))}</span>` : ''}${bigEnough(it) ? '' : ` <span class="tag pending">${num(it.marketCapCr) !== null ? `₹${Math.round(num(it.marketCapCr)).toLocaleString('en-IN')} Cr` : 'Mcap unknown'}</span>`}</div></div>
           <div><div class="k">Reaction</div><div class="v ${cls(pc.resultDayPct)}">${pct(pc.resultDayPct)}${num(pc.relativeVolume) !== null ? ` <span class="meta">${num(pc.relativeVolume).toFixed(1)}x vol</span>` : ''}</div></div>
           <div><div class="k">${live?.price ? 'Live' : 'Last close'}</div><div class="v">${inr(last)}${oldClose(it)}</div></div>
           <div class="opt"><div class="k">Base (result-day low)</div><div class="v">${inr(low)}${toBase !== null ? ` <span class="meta">${pct(toBase)}</span>` : ''}</div></div>
@@ -1360,7 +1376,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.102';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.103';   // must match the engine version (install check)
   function installBanner() {
     const d = S.data || {}, ic = (d.health || {}).installCheck || {};
     const engine = ic.engine || (String(d.version || '').match(/(\d+\.\d+\.\d+)\s*$/) || [])[1];
