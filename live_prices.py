@@ -33,9 +33,10 @@ def market_open(now: datetime) -> bool:
 
 
 def seconds_to_open(now: datetime) -> float | None:
-    """2.9.97: a job started 8:45-9:15 on a trading day waits for the open instead of stopping (3 Dec: the
-    9:02 job stopped and the next one started at 9:25, so the first 10 minutes had no live prices or alerts)."""
-    if not p.is_trading_day(now.date()) or not ((8, 45) <= (now.hour, now.minute) < (9, 15)):
+    """2.9.97: a job started before 9:15 on a trading day waits for the open instead of stopping (3 Dec: the
+    9:02 job stopped and the next one started at 9:25, so the first 10 minutes had no live prices or alerts).
+    2.9.101: from 8:00 (the morning scan now starts the job when it begins, about 8:36)."""
+    if not p.is_trading_day(now.date()) or not ((8, 0) <= (now.hour, now.minute) < (9, 15)):
         return None
     return (now.replace(hour=9, minute=15, second=5, microsecond=0) - now).total_seconds()
 

@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.100"
+ENGINE_VERSION = "2.9.101"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -6655,7 +6655,7 @@ def refresh_index_cache(ctx: SourceContext) -> dict[str, Any]:
     tried = parse_datetime(cache.get("attemptedAt"))
     if (cache.get("fetchedOn") == now_ist().date().isoformat() and cache.get("closes") and recent
             and not (todays_close_missing and (tried is None or (now_ist() - tried).total_seconds() > 2 * 3600))):
-        return cache
+        return fill_index_from_archive(cache)          # 2.9.101
     cache["attemptedAt"] = iso_now()
     try:
         end = now_ist().date()
@@ -6682,6 +6682,58 @@ def refresh_index_cache(ctx: SourceContext) -> dict[str, Any]:
             json_dump_atomic(INDEX_CACHE_PATH, cache)
     except Exception as exc:
         print(f"Index history fetch failed (cache kept): {type(exc).__name__}: {exc}")
+    return fill_index_from_archive(cache)
+
+
+# 2.9.101 (4 Dec: NSE's website answered 403 to every scan from 3 Dec 16:50, so the NIFTY 500 history stopped at
+# 2 Dec): the archive server that serves the bhavcopy also publishes every index's close each evening.
+INDEX_ARCHIVE_URL = "https://nsearchives.nseindia.com/content/indices/ind_close_all_{d:%d%m%Y}.csv"
+INDEX_ARCHIVE_FROM = (17, 30)          # the day's file is out in the evening; earlier days any time
+
+
+def parse_index_close(text: str, name: str = "NIFTY 500") -> float | None:
+    """The closing value of `name` from an ind_close_all CSV (headers matched loosely)."""
+    import csv
+    import io
+    try:
+        for row in csv.DictReader(io.StringIO(text)):
+            keys = {str(k).strip().lower(): v for k, v in row.items() if k}
+            if str(keys.get("index name") or "").strip().lower() == name.lower():
+                c = safe_num(str(keys.get("closing index value") or "").replace(",", "").strip())
+                return c if c and c > 0 else None
+    except Exception:
+        return None
+    return None
+
+
+def fill_index_from_archive(cache: dict[str, Any], now: datetime | None = None, max_days: int = 6) -> dict[str, Any]:
+    """Adds missing recent sessions to the NIFTY 500 cache from the archive files (when the website API fails
+    or lags). Only sessions after the cache's last date; today only after INDEX_ARCHIVE_FROM."""
+    now = now or now_ist()
+    dates, closes = list(cache.get("dates") or []), list(cache.get("closes") or [])
+    if len(dates) < 55 or len(dates) != len(closes):
+        return cache
+    last = date.fromisoformat(dates[-1])
+    want, d = [], now.date()
+    while d > last and len(want) < max_days:
+        if is_trading_day(d) and (d < now.date() or (now.hour, now.minute) >= INDEX_ARCHIVE_FROM):
+            want.append(d)
+        d -= timedelta(days=1)
+    added = {}
+    for d in sorted(want):
+        try:
+            c = parse_index_close(_eod_get(INDEX_ARCHIVE_URL.format(d=d)), cache.get("index") or "NIFTY 500")
+        except Exception:
+            c = None
+        if c is None:
+            break                                  # keep the history gap-free: stop at the first missing day
+        added[d.isoformat()] = c
+    if not added:
+        return cache
+    cache = {**cache, "dates": dates + list(added), "closes": closes + list(added.values()),
+             "archiveFilled": sorted(set(cache.get("archiveFilled") or []) | set(added))[-30:]}
+    json_dump_atomic(INDEX_CACHE_PATH, cache)
+    print(f"NIFTY 500 closes added from the NSE archive: {', '.join(f'{k} {v:,.2f}' for k, v in added.items())}")
     return cache
 
 

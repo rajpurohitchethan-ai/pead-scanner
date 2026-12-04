@@ -5395,7 +5395,8 @@ class LiveJobOpenTests(unittest.TestCase):
         from unittest import mock
         with mock.patch.object(lp.p, "is_trading_day", return_value=True):
             self.assertAlmostEqual(lp.seconds_to_open(datetime(2026, 12, 3, 9, 2, 0, tzinfo=lp.IST)), 13 * 60 + 5)
-            self.assertIsNone(lp.seconds_to_open(datetime(2026, 12, 3, 8, 30, tzinfo=lp.IST)))     # too early: stop as before
+            self.assertAlmostEqual(lp.seconds_to_open(datetime(2026, 12, 3, 8, 36, tzinfo=lp.IST)), 39 * 60 + 5)   # 2.9.101
+            self.assertIsNone(lp.seconds_to_open(datetime(2026, 12, 3, 7, 55, tzinfo=lp.IST)))     # before 8:00: stop as before
             self.assertIsNone(lp.seconds_to_open(datetime(2026, 12, 3, 9, 15, tzinfo=lp.IST)))     # open: no wait
         with mock.patch.object(lp.p, "is_trading_day", return_value=False):
             self.assertIsNone(lp.seconds_to_open(datetime(2026, 12, 5, 9, 2, tzinfo=lp.IST)))      # holiday
@@ -5615,3 +5616,60 @@ class IntradayAlertsOffTests(unittest.TestCase):
             self.assertEqual(lp.intraday_step(datetime(2026, 12, 4, 9, 20, 15, tzinfo=lp.IST), "tok"), [])
             self.assertEqual(len(lp._INTRA["picks"]), 3)
         lp._INTRA.clear()
+
+
+class LiveJobMorningStartTests(unittest.TestCase):
+    """2.9.101 (4 Dec): the live job started at 9:25 two days running; the scan now starts it when it begins."""
+
+    def test_scan_starts_the_live_job_early_and_live_has_two_schedules(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        scan = (root / ".github/workflows/scan.yml").read_text(encoding="utf-8")
+        live = (root / ".github/workflows/live.yml").read_text(encoding="utf-8")
+        start = scan.index("Start the live price job (market days)")
+        self.assertLess(start, scan.index("Run persistent event engine"))         # before the long engine run
+        self.assertIn('-ge 480', scan[start:start + 1500])                          # from 8:00 IST
+        self.assertIn('cron: "20 3 * * 1-5"', live)
+        self.assertIn('cron: "43 3 * * 1-5"', live)
+
+
+class IndexArchiveFallbackTests(unittest.TestCase):
+    """2.9.101 (4 Dec): NSE's website answered 403 from 3 Dec 16:50; NIFTY 500 closes now also come from the archive."""
+
+    SAMPLE = ('Index Name,Index Date,Open Index Value,High Index Value,Low Index Value,Closing Index Value,Points Change,Change(%)\n'
+              'Nifty 50,03-12-2026,25700.10,25750.00,25480.20,25522.25,-150.0,-0.58\n'
+              '"Nifty 500","03-12-2026","24100.00","24150.50","23890.10","23912.45","-141.85","-0.59"\n')
+
+    def test_parse(self):
+        import pead_v2 as p
+        self.assertEqual(p.parse_index_close(self.SAMPLE), 23912.45)
+        self.assertEqual(p.parse_index_close(self.SAMPLE, "Nifty 50"), 25522.25)
+        self.assertIsNone(p.parse_index_close("garbage"))
+        self.assertIsNone(p.parse_index_close(self.SAMPLE, "Nifty Bank"))
+
+    def test_fill_adds_missing_sessions_in_order(self):
+        import pead_v2 as p
+        from datetime import datetime, date, timedelta
+        from unittest import mock
+        start = date(2026, 9, 1)
+        dates = [(start + timedelta(days=i)).isoformat() for i in range(93)]          # to 2 Dec
+        self.assertEqual(dates[-1], "2026-12-02")
+        cache = {"index": "NIFTY 500", "dates": dates, "closes": [24000.0] * 93}
+        got = []
+        def fake_get(url):
+            got.append(url)
+            return self.SAMPLE
+        with mock.patch.object(p, "_eod_get", side_effect=fake_get), mock.patch.object(p, "json_dump_atomic"), \
+                mock.patch.object(p, "is_trading_day", side_effect=lambda d: d.weekday() < 5):
+            early = p.fill_index_from_archive(dict(cache), now=datetime(2026, 12, 3, 16, 0, tzinfo=p.IST))
+            self.assertEqual(early["dates"][-1], "2026-12-02")                           # today's file is not out yet
+            self.assertEqual(got, [])
+            late = p.fill_index_from_archive(dict(cache), now=datetime(2026, 12, 4, 9, 30, tzinfo=p.IST))
+        self.assertEqual(late["dates"][-1], "2026-12-03")                               # yesterday added, today not yet
+        self.assertEqual(late["closes"][-1], 23912.45)
+        self.assertEqual(late["archiveFilled"], ["2026-12-03"])
+        self.assertEqual(got, ["https://nsearchives.nseindia.com/content/indices/ind_close_all_03122026.csv"])
+        with mock.patch.object(p, "_eod_get", side_effect=RuntimeError("404")), mock.patch.object(p, "json_dump_atomic"), \
+                mock.patch.object(p, "is_trading_day", side_effect=lambda d: d.weekday() < 5):
+            same = p.fill_index_from_archive(dict(cache), now=datetime(2026, 12, 4, 19, 0, tzinfo=p.IST))
+        self.assertEqual(same["dates"][-1], "2026-12-02")                                # failures keep the cache

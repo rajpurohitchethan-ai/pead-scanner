@@ -4,7 +4,8 @@ name: Live prices
 # morning schedule below; stops at the close. Commits only live.json.
 on:
   schedule:
-    - cron: "43 3 * * 1-5"    # 09:13 IST (GitHub may start it late; the engine run is the backup)
+    - cron: "20 3 * * 1-5"    # 08:50 IST (2.9.101: a second chance; an early job waits for the 9:15 open)
+    - cron: "43 3 * * 1-5"    # 09:13 IST (GitHub may start it late or skip it; the engine run is the backup)
   workflow_dispatch:
 permissions:
   contents: write
