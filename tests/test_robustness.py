@@ -5673,3 +5673,32 @@ class IndexArchiveFallbackTests(unittest.TestCase):
                 mock.patch.object(p, "is_trading_day", side_effect=lambda d: d.weekday() < 5):
             same = p.fill_index_from_archive(dict(cache), now=datetime(2026, 12, 4, 19, 0, tzinfo=p.IST))
         self.assertEqual(same["dates"][-1], "2026-12-02")                                # failures keep the cache
+
+
+class IndustryMoversTests(unittest.TestCase):
+    """2.9.102 (owner, 4 Dec): industries by their stocks' median 1-week move, with leaders (display only)."""
+
+    def test_rank_and_leaders(self):
+        import pead_plus as pp
+        from datetime import date, timedelta
+        syms = {"D1": ("Aerospace & Defense", 1.20), "D2": ("Aerospace & Defense", 1.10), "D3": ("Aerospace & Defense", 1.05),
+                "B1": ("Banks", 0.97), "B2": ("Banks", 0.99), "B3": ("Banks", 1.00), "X1": ("Tiny", 1.5), "X2": ("Tiny", 1.5),
+                "IL": ("Aerospace & Defense", 2.0)}
+        items = [{"symbol": s, "industry": ind, "sector": "Capital Goods" if ind != "Banks" else "Financial Services",
+                  "marketCapCr": 5000, "plus": {"liquidity": {"pass": s != "IL"}}} for s, (ind, _) in syms.items()]
+        start = date(2026, 11, 1)
+        days = []
+        for i in range(25):
+            nse = {}
+            for s, (_, end) in syms.items():
+                c = 100.0 if i < 19 else 100.0 * (1 + (end - 1) * (i - 18) / 6)       # moves in the last 6 sessions
+                nse[s] = [c, c, c, c, c, 1000]
+            days.append({"date": start + timedelta(days=i), "nse": nse})
+        m = pp.industry_movers(items, days)
+        self.assertEqual(m["industries"], 2)                                            # Tiny has 2 stocks; IL is illiquid
+        top = m["top"][0]
+        self.assertEqual((top["industry"], top["stocks"], top["up"]), ("Aerospace & Defense", 3, 3))
+        self.assertEqual([x["symbol"] for x in top["leaders"]], ["D1", "D2", "D3"])
+        self.assertGreater(top["w1"], 0); self.assertLess(m["top"][-1]["w1"], 0)
+        self.assertIsNone(pp.industry_movers(items, days[:10]))                         # not enough history
+        self.assertIn("industryMovers", open(__import__("pathlib").Path(pp.__file__).with_name("pead_v2.py")).read())

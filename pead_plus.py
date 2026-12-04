@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.101"
+MODULE_VERSION = "2.9.102"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -3668,6 +3668,59 @@ PAGE_PRICE_KEEP = ("stage", "ret_21d_pct", "ret_63d_pct", "base_broken", "return
 PAGE_ILLIQUID_DROP_PLUS = ("chart", "peers", "topDown", "hands", "links", "identity", "lens", "margins",
                            "concall", "favour", "peerFundamentals", "valuation", "execution")
 PAGE_ILLIQUID_DROP_TOP = ("resultReality", "valuationReality", "fundamentalSnapshot")
+
+
+def industry_movers(items: list[dict[str, Any]], days: list[dict[str, Any]], top: int = 8, bottom: int = 5,
+                    leaders: int = 3, min_stocks: int = 3, min_mcap_cr: float = 1000.0) -> dict[str, Any] | None:
+    """2.9.102 (owner, 4 Dec: "he knows which sector is moving ... we lag behind"): industries ranked by the median
+    1-week move (5 sessions) of their liquid Rs 1,000 Cr+ stocks, with the 1-month move (21 sessions) and the week's
+    leaders. Display only: in the 4 Dec backtest Darvas trades in the month's hottest industries made about 0R."""
+    if len(days) < 22:
+        return None
+    now, w1d, m1d = days[-1], days[-6], days[-22]
+    def close(day, sym):
+        row = (day.get("nse") or {}).get(sym)
+        try:
+            c = float(row[3])
+        except (TypeError, ValueError, IndexError):
+            return None
+        return c if c > 0 else None
+    groups: dict[str, list[dict[str, Any]]] = {}
+    allw, allm = [], []
+    for it in items:
+        sym = str(it.get("symbol") or "").upper()
+        ind = it.get("industry")
+        if not ind or (it.get("marketCapCr") or 0) < min_mcap_cr or (((it.get("plus") or {}).get("liquidity") or {}).get("pass")) is not True:
+            continue
+        c0, c5, c21 = close(now, sym), close(w1d, sym), close(m1d, sym)
+        if not c0 or not c5:
+            continue
+        w = (c0 / c5 - 1) * 100
+        m = (c0 / c21 - 1) * 100 if c21 else None
+        allw.append(w)
+        if m is not None:
+            allm.append(m)
+        groups.setdefault(ind, []).append({"symbol": sym, "w1": round(w, 1), "m1": round(m, 1) if m is not None else None,
+                                           "sector": it.get("sector")})
+    med = lambda xs: sorted(xs)[len(xs) // 2] if len(xs) % 2 else (sorted(xs)[len(xs) // 2 - 1] + sorted(xs)[len(xs) // 2]) / 2
+    rows = []
+    for ind, g in groups.items():
+        if len(g) < min_stocks:
+            continue
+        ms = [x["m1"] for x in g if x["m1"] is not None]
+        secs = [x["sector"] for x in g if x["sector"]]
+        rows.append({"industry": ind, "sector": max(set(secs), key=secs.count) if secs else None, "stocks": len(g),
+                     "w1": round(med([x["w1"] for x in g]), 1), "m1": round(med(ms), 1) if ms else None,
+                     "up": sum(1 for x in g if x["w1"] > 0),
+                     "leaders": [{k: x[k] for k in ("symbol", "w1", "m1")} for x in sorted(g, key=lambda x: -x["w1"])[:leaders]],
+                     "laggards": [{k: x[k] for k in ("symbol", "w1", "m1")} for x in sorted(g, key=lambda x: x["w1"])[:leaders]]})
+    if not rows:
+        return None
+    rows.sort(key=lambda r: (-r["w1"], r["industry"]))
+    asof = lambda d: d["date"].isoformat() if hasattr(d.get("date"), "isoformat") else str(d.get("date"))[:10]
+    return {"asOf": asof(now), "from1w": asof(w1d), "from1m": asof(m1d), "industries": len(rows),
+            "market": {"w1": round(med(allw), 1) if allw else None, "m1": round(med(allm), 1) if allm else None},
+            "top": rows[:top], "bottom": list(reversed(rows[-bottom:])) if len(rows) > top else []}
 
 
 def page_payload(intel: dict[str, Any], held: set[str] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:

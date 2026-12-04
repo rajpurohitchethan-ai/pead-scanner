@@ -1261,12 +1261,25 @@
       ${rows.map(r => `<tr><td>${esc(r.sector)} <span class="meta">(${r.n})</span></td><td class="r n" style="${rsShade(r.rs)}">${num(r.rs) === null ? '—' : Math.round(r.rs)}</td>${['w1', 'm1', 'm3'].map(k => `<td class="r n" style="${shade(r[k])}">${pct(r[k])}</td>`).join('')}</tr>`).join('')}
       </tbody></table></div>`;
   }
+  // 2.9.102 (owner, 4 Dec: "he knows which sector is moving ... we lag behind"): industries by their stocks' median move
+  function industryMovers() {
+    const m = S.data.industryMovers;
+    if (!m || !(m.top || []).length) return '';
+    const row = r => `<div class="dv-row"><div class="dv-top"><b class="dv-name">${esc(r.industry)}</b><span class="dv-px n ${cls(r.w1)}">${pct(r.w1)} <small>week</small></span></div>
+      <div class="dv-line">1 month <b class="n ${cls(r.m1)}">${pct(r.m1)}</b> · ${r.up} of ${r.stocks} stocks up this week <span class="meta">(${esc(r.sector || '')})</span></div>
+      <div class="dv-sub">${r.w1 >= 0 ? 'Leaders' : 'Weakest'}: ${(r.w1 >= 0 ? r.leaders : r.laggards || r.leaders || []).map(x => `<b>${esc(x.symbol)}</b> ${pct(x.w1)}`).join(', ')}</div></div>`;
+    return `<section class="card dv-now"><h3>Industry movers</h3>
+      <p class="meta">Each industry's median move over the week (${dt(m.from1w)} to ${dt(m.asOf)}) across its liquid ₹1,000 Cr+ stocks; ${m.industries} industries with 3 or more such stocks. All of them together: week ${pct(m.market.w1)}, month ${pct(m.market.m1)}.</p>
+      <p class="meta"><b>Moving up this week</b></p><div class="dv-list">${m.top.map(row).join('')}</div>
+      ${(m.bottom || []).length ? `<p class="meta"><b>Weakest this week</b></p><div class="dv-list">${m.bottom.map(row).join('')}</div>` : ''}
+      <p class="note">For awareness, not a buy signal. In the past year's backtest, Darvas trades in the month's hottest industries made about 0R a trade while middle-strength industries made about +0.5R; only the weakest industries were clearly worse. Use it to know where money is moving and keep to your entry rules.</p></section>`;
+  }
   function viewSectors() {
     const rows = (S.data.sectors || []).filter(r => !S.q || r.sector.toLowerCase().includes(S.q.toLowerCase()));
     if (!rows.length) return '<div class="empty">Sector data appears once prices are tracked.</div>';
     const max = Math.max(10, ...rows.map(r => Math.abs(num(r.relativeToMarket) ?? 0)));
     const bar = v => { const n = num(v); if (n === null) return '—'; const w = Math.abs(n) / max * 50; return `<div class="bar" title="${pct(n)} vs market"><i style="left:${n >= 0 ? 50 : 50 - w}%;width:${w}%;background:${n >= 0 ? 'var(--gain)' : 'var(--loss)'}"></i><i style="left:50%;width:1px;background:var(--ink-3)"></i></div>`; };
-    return `${heatMap()}<h2 class="day">Sector checklist</h2><p class="note">Tailwind combines how tracked peers moved over 3 months versus the whole universe, and how many peers that already reported had strong earnings. Checklist: five sector questions (demand, orders &amp; capex, earnings, peer confirmation, market strength), scored only where the data exists. Favour: five signs a sector is losing favour (relative weakness, poor reaction to good results, failed breakouts, shrinking participation, paying less for growth); "out of favour" with growing results is sentiment, "deteriorating" means results are weakening too. Tap a sector for details.</p>
+    return `${industryMovers()}${heatMap()}<h2 class="day">Sector checklist</h2><p class="note">Tailwind combines how tracked peers moved over 3 months versus the whole universe, and how many peers that already reported had strong earnings. Checklist: five sector questions (demand, orders &amp; capex, earnings, peer confirmation, market strength), scored only where the data exists. Favour: five signs a sector is losing favour (relative weakness, poor reaction to good results, failed breakouts, shrinking participation, paying less for growth); "out of favour" with growing results is sentiment, "deteriorating" means results are weakening too. Tap a sector for details.</p>
       <div class="tscroll"><table class="sectbl"><thead><tr><th>Sector</th><th class="hide-sm">3-month vs market</th><th class="r">Relative</th><th>Favour</th><th class="r hide-sm">Reported</th><th class="r hide-sm">Strong</th><th class="r">Checklist</th><th class="hide-sm">Tailwind</th></tr></thead><tbody>
       ${rows.map(r => `<tr class="srow" role="button" tabindex="0" data-sector="${esc(r.sector)}" aria-expanded="${S.open.has('sector:' + r.sector)}"><td><span class="chev-s" aria-hidden="true">${S.open.has('sector:' + r.sector) ? '▾' : '▸'}</span> ${esc(r.sector)} <span class="meta">(${r.stocks})</span></td><td class="hide-sm">${bar(r.relativeToMarket)}</td><td class="r n ${cls(r.relativeToMarket)}">${pct(r.relativeToMarket)}</td><td>${favTag(r.favour)}</td><td class="r n hide-sm">${r.declared}</td><td class="r n hide-sm">${r.strongResults}</td><td class="r n">${r.checklist && r.checklist.measured ? `${r.checklist.score}/${r.checklist.measured}` : '—'}</td><td class="hide-sm">${r.tailwind ? `<span class="tag ${TAIL_TONE[r.tailwind] || ''}">${r.tailwind.toLowerCase()}</span>` : '—'}</td></tr>${S.open.has('sector:' + r.sector) ? `<tr class="sdetail"><td colspan="8"><p class="meta">${r.index ? `<b>${esc(r.index.name)}</b> 1W ${pct(r.index.ret1w)} · 1M ${pct(r.index.ret1m)}${num((S.data.regime || {}).index1w) !== null ? ` (NIFTY 500 1W ${pct(S.data.regime.index1w)})` : ''}. ` : ''}<button type="button" data-act="sector-results" data-sector="${esc(r.sector)}">Show its ${r.declared} declared results</button></p>${favourBlock(r.favour)}${r.checklist ? `<div class="td"><div class="td-h"><b>Sector checklist</b> <span class="meta">${r.checklist.score} of ${r.checklist.measured} measured pass</span></div>${checklistChips(r.checklist)}</div>` : ''}${sectorPeers(r.sector)}</td></tr>` : ''}`).join('')}
       </tbody></table></div>`;
@@ -1347,7 +1360,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.101';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.102';   // must match the engine version (install check)
   function installBanner() {
     const d = S.data || {}, ic = (d.health || {}).installCheck || {};
     const engine = ic.engine || (String(d.version || '').match(/(\d+\.\d+\.\d+)\s*$/) || [])[1];

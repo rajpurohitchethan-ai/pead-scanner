@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.101"
+ENGINE_VERSION = "2.9.102"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -9533,6 +9533,11 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
                 it_["plus"]["grade"] = pead_plus.radar_grade(it_, min_mcap_cr=MIN_MCAP_CR, last_price=lv.get("price"))
             except Exception as exc:
                 print(f"Radar grade {it_.get('symbol')} skipped: {type(exc).__name__}: {exc}")
+    industry_movers = None
+    try:                                                              # 2.9.102 industry movers (display only)
+        industry_movers = pead_plus.industry_movers(items, load_eod())
+    except Exception as exc:
+        print(f"Industry movers skipped: {type(exc).__name__}: {exc}")
     shadow = None
     darvas = None
     try:                                                              # 2.9.78 Darvas radar
@@ -9583,6 +9588,7 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
         "sectors": sorted(sectors.values(), key=lambda r: (-(r.get("relativeToMarket") or -999), r["sector"])),
         "scorecard": card | {"timing": timing, "runup": runup, "backtest": backtest},
         "sectorHeat": sector_heat,
+        "industryMovers": industry_movers,                             # 2.9.102
         "shadow": shadow,
         "darvas": darvas,
         "positions": positions,
