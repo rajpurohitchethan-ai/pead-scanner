@@ -6379,3 +6379,8 @@ class PageAuditFixTests(unittest.TestCase):
         self.assertNotIn("//", line.split("$('c-radar').textContent")[0])     # a // before it hid every later count
         for k in ("c-trades", "c-darvas", "c-watch", "c-sectors"):
             self.assertIn(f"$('{k}').textContent", line)
+
+    def test_quality_line_does_not_repeat_a_warning(self):
+        import pead_plus as pp
+        js = (__import__("pathlib").Path(pp.__file__).parent / "intelligence.js").read_text()
+        self.assertIn("!fl.includes('other income')", js)        # "Other income is 66% ... other income 66% ..." twice

@@ -369,11 +369,11 @@
   function qualityLine(q) {
     if (!q) return '';
     const tone = { CLEAN: 'good', WATCH: 'warn', WEAK: 'bad' }[q.label] || '';
-    const bits = [];
-    if (num(q.otherIncomePct) !== null) bits.push(`other income ${num(q.otherIncomePct).toFixed(0)}% of pre-tax profit`);
-    if (num(q.oneOffPct) !== null) bits.push(`one-offs ${num(q.oneOffPct) > 0 ? '+' : ''}${num(q.oneOffPct).toFixed(0)}%`);
-    if (num(q.cashConversion) !== null) bits.push(`cash conversion ${(num(q.cashConversion) * 100).toFixed(0)}% (half year)`);
-    if (num(q.receivablesGrowthPct) !== null) bits.push(`receivables ${pct(q.receivablesGrowthPct)} since March`);
+    const bits = [], fl = (q.flags || []).join(' ').toLowerCase();   // 2.9.111: a figure already in a warning is not repeated
+    if (num(q.otherIncomePct) !== null && !fl.includes('other income')) bits.push(`other income ${num(q.otherIncomePct).toFixed(0)}% of pre-tax profit`);
+    if (num(q.oneOffPct) !== null && !fl.includes('one-off')) bits.push(`one-offs ${num(q.oneOffPct) > 0 ? '+' : ''}${num(q.oneOffPct).toFixed(0)}%`);
+    if (num(q.cashConversion) !== null && !/cash/.test(fl)) bits.push(`cash conversion ${(num(q.cashConversion) * 100).toFixed(0)}% (half year)`);
+    if (num(q.receivablesGrowthPct) !== null && !fl.includes('receivable')) bits.push(`receivables ${pct(q.receivablesGrowthPct)} since March`);
     return `<p class="meta smart"><span class="tag ${tone}">Earnings ${q.label === 'CLEAN' ? 'clean' : q.label === 'WATCH' ? 'check' : 'weak'}</span> ${(q.flags || []).map(esc).join('; ') || 'No warning signs'}. <span class="meta">${bits.join(', ')}</span></p>`;
   }
   // 2.9.77: pre-trade check: your own rules against a buy at the latest price (same rules as the entry alerts).
