@@ -682,7 +682,7 @@ class UnpricedResultAuditTests(unittest.TestCase):
     def test_liquid_candidate_still_fails(self):
         import pead_plus as pp
         items = [{"symbol": "BIGCO", "resultsReleased": True, "resultDate": "2026-10-12", "reactionSession": "2026-10-13",
-                  "fundamentalSnapshot": {}, "priceContext": {},
+                  "fundamentalSnapshot": {}, "priceContext": {}, "marketCapCr": 5000,
                   "plus": {"liquidity": {"pass": True}, "price": {"last_session": "2026-10-13"}}}]
         audit = pp.self_audit(items, {"asOf": "2026-10-13"}, {}, date(2026, 10, 14))
         fails = {c["check"] for c in audit["checks"] if c["status"] == "FAIL"}
@@ -6330,3 +6330,52 @@ class GradeAtEntryTests(unittest.TestCase):
         js = (root / "intelligence.js").read_text()
         self.assertIn("gradeWas(it, last, false)", js)
         self.assertIn("gradeWas(it, last, true)", js)
+
+
+class PageAuditFixTests(unittest.TestCase):
+    """2.9.111 (owner, 5 Dec: "go through my web page properly and fix any problem")."""
+
+    def _audit(self, **extra):
+        import pead_plus as pp
+        it = {"symbol": "X", "resultsReleased": True, "resultDate": "2026-11-05", "reactionSession": "2026-11-06",
+              "fundamentalSnapshot": {}, "priceContext": {}, "plus": {"liquidity": {"pass": True}, "price": {"last_session": "2026-12-04"}}}
+        it.update(extra)
+        a = pp.self_audit([it], {"asOf": "2026-12-04"}, {}, date(2026, 12, 5))
+        return {c["check"]: c["status"] for c in a["checks"]}
+
+    def test_microcaps_without_market_cap_warn_not_fail(self):
+        k_fail, k_warn = "Declared results have revenue/profit (filed 2+ days ago)", "Illiquid or unpriced results not parsed (2+ days)"
+        st = self._audit(marketCapCr=None, avgTurnover20dCr=2.3)          # TITANBIO: BSE-only, Rs 2.3 Cr a day
+        self.assertEqual((st[k_fail], st[k_warn]), ("OK", "WARN"))
+        st = self._audit(marketCapCr=640, avgTurnover20dCr=12)            # under the Rs 1,000 Cr rule
+        self.assertEqual((st[k_fail], st[k_warn]), ("OK", "WARN"))
+        st = self._audit(marketCapCr=None, avgTurnover20dCr=40)           # big trader, market cap feed failed: still red
+        self.assertEqual(st[k_fail], "FAIL")
+        st = self._audit(marketCapCr=92000, avgTurnover20dCr=None)
+        self.assertEqual(st[k_fail], "FAIL")
+
+    def test_pending_bucket_says_why(self):
+        import pead_plus as pp
+        b = pp.classify_bucket(released=True, q2_strength=None, setup=None, sustained=None, has_figures=True)
+        self.assertEqual(b["code"], "PENDING")
+        self.assertIn("year-ago quarter is missing", b["why"])
+        b = pp.classify_bucket(released=True, q2_strength=None, setup=None, sustained=None, has_figures=False)
+        self.assertEqual(b["why"], "Q2 numbers not verified yet.")
+
+    def test_page_fixes_wired(self):
+        import pead_plus as pp
+        root = __import__("pathlib").Path(pp.__file__).parent
+        js = (root / "intelligence.js").read_text()
+        self.assertIn("('DCBA'.indexOf(g.tier) + 1) * 1000 + g.score", js)          # Screener grade sort: tier first
+        self.assertIn("if (S.liquid) list = list.filter(liquidOk);                       // 2.9.111", js)
+        self.assertIn("lim = num(g.maxTrades) ?? 5", js)                             # heat uses the gauge's limit
+        self.assertIn("has_figures=store.value(event, \"revenue_cr\") is not None", (root / "pead_v2.py").read_text())
+        self.assertIn(".mkt #regime{white-space:normal", (root / "index.html").read_text())
+
+    def test_tab_counts_not_cut_by_a_comment(self):
+        import pead_plus as pp
+        js = (__import__("pathlib").Path(pp.__file__).parent / "intelligence.js").read_text()
+        line = next(l for l in js.splitlines() if "$('c-radar').textContent" in l)
+        self.assertNotIn("//", line.split("$('c-radar').textContent")[0])     # a // before it hid every later count
+        for k in ("c-trades", "c-darvas", "c-watch", "c-sectors"):
+            self.assertIn(f"$('{k}').textContent", line)

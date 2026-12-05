@@ -583,7 +583,7 @@
   const scrLast = it => num(P(it).live?.price) ?? num(it.priceContext?.lastClose);
   const SCR_COLS = [
     ['sym', 'Stock', it => it.symbol, 'text'],
-    ['grade', 'Grade', it => grade(it).score],
+    ['grade', 'Grade', it => { const g = grade(it); return g.score === undefined || g.score === null ? null : ('DCBA'.indexOf(g.tier) + 1) * 1000 + g.score; }],   // 2.9.111: tier first (a C 84 is not above a B 80)
     ['edge', 'Edge', it => P(it).edge ? P(it).edge.score + (P(it).edge.known === edgeOf(P(it).edge) ? 0.1 : 0) : null],
     ['rs', 'RS', it => num(P(it).rsRating)],
     ['signal', 'Signal', it => -(RADAR[P(it).plan?.signal] ?? 99)],
@@ -1266,13 +1266,15 @@
     const sec = {}; let n = 0;
     for (const p of list) { const k = p.sector || 'Unknown'; (sec[k] = sec[k] || []).push(p.symbol); n += 1; }
     const doubles = Object.entries(sec).filter(([k, v]) => v.length > 1 && k !== 'Unknown');
-    const warn = [];
-    if (n >= 6) warn.push(`${n} open trades: above your 4-5 limit. Take no new trade until one closes.`);
-    else if (n === 5) warn.push('5 open trades: at your limit. A new trade means closing one first.');
+    const warn = [], g = S.data.market || {}, lim = num(g.maxTrades) ?? 5;      // 2.9.111: the gauge's limit (8 bull, 5 else)
+    const why = g.label ? ` (${String(g.label).toLowerCase()} market)` : '';
+    if (g.regime === 'BEAR') warn.push(`Bear market: no new trades; manage the ${n} open with their stops.`);
+    else if (n > lim) warn.push(`${n} open trades: above the limit of ${lim}${why}. Take no new trade until one closes.`);
+    else if (n === lim) warn.push(`${n} open trades: at the limit of ${lim}${why}. A new trade means closing one first.`);
     for (const [k, v] of doubles) warn.push(`${v.length} trades in ${k} (${v.join(', ')}): one bad sector day hits them together.`);
     return `<section class="card heat"><h3>Portfolio heat <span class="meta">${n} open · ${Object.keys(sec).length} sectors</span></h3>
       <div class="heat-sec">${Object.entries(sec).sort((a, b) => b[1].length - a[1].length).map(([k, v]) => `<span class="tag ${v.length > 1 ? 'warn' : ''}">${esc(k)} · ${v.length}</span>`).join('')}</div>
-      ${warn.length ? warn.map(w => `<p class="note warn-t">⚠ ${esc(w)}</p>`).join('') : '<p class="note">Within limits: at most one trade per sector, under 5 open.</p>'}</section>`;
+      ${warn.length ? warn.map(w => `<p class="note warn-t">⚠ ${esc(w)}</p>`).join('') : `<p class="note">Within limits: at most one trade per sector, under ${lim} open${why}.</p>`}</section>`;
   }
   function closedBlock() {
     const rows = S.data.closedPositions || [], sm = S.data.closedSummary;
@@ -1510,7 +1512,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.110';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.111';   // must match the engine version (install check)
   function installBanner() {
     const d = S.data || {}, ic = (d.health || {}).installCheck || {};
     const engine = ic.engine || (String(d.version || '').match(/(\d+\.\d+\.\d+)\s*$/) || [])[1];
@@ -1556,13 +1558,14 @@
     const auditBanner = fails.length ? `<div class="install-bad"><b>Data check found ${fails.length} problem${fails.length > 1 ? 's' : ''}:</b> ${esc(fails.map(c => c.check).join('; '))}. Details in Data health.</div>` : '';
     $('season').innerHTML = installBanner() + auditBanner + `<strong>${decl.length}</strong> results declared, <strong>${act}</strong> with an actionable setup, <strong>${soon}</strong> companies reporting in the next 7 days.`;
     $('c-today').textContent = (() => { const b = (S.liveRaw || {}).board; return b && b.date === istDate() && (b.rows || []).length ? String(b.rows.length) : ''; })();   // 2.9.109
-    $('c-setups').textContent = decl.length; $('c-radar').textContent = (() => { const r = radarAll().filter(it => !heldPos(it)); const a = r.filter(it => (P(it).grade || {}).tier === 'A').length; return a ? `${a} best · ${r.length}` : `${r.length}`; })(); $('c-trades').textContent = (d.positions || []).length; $('c-darvas').textContent = (() => { const r = (d.darvas || {}).rows || []; const t = r.filter(x => x.entry !== null && x.entry !== undefined).length; return r.length ? (t ? `${t} buy · ${r.length}` : `${r.length}`) : ''; })(); $('c-watch').textContent = upcoming().filter(it => { const n = daysTo(it.resultDate); return n === null || n >= 0; }).length; $('c-sectors').textContent = (d.sectors || []).length; $('c-intraday').textContent = (() => { const t = (S.liveRaw || {}).intraday; return t && t.date === istDate() && (t.picks || []).length ? String(t.picks.length) : ''; })();   // 2.9.98
+    $('c-setups').textContent = S.liquid ? decl.filter(liquidOk).length : decl.length; /* 2.9.111 */ $('c-radar').textContent = (() => { const r = radarAll().filter(it => !heldPos(it)); const a = r.filter(it => (P(it).grade || {}).tier === 'A').length; return a ? `${a} best · ${r.length}` : `${r.length}`; })(); $('c-trades').textContent = (d.positions || []).length; $('c-darvas').textContent = (() => { const r = (d.darvas || {}).rows || []; const t = r.filter(x => x.entry !== null && x.entry !== undefined).length; return r.length ? (t ? `${t} buy · ${r.length}` : `${r.length}`) : ''; })(); $('c-watch').textContent = upcoming().filter(it => { const n = daysTo(it.resultDate); return (n === null || n >= 0) && (!S.liquid || liquidOk(it)); }).length; $('c-sectors').textContent = (d.sectors || []).length; $('c-intraday').textContent = (() => { const t = (S.liveRaw || {}).intraday; return t && t.date === istDate() && (t.picks || []).length ? String(t.picks.length) : ''; })();   // 2.9.98
   }
 
   function chips() {
     const box = $('chips');
     if (!['setups', 'watch'].includes(S.tab)) { box.innerHTML = ''; return; }
-    const list = S.tab === 'setups' ? declared() : upcoming();
+    let list = S.tab === 'setups' ? declared() : upcoming();
+    if (S.liquid) list = list.filter(liquidOk);                       // 2.9.111: counts match the list shown
     const counts = {};
     list.forEach(it => { const k = P(it).bucket?.code || 'NONE'; counts[k] = (counts[k] || 0) + 1; });
     const labels = { ALL: 'All', CONFIRMATION: 'Confirmation', RE_PEAD: 'Re-PEAD', FRESH_PEAD: 'Fresh PEAD', NO_CONFIRMATION: 'Not confirmed', PENDING: 'Q2 pending',

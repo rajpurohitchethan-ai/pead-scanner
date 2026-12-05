@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.110"
+ENGINE_VERSION = "2.9.111"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -1431,7 +1431,13 @@ class NSEAdapter:
                 resp = sess.get(url, params=params)
             data = resp.json() if hasattr(resp, "json") else resp
             rows = data.get("data", []) if isinstance(data, dict) else (data or [])
-            return [r for r in rows if isinstance(r, dict) and "financ" in str(r.get("type") or "").lower()]
+            fin = [r for r in rows if isinstance(r, dict) and "financ" in str(r.get("type") or "").lower()]
+            if not fin:      # 2.9.111: MCX, ABBOTINDIA ... come back empty; say what NSE answered
+                types = sorted({str(r.get("type")) for r in rows if isinstance(r, dict)})[:6]
+                print(f"NSE integrated filings {symbol}: {len(rows)} rows, none financial"
+                      + (f" (types: {', '.join(types)})" if types else "")
+                      + (f"; keys {sorted(data.keys())[:8]}" if isinstance(data, dict) else ""))
+            return fin
         return self._call("integrated_filings", go, event_id=event_id, symbol=symbol)
 
     def board_meetings(self, from_dt: datetime, to_dt: datetime):
@@ -7689,7 +7695,7 @@ def build_plus(store: EventStore, event: dict[str, Any], *, released: bool, resu
                                                   store.value(event, "prev_q_pat_yoy_pct"), None)
     setup = pead_plus.q1_setup(px.get("q1_reaction_return_pct"), px.get("q1_reaction_rvol"), q1_strength)
     bucket = pead_plus.classify_bucket(released=released, q2_strength=strength, setup=setup, sustained=px.get("q1_sustained"),
-                                       q1_strength=q1_strength)
+                                       q1_strength=q1_strength, has_figures=store.value(event, "revenue_cr") is not None)
 
     reaction = parse_date(store.value(event, "reaction_session"))
     reaction_traded = released and session_closed(reaction)

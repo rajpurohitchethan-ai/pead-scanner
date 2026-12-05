@@ -498,7 +498,8 @@ class SelfAuditTests(unittest.TestCase):
         items = [
             {"eventId": "a", "symbol": "TCS", "name": "Tata Consultancy Services Ltd", "resultsReleased": True,
              "resultDate": "2026-10-08", "reactionSession": "2026-10-09", "priceContext": {"resultDayPct": None},
-             "fundamentalSnapshot": {"revenueCr": None}, "plus": {"price": {"last_session": "2026-10-09"}, "sectorKey": "Information Technology"}},
+             "fundamentalSnapshot": {"revenueCr": None}, "marketCapCr": 5000,
+             "plus": {"price": {"last_session": "2026-10-09"}, "sectorKey": "Information Technology"}},
             {"eventId": "b", "symbol": "TCS", "name": "Tata Consultancy Services Limited", "resultsReleased": False,
              "resultDate": "2026-10-12", "priceContext": {"resultDayPct": 3.0}, "plus": {}},
         ]

@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.110"
+MODULE_VERSION = "2.9.111"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -445,7 +445,7 @@ def q1_setup(q1_return: Any, q1_rvol: Any, q1_strength: str | None = None) -> bo
 
 
 def classify_bucket(*, released: bool, q2_strength: str | None, setup: bool | None, sustained: bool | None,
-                    q1_strength: str | None = "UNSPECIFIED") -> dict[str, str] | None:
+                    q1_strength: str | None = "UNSPECIFIED", has_figures: bool | None = None) -> dict[str, str] | None:
     if not released:
         if setup is None:
             return None
@@ -467,6 +467,10 @@ def classify_bucket(*, released: bool, q2_strength: str | None, setup: bool | No
     # was unknown to the engine, yet the card said "Average Q1").
     if code == "FRESH_PEAD" and q1_strength is None:
         why = "Q1 numbers not verified and no Q1 price setup; Q2 earnings pivot."
+    # 2.9.111: 248 liquid stocks had their Q2 figures read but no year-ago quarter (new listings, BSE tables without
+    # the prior-year column); "Q2 numbers not verified yet" was wrong for them.
+    if code == "PENDING" and has_figures:
+        why = "Q2 figures read, but the year-ago quarter is missing, so the growth cannot be judged yet."
     return {"code": code, "label": label, "why": why}
 
 
@@ -1199,6 +1203,10 @@ def canonical_sector(*labels) -> str | None:
 # of being found later on a screenshot.
 # ---------------------------------------------------------------------------
 
+AUDIT_MIN_MCAP_CR = 1000.0      # 2.9.111: the screener's market-cap rule (MIN_MCAP_CR in the engine)
+AUDIT_MIN_TURNOVER_CR = 5.0     # 2.9.111: with no market cap known, a possible trade trades Rs 5 Cr+ a day
+
+
 def self_audit(items: list[dict[str, Any]], regime: dict[str, Any], health: dict[str, Any], today: date) -> dict[str, Any]:
     checks: list[dict[str, Any]] = []
 
@@ -1271,14 +1279,22 @@ def self_audit(items: list[dict[str, Any]], regime: dict[str, Any], health: dict
     def candidate(sym):
         it = by_sym.get(sym) or {}
         pl = it.get("plus") or {}
-        return bool(pl.get("price")) and (pl.get("liquidity") or {}).get("pass") is not False
+        if not (bool(pl.get("price")) and (pl.get("liquidity") or {}).get("pass") is not False):
+            return False
+        # 2.9.111: under the Rs 1,000 Cr rule, or no market cap at all and under Rs 5 Cr a day (BSE-only micro-caps:
+        # VEERHEALTH, TITANBIO, MOBAVENUE, ASGARD, for which BSE posts no quarter table), it cannot become a trade.
+        mc, to = _num(it.get("marketCapCr")), _num(it.get("avgTurnover20dCr"))
+        if mc is not None and mc < AUDIT_MIN_MCAP_CR:
+            return False
+        return not (mc is None and (to is None or to < AUDIT_MIN_TURNOVER_CR))
     by_sym = {it.get("symbol"): it for it in declared}
     minor_fin = [x for x in no_fin_old if not candidate(x)]
     no_fin_old = [x for x in no_fin_old if candidate(x)]
     add("Declared results have revenue/profit (filed 2+ days ago)", no_fin_old, fail=True,
         note="Exchange filing not parsed; check the NSE_XBRL / BSE_RESULTS_SNAPSHOT fetch errors.")
     add("Illiquid or unpriced results not parsed (2+ days)", minor_fin,
-        note="Not trade candidates (no price history or below the liquidity test); filled in when the exchange posts the table.")
+        note="Not trade candidates (no price history, below the liquidity test, under Rs 1,000 Cr, or no market cap "
+             "and under Rs 5 Cr a day); filled in when the exchange posts the table.")
     add("Declared results have revenue/profit (filed in last 2 days)", no_fin_new,
         note="Normal for a few hours after filing; the engine re-checks every run.")
     add("Declared results withheld as suspect figures", suspect,
