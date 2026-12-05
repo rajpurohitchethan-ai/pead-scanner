@@ -6035,3 +6035,34 @@ class EightYearAdditionsTests(unittest.TestCase):
         js = (root / "intelligence.js").read_text()
         self.assertIn("${earlyPaper(['PEAD_DAY0', 'PEAD_DAY1'])}", js)
         self.assertIn("${earlyPaper(['DV_4PCT'])}", js)
+
+
+class HalfRejudgeTests(unittest.TestCase):
+    """2.9.105: THELEELA's 3 Dec half signal (10 EMA) came after its 2 Dec close at +3R; under the wide trail the
+    half line was the 20 EMA, which it held, so the signal is cleared once (with the reason kept)."""
+
+    def plus(self, closes):
+        return {"chart": {"from": "2026-10-22", "days": list(range(len(closes))), "close": closes}}
+
+    def test_cleared_when_past_3r_and_above_the_20_ema(self):
+        import pead_plus as pp
+        closes = [600.0] * 5 + [620, 650, 680, 700, 717.45, 690.0]               # +3R = 697.96 reached before the signal
+        pos = {"symbol": "THELEELA", "entryDate": "2026-10-22", "entryPrice": 604.51, "stop": 573.36}
+        sig_day = (date(2026, 10, 22) + __import__("datetime").timedelta(days=10)).isoformat()
+        st = {"halfHit": True, "halfHitAt": {"date": sig_day, "close": 690.0, "level": 695.6}}
+        out = pp.rejudge_half(pos, st, self.plus(closes))
+        self.assertFalse(out["halfHit"]); self.assertNotIn("halfHitAt", out)
+        self.assertEqual(out["halfRejudgedFrom"]["close"], 690.0)
+        self.assertTrue(out["halfRejudged"])
+        self.assertEqual(pp.rejudge_half(pos, {**st, "halfRejudged": True}, self.plus(closes))["halfHit"], True)   # once only
+
+    def test_kept_when_not_past_3r_or_sold(self):
+        import pead_plus as pp
+        closes = [600.0] * 5 + [620, 640, 650, 660, 670, 640.0]                  # never at +3R
+        pos = {"symbol": "X", "entryDate": "2026-10-22", "entryPrice": 604.51, "stop": 573.36}
+        sig_day = (date(2026, 10, 22) + __import__("datetime").timedelta(days=10)).isoformat()
+        st = {"halfHit": True, "halfHitAt": {"date": sig_day, "close": 640.0, "level": 650.0}}
+        self.assertTrue(pp.rejudge_half(pos, st, self.plus(closes))["halfHit"])
+        sold = {**pos, "partialExits": [{"date": sig_day, "fraction": 0.5}]}
+        self.assertTrue(pp.rejudge_half(sold, st, self.plus([600.0] * 5 + [620, 650, 680, 700, 717.45, 690.0]))["halfHit"])
+        self.assertIn("pead_plus.rejudge_half(p_, state.get(key)", open(__import__("pathlib").Path(pp.__file__).with_name("pead_v2.py")).read())

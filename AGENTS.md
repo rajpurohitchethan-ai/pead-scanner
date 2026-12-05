@@ -723,3 +723,8 @@ Engine 2.9.59 (owner request, 23 Nov 2026): Upstox live prices
   First local run on the repo data (5 Dec): PEAD_DAY0 75 trades +57.4R (avg +0.77R), PEAD_DAY1 25 trades +31.4R, DV_4PCT 24 trades +5.7R; RATNAVEER would have been bought 2-3 Nov at 379 (stop 353), now about +3.8R.
 - Scheduled tasks (3 pm sell/hold alert, close alert) updated to describe the +3R wide trail (they read halfStop / restStop, which now carry it).
 - Tests: EightYearAdditionsTests; FamousTraderAdditionsTests / EdgeScoreTests updated (edge out of 6; WIN in the gap-up paper test now stays open on the wide trail); DiscoveryBudgetTests' overdue test uses a date relative to today (a fixed 20 Oct fell out of the 45-day window on 5 Dec).
+
+2.9.106 (5 Dec 2026, with 2.9.105) - old half signals re-judged under the +3R wide trail
+- THELEELA reached +3R on 2 Dec (close 717.45, +3R 697.96); on 3 Dec it closed 690.00 under the 10 EMA 695.60 but above the 20 EMA 681.23. Under the owner's rule as approved on 5 Dec the half line was already the 20 EMA, so no half was due; positions_state still carried halfHit from the old line ("Half was due: sell half").
+- pead_plus.rejudge_half(pos, state, plus) (pead_v2 positions loop, before position_view): once per trade, a recorded half signal (halfHitAt) with no partial exit, for a PEAD trade whose closes before that day had reached +3R, is cleared when that day's close was at or above that day's 20 EMA (from the stored chart). The old signal is kept in state.halfRejudgedFrom with the reason. Sold halves (partialExits) are never touched.
+- Tests: HalfRejudgeTests.

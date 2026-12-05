@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.105"
+MODULE_VERSION = "2.9.106"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -2009,6 +2009,33 @@ def sessions_held(entry_date: Any, last_session: Any) -> int | None:
         n += d.weekday() < 5
         d += timedelta(days=1)
     return n
+
+
+def rejudge_half(pos: dict[str, Any], state: dict[str, Any] | None, plus: dict[str, Any] | None) -> dict[str, Any] | None:
+    """2.9.105 (owner, 5 Dec): from a close at +3R the half line is the 20 EMA, not the 10 EMA. A half-sell signal
+    recorded under the old line after the trade had already closed at +3R is judged again on the 20 EMA of that day
+    (THELEELA: +3R on 2 Dec at 717.45; 3 Dec closed 690.00 under the 10 EMA 695.60 but above the 20 EMA 681.23, so
+    under the owner's rule now no half was due). Runs once per trade; returns the updated state."""
+    st = dict(state or {})
+    at = st.get("halfHitAt") if isinstance(st.get("halfHitAt"), dict) else None
+    if st.get("halfRejudged") or not at or pos.get("partialExits") or str(pos.get("strategy") or "PEAD").upper() != "PEAD":
+        return st
+    entry, stop = _num(pos.get("entryPrice")), _num(pos.get("stop"))
+    dates, closes = _chart_series(plus or {})
+    if entry is None or stop is None or entry <= stop or not dates or str(at.get("date")) not in dates:
+        return st
+    k = dates.index(str(at.get("date")))
+    k0 = next((i for i, d in enumerate(dates) if d >= str(pos.get("entryDate") or "")[:10]), None)
+    if k0 is None or k0 > k:
+        return st
+    st["halfRejudged"] = True
+    peak = max(closes[k0:k])                          # closes before the signal day
+    e20 = _ema_series(closes, 20)[k]
+    if peak >= entry + WIDE_TRAIL_AT_R * (entry - stop) and _num(at.get("close")) is not None and _num(at.get("close")) >= e20:
+        st["halfHit"] = False
+        st["halfRejudgedFrom"] = {**at, "ema20": _r2(e20), "why": "already past +3R: the half line was the 20 EMA"}
+        st.pop("halfHitAt", None)
+    return st
 
 
 def position_view(pos: dict[str, Any], item: dict[str, Any] | None, state: dict[str, Any] | None,

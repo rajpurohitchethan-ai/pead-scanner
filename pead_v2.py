@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.105"
+ENGINE_VERSION = "2.9.106"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -6046,6 +6046,10 @@ def position_views(items: list[dict[str, Any]], today: date, next_results: dict[
     for p_ in pos:
         key = f"{str(p_['symbol']).upper()}|{p_.get('entryDate')}"
         it = by_sym.get(str(p_["symbol"]).upper())
+        try:                                                          # 2.9.105 +3R wide trail: re-judge an old half signal
+            state[key] = pead_plus.rejudge_half(p_, state.get(key), (it or {}).get("plus"))
+        except Exception as exc:
+            print(f"Half re-judge {p_.get('symbol')}: {type(exc).__name__}: {exc}")
         view, st = pead_plus.position_view(p_, it, state.get(key), today)
         state[key] = st
         view["hands"] = ((it or {}).get("plus") or {}).get("hands")   # 2.9.45
