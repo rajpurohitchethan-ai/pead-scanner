@@ -6053,8 +6053,18 @@ class HalfRejudgeTests(unittest.TestCase):
         out = pp.rejudge_half(pos, st, self.plus(closes))
         self.assertFalse(out["halfHit"]); self.assertNotIn("halfHitAt", out)
         self.assertEqual(out["halfRejudgedFrom"]["close"], 690.0)
-        self.assertTrue(out["halfRejudged"])
-        self.assertEqual(pp.rejudge_half(pos, {**st, "halfRejudged": True}, self.plus(closes))["halfHit"], True)   # once only
+        self.assertEqual(out["halfJudgedOn"], sig_day)
+        self.assertEqual(pp.rejudge_half(pos, {**st, "halfJudgedOn": sig_day}, self.plus(closes))["halfHit"], True)   # once a date
+        # 2.9.108: the signal re-given the next day (stored prices without a 50 EMA) is judged too
+        nxt = (date(2026, 10, 22) + __import__("datetime").timedelta(days=11)).isoformat()
+        st2 = {"halfHit": True, "halfJudgedOn": sig_day, "halfHitAt": {"date": nxt, "close": 690.6, "level": 694.7}}
+        self.assertFalse(pp.rejudge_half(pos, st2, self.plus(closes + [690.6]))["halfHit"])
+
+    def test_ema50_from_the_chart(self):
+        import pead_plus as pp
+        self.assertIsNone(pp.ema50_from_chart(self.plus([100.0] * 40)))
+        self.assertAlmostEqual(pp.ema50_from_chart(self.plus([100.0] * 70)), 100.0)
+        self.assertIn('px_["ema50"], px_["ema50Source"] = e50_, "chart"', open(__import__("pathlib").Path(pp.__file__).with_name("pead_v2.py")).read())
 
     def test_kept_when_not_past_3r_or_sold(self):
         import pead_plus as pp

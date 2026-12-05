@@ -731,3 +731,8 @@ Engine 2.9.59 (owner request, 23 Nov 2026): Upstox live prices
 
 2.9.107 (5 Dec 2026) - one rebuild for the 50 EMA
 - Price features stored before 2.9.105 have no ema50 / high_52w_hl, and on a weekend nothing is rebuilt, so THELEELA (past +3R) still showed the 10 / 20 EMA lines ("no 50 EMA: stay on 10 / 20"). replay_eod now also rebuilds any stock whose price features lack "ema50" (EOD_REPLAY_REV 2.9.107; held stocks first, within the usual time budget). Tests: Ema50RebuildTests; the replay fixtures of ProvisionalCloseReplacedTests / BseFrameVolumeBasisTests carry ema50.
+
+2.9.108 (5 Dec 2026) - half re-judge per signal date; 50 EMA from the chart
+- The 2.9.106 run cleared THELEELA's 3 Dec half signal, but its stored prices had no 50 EMA yet, so the trail stayed on the 10 EMA and the signal was given again for 4 Dec (close 690.60 under the 10 EMA 694.69, above the 20 EMA 682.12); the one-shot re-judge did not look again.
+- rejudge_half now judges each signal date once (state.halfJudgedOn) instead of once per trade. pead_v2's positions loop fills a missing price.ema50 from the stored chart (pead_plus.ema50_from_chart, 60+ sessions; price.ema50Source "chart") until the end-of-day rebuild (2.9.107) supplies the real one. THELEELA: half below the 20 EMA 682.11, rest below the 50 EMA 642.58.
+- Tests: HalfRejudgeTests updated.

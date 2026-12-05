@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.107"
+MODULE_VERSION = "2.9.108"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -2015,10 +2015,12 @@ def rejudge_half(pos: dict[str, Any], state: dict[str, Any] | None, plus: dict[s
     """2.9.105 (owner, 5 Dec): from a close at +3R the half line is the 20 EMA, not the 10 EMA. A half-sell signal
     recorded under the old line after the trade had already closed at +3R is judged again on the 20 EMA of that day
     (THELEELA: +3R on 2 Dec at 717.45; 3 Dec closed 690.00 under the 10 EMA 695.60 but above the 20 EMA 681.23, so
-    under the owner's rule now no half was due). Runs once per trade; returns the updated state."""
+    under the owner's rule now no half was due). Runs once per signal date (2.9.108: a signal re-given on a later day,
+    while the stored prices still had no 50 EMA, is judged too); returns the updated state."""
     st = dict(state or {})
     at = st.get("halfHitAt") if isinstance(st.get("halfHitAt"), dict) else None
-    if st.get("halfRejudged") or not at or pos.get("partialExits") or str(pos.get("strategy") or "PEAD").upper() != "PEAD":
+    if not at or st.get("halfJudgedOn") == str(at.get("date")) or pos.get("partialExits") \
+            or str(pos.get("strategy") or "PEAD").upper() != "PEAD":
         return st
     entry, stop = _num(pos.get("entryPrice")), _num(pos.get("stop"))
     dates, closes = _chart_series(plus or {})
@@ -2028,7 +2030,9 @@ def rejudge_half(pos: dict[str, Any], state: dict[str, Any] | None, plus: dict[s
     k0 = next((i for i, d in enumerate(dates) if d >= str(pos.get("entryDate") or "")[:10]), None)
     if k0 is None or k0 > k:
         return st
-    st["halfRejudged"] = True
+    st["halfJudgedOn"] = str(at.get("date"))
+    if k == k0:
+        return st
     peak = max(closes[k0:k])                          # closes before the signal day
     e20 = _ema_series(closes, 20)[k]
     if peak >= entry + WIDE_TRAIL_AT_R * (entry - stop) and _num(at.get("close")) is not None and _num(at.get("close")) >= e20:
@@ -2036,6 +2040,12 @@ def rejudge_half(pos: dict[str, Any], state: dict[str, Any] | None, plus: dict[s
         st["halfRejudgedFrom"] = {**at, "ema20": _r2(e20), "why": "already past +3R: the half line was the 20 EMA"}
         st.pop("halfHitAt", None)
     return st
+
+
+def ema50_from_chart(plus: dict[str, Any] | None) -> float | None:
+    """2.9.108: the 50 EMA from the stored chart (60+ sessions) for price features computed before 2.9.105."""
+    dates, closes = _chart_series(plus or {})
+    return _r2(_ema_series(closes, 50)[-1]) if len(closes) >= 60 else None
 
 
 def position_view(pos: dict[str, Any], item: dict[str, Any] | None, state: dict[str, Any] | None,
