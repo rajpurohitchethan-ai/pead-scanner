@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.109"
+MODULE_VERSION = "2.9.110"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -3269,6 +3269,34 @@ def shadow_view(log: dict[str, Any], items: list[dict[str, Any]]) -> dict[str, A
     out["trades"] = sorted([{k: t.get(k) for k in ("symbol", "entryDate", "signal", "tier", "score", "r", "open", "oneR", "how", "exitOn")}
                             for t in trades if t["tier"] == "A"], key=lambda t: str(t.get("entryDate")), reverse=True)[:40]
     return out
+
+
+def grade_at_entry(log: dict[str, Any], items: list[dict[str, Any]]) -> int:
+    """2.9.110 (owner, 5 Dec: the grade is "a buy today?", so a winner falls from A to C once it runs past the buy
+    point): plus.gradeAtEntry = the grade the stock had on the day its entry for THIS result first triggered (from
+    master/shadow_log.json, kept since 23 Nov 2026; older entries have no grade and get none). Display only."""
+    rows: dict[str, list[dict[str, Any]]] = {}
+    for r in (log or {}).values():
+        if isinstance(r, dict) and r.get("symbol") and r.get("date") and r.get("tier"):
+            rows.setdefault(str(r["symbol"]).upper(), []).append(r)
+    n = 0
+    for it in items:
+        plus = it.get("plus")
+        if not isinstance(plus, dict):
+            continue
+        plus.pop("gradeAtEntry", None)
+        since = str(it.get("reactionSession") or "")[:10]
+        mine = sorted((r for r in rows.get(str(it.get("symbol") or "").upper(), []) if since and str(r["date"]) >= since),
+                      key=lambda r: str(r["date"]))
+        if not mine:
+            continue
+        first, last = mine[0], _num((it.get("priceContext") or {}).get("lastClose"))
+        e = _num(first.get("entry"))
+        plus["gradeAtEntry"] = {"date": first["date"], "tier": first["tier"], "score": first.get("score"), "entry": e,
+                                "signal": first.get("signal"), "times": len(mine),
+                                "sincePct": _r2((last / e - 1) * 100) if last and e else None}
+        n += 1
+    return n
 
 
 # ---------------------------------------------------------------------------

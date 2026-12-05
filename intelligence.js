@@ -533,9 +533,22 @@
   const grade = it => P(it).grade || { score: 0, tier: 'D', pros: [], cons: [] };
   // 2.9.49: Screener (owner request: "one page, easy to access, like a stock screener"). One sortable
   // table of every liquid declared result with quick filters. Display only: same data as the Radar.
+  // 2.9.110 (owner, 5 Dec): the grade answers "a buy today, at today's price?", so a stock that ran past its buy
+  // point falls from A to C. Show the grade it had on the day its entry triggered next to today's grade.
+  function gradeWas(it, last, long) {
+    const w = P(it).gradeAtEntry;
+    if (!w || !w.tier) return '';
+    const e = num(w.entry), l = num(last), ch = e && l ? (l / e - 1) * 100 : num(w.sincePct);
+    const tip = 'Grade on the day its entry triggered (recorded since 23 Nov). Today\'s grade is about buying at today\'s price.';
+    const tone = ch === null ? '' : ch >= 0 ? ' up' : ' down';
+    return long
+      ? `<span class="gwas" title="${tip}">${w.tier === grade(it).tier ? 'Also' : 'Was'} <b>${w.tier}</b> when it triggered ${dt(w.date)} at ${inr(e)}${ch !== null ? `: <b class="${tone.trim()}">${pct(ch)}</b> since` : ''}</span>`
+      : `<span class="gwas" title="${tip}">was ${w.tier} ${dt(w.date)}${ch !== null ? ` <b class="${tone.trim()}">${pct(ch)}</b>` : ''}</span>`;
+  }
   const SCR_FILTERS = [
     ['alive', 'Setup alive', it => (P(it).plan?.signal in RADAR) && !['BELOW_MCAP', 'SURVEILLANCE'].includes(P(it).plan?.signal) && !px(it).base_broken],
     ['ab', 'Grade A or B', it => ['A', 'B'].includes(grade(it).tier)],
+    ['wasab', 'Was A/B at trigger', it => ['A', 'B'].includes((P(it).gradeAtEntry || {}).tier)],     // 2.9.110
     ['entry', 'Entry now', it => /^ENTRY_(EARLY|PULLBACK|BREAKOUT)$/.test(P(it).plan?.signal || '')],
     ['near', 'Near entry', it => ['NEAR_ENTRY', 'PULLBACK_ZONE'].includes(P(it).plan?.signal)],
     ['stage2', 'Stage 2', it => px(it).stage?.stage === 2],
@@ -627,7 +640,7 @@
       const pl = P(it).plan || {}, g = grade(it), h = P(it).hands, sg = px(it).stage, last = scrLast(it), e = num(pl.entry), sl = num(pl.sl), s = sig(it);
       switch (k) {
         case 'sym': return `<td class="scr-sym"><b>${esc(it.symbol)}</b>${heldPos(it) ? ' <span class="tag go">held</span>' : ''}<span>${esc(st.sec ? indOf(it) : secOf(it))}</span></td>`;
-        case 'grade': return `<td><span class="gpill g${g.tier}">${g.tier} ${g.score}</span></td>`;
+        case 'grade': return `<td><span class="gpill g${g.tier}">${g.tier} ${g.score}</span>${gradeWas(it, last, false)}</td>`;
         case 'edge': return `<td>${P(it).edge ? edgeTag(P(it).edge).trim() : '—'}</td>`;
         case 'rs': { const r = num(P(it).rsRating); return `<td class="n">${r === null ? '—' : `<b class="${r >= 80 ? 'up' : r < 40 ? 'down' : ''}">${r}</b>`}</td>`; }
         case 'signal': return `<td><span class="tag ${s[1]}">${esc(s[0])}</span></td>`;
@@ -664,6 +677,7 @@
     const sect = t => { const l = byTier(t); return l.length ? `<h3 class="radar-sub"><span class="tag ${TIER[t][1]}">${t}</span> ${esc(TIER[t][0])} <span class="meta">(${l.length})</span></h3><div class="ledger">${l.map(radarRow).join('')}</div>` : ''; };
     const nA = byTier('A').length;
     return copyBar(rest, 'radar') + `<p class="note">Ranked best to worst for taking only a few trades: how ready the setup is, earnings quality, risk from today's price to the stop, the reaction and where the result day closed, distance from the 52-week high, climax volume, run-up before the result, volume since, strength against its sector index, sector favour and red flags. ${nA ? `<b>${nA} in the top group.</b>` : '<b>Nothing in the top group right now: waiting is fine.</b>'} Tap a row for the full card. A ranking to help you choose, not a rule.</p>
+      <p class="note">The grade is about buying <b>today, at today's price</b>. A stock that ran more than 3% past its trigger drops to C ("wait for a pullback") even while it keeps winning; "was A" under the name shows the grade it had when its entry triggered and the move since.</p>
       ${['A', 'B', 'C', 'D'].map(sect).join('')}
       ${held.length ? `<h3 class="radar-sub">Already in your trades <span class="meta">(${held.length})</span></h3><div class="ledger">${held.map(radarRow).join('')}</div>` : ''}
       ${epPaper()}${earlyPaper(['PEAD_DAY0', 'PEAD_DAY1'])}`;
@@ -723,7 +737,7 @@
         const trig = hp ? num(hp.oneR) : num(pl.entry), toTrig = last !== null && trig ? (trig / last - 1) * 100 : null;
         const open = S.open.has(it.eventId);
         return `<div class="row radar-row" role="button" tabindex="0" aria-expanded="${open}" data-id="${esc(it.eventId)}">
-          <div><div class="s">${esc(it.symbol)} <span class="gpill g${grade(it).tier}" title="Radar grade">${grade(it).tier} ${grade(it).score}</span></div><div class="nm"><span class="tag ${s[1]}">${esc(s[0])}</span>${(P(it).themes || []).map(t => ` <span class="tag theme">${esc(t)}</span>`).join('')}${stageTag(px(it).stage)}${handsTag(P(it).hands)}${edgeTag(P(it).edge)}${hp ? ' <span class="tag go">You hold</span>' : ''}${pl.stage === 'STARTER' ? ' <span class="tag watch">Starter 1/3</span>' : ''}${pl.rsHalf ? ` <span class="tag warn" title="RS rating under 50: half size (owner 4 Dec; logged entries RS 50+ +0.96R a trade, under 50 +0.14R)">Half size · RS ${Math.round(num(pl.rsRating))}</span>` : ''}${bigEnough(it) ? '' : ` <span class="tag pending">${num(it.marketCapCr) !== null ? `₹${Math.round(num(it.marketCapCr)).toLocaleString('en-IN')} Cr` : 'Mcap unknown'}</span>`}</div></div>
+          <div><div class="s">${esc(it.symbol)} <span class="gpill g${grade(it).tier}" title="Radar grade: a buy today, at today's price?">${grade(it).tier} ${grade(it).score}</span></div>${P(it).gradeAtEntry ? `<div class="gwas-row">${gradeWas(it, last, true)}</div>` : ''}<div class="nm"><span class="tag ${s[1]}">${esc(s[0])}</span>${(P(it).themes || []).map(t => ` <span class="tag theme">${esc(t)}</span>`).join('')}${stageTag(px(it).stage)}${handsTag(P(it).hands)}${edgeTag(P(it).edge)}${hp ? ' <span class="tag go">You hold</span>' : ''}${pl.stage === 'STARTER' ? ' <span class="tag watch">Starter 1/3</span>' : ''}${pl.rsHalf ? ` <span class="tag warn" title="RS rating under 50: half size (owner 4 Dec; logged entries RS 50+ +0.96R a trade, under 50 +0.14R)">Half size · RS ${Math.round(num(pl.rsRating))}</span>` : ''}${bigEnough(it) ? '' : ` <span class="tag pending">${num(it.marketCapCr) !== null ? `₹${Math.round(num(it.marketCapCr)).toLocaleString('en-IN')} Cr` : 'Mcap unknown'}</span>`}</div></div>
           <div><div class="k">Reaction</div><div class="v ${cls(pc.resultDayPct)}">${pct(pc.resultDayPct)}${num(pc.relativeVolume) !== null ? ` <span class="meta">${num(pc.relativeVolume).toFixed(1)}x vol</span>` : ''}</div></div>
           <div><div class="k">${live?.price ? 'Live' : 'Last close'}</div><div class="v">${inr(last)}${oldClose(it)}</div></div>
           <div class="opt"><div class="k">Base (result-day low)</div><div class="v">${inr(low)}${toBase !== null ? ` <span class="meta">${pct(toBase)}</span>` : ''}</div></div>
@@ -1496,7 +1510,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.109';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.110';   // must match the engine version (install check)
   function installBanner() {
     const d = S.data || {}, ic = (d.health || {}).installCheck || {};
     const engine = ic.engine || (String(d.version || '').match(/(\d+\.\d+\.\d+)\s*$/) || [])[1];

@@ -6303,3 +6303,30 @@ class GaugeBoardTests(unittest.TestCase):
         html = (root / "index.html").read_text()
         self.assertIn('data-tab="today"', html)
         self.assertEqual(html, (root / "intelligence.html").read_text())
+
+
+class GradeAtEntryTests(unittest.TestCase):
+    """2.9.110 (owner, 5 Dec): the grade a stock had when its entry triggered, next to today's grade."""
+
+    def test_first_trigger_of_this_result(self):
+        import pead_plus as pp
+        log = {"CUPID|2026-11-26": {"symbol": "CUPID", "date": "2026-11-26", "entry": 370.0, "sl": 340.0, "tier": "A", "score": 77, "signal": "ENTRY_PULLBACK"},
+               "CUPID|2026-11-28": {"symbol": "CUPID", "date": "2026-11-28", "entry": 380.0, "sl": 350.0, "tier": "B", "score": 60},
+               "CUPID|2026-08-10": {"symbol": "CUPID", "date": "2026-08-10", "entry": 300.0, "sl": 280.0, "tier": "D", "score": 30},
+               "OLD|2026-11-24": {"symbol": "OLD", "date": "2026-11-24", "entry": 100.0, "sl": 95.0, "tier": "A", "score": 80}}
+        items = [{"symbol": "CUPID", "reactionSession": "2026-11-20", "priceContext": {"lastClose": 439.9}, "plus": {"grade": {"tier": "C"}}},
+                 {"symbol": "OLD", "reactionSession": "2026-12-01", "priceContext": {"lastClose": 110}, "plus": {"gradeAtEntry": {"tier": "A"}}},
+                 {"symbol": "NONE", "reactionSession": "", "plus": {}}]
+        self.assertEqual(pp.grade_at_entry(log, items), 1)
+        g = items[0]["plus"]["gradeAtEntry"]
+        self.assertEqual((g["date"], g["tier"], g["entry"], g["times"], g["sincePct"]), ("2026-11-26", "A", 370.0, 2, 18.89))
+        self.assertNotIn("gradeAtEntry", items[1]["plus"])              # an entry before this result's reaction day: none
+        self.assertNotIn("gradeAtEntry", items[2]["plus"])
+
+    def test_wired_into_engine_and_page(self):
+        import pead_plus as pp
+        root = __import__("pathlib").Path(pp.__file__).parent
+        self.assertIn("pead_plus.grade_at_entry(slog, items)", (root / "pead_v2.py").read_text())
+        js = (root / "intelligence.js").read_text()
+        self.assertIn("gradeWas(it, last, false)", js)
+        self.assertIn("gradeWas(it, last, true)", js)
