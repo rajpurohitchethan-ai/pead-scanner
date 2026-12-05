@@ -6505,3 +6505,29 @@ class EvidenceSwapRecordTests(unittest.TestCase):
         src = (root / "pead_v2.py").read_text()
         for x in ("pead_plus.apply_evidence(items", '"boardLog": (darvas or {}).get("boardLog")', "pead_plus.add_rule_exits(_closed_, items)"):
             self.assertIn(x, src)
+
+
+class WeakHandsTests(unittest.TestCase):
+    """2.9.113 (owner, 5 Dec: "do what is better"): weak hands = waiting entry watch only, no A."""
+
+    def test_weak_hands_block_and_cap(self):
+        import pead_plus as pp
+        def item(label, tier):
+            return {"plus": {"hands": {"label": label}, "grade": {"tier": tier, "cons": []}, "plan": {"entry": 100, "sl": 92}}}
+        items = [item("WEAK", "A"), item("MIXED", "A"), item("STRONG", "B"), item(None, "A"), {"plus": {"hands": {"label": "WEAK"}}}]
+        self.assertEqual(pp.apply_hands(items), 1)
+        self.assertEqual([i["plus"].get("grade", {}).get("tier") for i in items], ["B", "A", "B", "A", None])
+        self.assertEqual([i["plus"].get("plan", {}).get("handsBlock") for i in items], [True, False, False, False, None])
+        self.assertEqual(items[0]["plus"]["grade"]["handsCap"], "A")
+
+    def test_alerts_skip_and_page_wired(self):
+        import live_prices as lp
+        it = {"symbol": "W", "plus": {"plan": {"signal": "ENTRY_PULLBACK", "entry": 100.0, "sl": 95.0, "handsBlock": True},
+                                      "grade": {"tier": "B", "score": 70}, "liquidity": {"pass": True}}}
+        self.assertEqual(lp.alerts_for({"items": [it], "positions": []}, {"W": {"price": 100.5}}), [])
+        import pead_plus as pp
+        root = __import__("pathlib").Path(pp.__file__).parent
+        js = (root / "intelligence.js").read_text()
+        self.assertIn("'Not weak hands'", js)
+        self.assertIn("plan.handsBlock", js)
+        self.assertIn("pead_plus.apply_hands(items)", (root / "pead_v2.py").read_text())

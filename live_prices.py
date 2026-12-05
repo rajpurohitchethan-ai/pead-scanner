@@ -539,7 +539,7 @@ def alerts_for(page: dict, prices: dict[str, dict]) -> list[tuple[str, str, str,
             names.get(c["key"], c["key"]) for c in ed.get("checks") or [] if c.get("ok")) + ")." if ed.get("checks") and ed.get("score") else
             (f" Edge 0/{of}." if ed.get("known") == of else ""))
         pl_ = plus.get("plan") or {}
-        if pl_.get("regimeBlock") or pl_.get("evidenceBlock"):            # 2.9.109 bear market; 2.9.112 evidence under +2
+        if pl_.get("regimeBlock") or pl_.get("evidenceBlock") or pl_.get("handsBlock"):   # 2.9.109 bear; 2.9.112 evidence; 2.9.113 weak hands
             continue
         ev_ = plus.get("evidence") or {}
         if ev_.get("checks"):                                             # 2.9.112: the evidence replaces the edge text

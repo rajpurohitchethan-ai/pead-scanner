@@ -152,6 +152,7 @@
     const frac = num(plan.sizeFraction) ?? 1, rf = num(plan.regimeFactor) ?? 1;     // 2.9.109: x the market gauge
     if (rf === 0) return '<p class="qty warn-t">Bear market (gauge): no new trades.</p>';
     if (plan.evidenceBlock) return `<p class="qty warn-t">Watch only: evidence ${evNum(plan.evidence)} (a waiting entry is traded at +2 or more; in 2024-26 these made nothing).</p>`;   // 2.9.112
+    if (plan.handsBlock) return '<p class="qty warn-t">Watch only: weak hands since the result (8 years: weak-hands entries made +0.17R a trade against +0.36R to +0.47R, and lost money in 2024-26).</p>';   // 2.9.113
     const fullQty = Math.floor(cap * risk / 100 / (e - s));
     const qty = Math.floor(fullQty * frac * rf);
     if (qty < 1) return '<p class="qty">Risk budget is smaller than one share’s stop distance.</p>';
@@ -562,7 +563,7 @@
     ['entry', 'Entry now', it => /^ENTRY_(EARLY|PULLBACK|BREAKOUT)$/.test(P(it).plan?.signal || '')],
     ['near', 'Near entry', it => ['NEAR_ENTRY', 'PULLBACK_ZONE'].includes(P(it).plan?.signal)],
     ['stage2', 'Stage 2', it => px(it).stage?.stage === 2],
-    ['hands', 'Strong hands', it => P(it).hands?.label === 'STRONG'],
+    ['hands', 'Not weak hands', it => !!P(it).hands?.label && P(it).hands.label !== 'WEAK'],      // 2.9.113: strong is no better than mixed; weak is the warning
     ['rs80', 'RS 80+', it => num(P(it).rsRating) !== null && P(it).rsRating >= 80],
     ['smart', 'Smart money buying', it => P(it).smartMoney?.label === 'BUYING'],
     ['clean', 'Clean earnings', it => P(it).earningsQuality?.label === 'CLEAN'],
@@ -687,6 +688,7 @@
     const sect = t => { const l = byTier(t); return l.length ? `<h3 class="radar-sub"><span class="tag ${TIER[t][1]}">${t}</span> ${esc(TIER[t][0])} <span class="meta">(${l.length})</span></h3><div class="ledger">${l.map(radarRow).join('')}</div>` : ''; };
     const nA = byTier('A').length;
     return copyBar(rest, 'radar') + `<p class="note">Ranked best to worst for taking only a few trades: how ready the setup is, earnings quality, risk from today's price to the stop, the reaction and where the result day closed, distance from the 52-week high, climax volume, run-up before the result, volume since, strength against its sector index, sector favour and red flags. ${nA ? `<b>${nA} in the top group.</b>` : '<b>Nothing in the top group right now: waiting is fine.</b>'} Tap a row for the full card. A ranking to help you choose, not a rule.</p>
+      <p class="note">Weak hands since the result also makes a waiting entry watch only and keeps a stock out of A (8 years: weak-hands entries made about a third of the others; strong hands was no better than mixed).</p>
       <p class="note">Since 5 Dec the grade also needs <b>evidence</b>: an A needs evidence +2 or more (near the 52-week high, Stage 2, RS 80+; minus points for 25%+ below the high, RS under 50, a falling 60 days, a bottom-third industry). A waiting entry under +2 is watch only: in 2024-26 those made nothing, and those under 0 lost money every year.</p>
       <p class="note">The grade is about buying <b>today, at today's price</b>. A stock that ran more than 3% past its trigger drops to C ("wait for a pullback") even while it keeps winning; "was A" under the name shows the grade it had when its entry triggered and the move since.</p>
       ${['A', 'B', 'C', 'D'].map(sect).join('')}
@@ -736,7 +738,7 @@
     const byRisk = cap && rk ? Math.floor(Math.floor(cap * rk / 100 / r) * frac) : 0;
     const capPct = num(store.get('pcap', 15)) ?? 15, byCap = cap ? Math.floor(cap * capPct / 100 / e) : 0;   // one trade never above the PEAD budget
     const qty = Math.min(byRisk, byCap);
-    const size = rf === 0 ? '<br><span class="meta"><span class="tag bad">Bear market: no new trades</span></span>' : pl.evidenceBlock ? `<br><span class="meta"><span class="tag warn">Watch only: evidence ${evNum(pl.evidence)}</span> a waiting entry is traded at +2 or more.</span>` : qty >= 1 ? `<br><span class="meta">Size: <b>${qty.toLocaleString('en-IN')} shares</b>${pl.stage === 'STARTER' ? ' (starter 1/3)' : ''}${pl.rsHalf ? ` (half size: RS ${Math.round(num(pl.rsRating))} under 50)` : ''}${rf < 1 ? ' (mixed market: half size)' : rf > 1 ? ' (bull market: 1.5x)' : ''} ≈ ${inr(qty * e, 0)}, risking ${inr(qty * r, 0)}${byCap < byRisk ? ` (held to ${capPct}% of capital)` : ` (${rk}% of capital)`}. Set capital and risk at the top of the page.</span>` : '';
+    const size = rf === 0 ? '<br><span class="meta"><span class="tag bad">Bear market: no new trades</span></span>' : pl.evidenceBlock ? `<br><span class="meta"><span class="tag warn">Watch only: evidence ${evNum(pl.evidence)}</span> a waiting entry is traded at +2 or more.</span>` : pl.handsBlock ? '<br><span class="meta"><span class="tag warn">Watch only: weak hands</span> since the result; a waiting entry is not traded with weak hands.</span>' : qty >= 1 ? `<br><span class="meta">Size: <b>${qty.toLocaleString('en-IN')} shares</b>${pl.stage === 'STARTER' ? ' (starter 1/3)' : ''}${pl.rsHalf ? ` (half size: RS ${Math.round(num(pl.rsRating))} under 50)` : ''}${rf < 1 ? ' (mixed market: half size)' : rf > 1 ? ' (bull market: 1.5x)' : ''} ≈ ${inr(qty * e, 0)}, risking ${inr(qty * r, 0)}${byCap < byRisk ? ` (held to ${capPct}% of capital)` : ` (${rk}% of capital)`}. Set capital and risk at the top of the page.</span>` : '';
     return `<div class="radar-why radar-lv">Entry <b>${inr(e)}</b> · Stop <b>${inr(sl)}</b> <span class="meta">(${(r / e * 100).toFixed(1)}%)</span> · Target 1 <b>${inr(e + r)}</b> <span class="meta">+1R</span> · Target 2 <b>${inr(e + 2 * r)}</b> <span class="meta">+2R</span><br><span class="meta">TSL: the stop above until a close over Target 1; then cost ${inr(e)}. After that sell half on a close below the 10 EMA${e10 !== null ? ` (now ${inr(e10)})` : ''} and the rest below the 20 EMA${e20 !== null ? ` (now ${inr(e20)})` : ''}; from +3R (${inr(e + 3 * r)}) the 20 / 50 EMA.</span>${size}</div>`;
   }
   function radarRow(it) {
@@ -1538,7 +1540,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.112';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.113';   // must match the engine version (install check)
   function installBanner() {
     const d = S.data || {}, ic = (d.health || {}).installCheck || {};
     const engine = ic.engine || (String(d.version || '').match(/(\d+\.\d+\.\d+)\s*$/) || [])[1];

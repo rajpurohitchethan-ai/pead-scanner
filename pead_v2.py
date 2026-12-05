@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.112"
+ENGINE_VERSION = "2.9.113"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -9744,6 +9744,7 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
         print(f"Darvas radar skipped: {type(exc).__name__}: {exc}")
     try:                                                              # 2.9.112 evidence: grade cap, watch-only plans
         print(f"Evidence: {pead_plus.apply_evidence(items, (darvas or {}).get('evidence') or {})}")
+        print(f"Weak hands: {pead_plus.apply_hands(items)} waiting plans watch only")          # 2.9.113
     except Exception as exc:
         print(f"Evidence skipped: {type(exc).__name__}: {exc}")
     try:                                                              # 2.9.109 PEAD waiting entries sized by the market

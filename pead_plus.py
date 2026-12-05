@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.112"
+MODULE_VERSION = "2.9.113"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -3752,6 +3752,30 @@ def apply_evidence(items: list[dict[str, Any]], ev: dict[str, dict[str, Any]]) -
             plan["evidenceBlock"] = sc < EVIDENCE_A_MIN
             out["blocked"] += sc < EVIDENCE_A_MIN
     return out
+
+
+def apply_hands(items: list[dict[str, Any]]) -> int:
+    """2.9.113 (owner, 5 Dec: "do what is better"): WEAK strong-hands = a waiting PEAD plan is watch only
+    (plan.handsBlock) and an A grade drops to B. 8-year test (1,974 waiting entries with a label): weak +0.17R a
+    trade vs +0.36R strong / +0.47R mixed; at evidence +2 in 2024-26 weak -0.27R vs strong +0.44R / mixed +0.14R;
+    this season's logged entries weak +0.23R (won 46%) vs +0.5R. Strong is no better than mixed, so only weak counts.
+    One account with the live rules: +33.5% a year without the weak ones vs +31.4% (2024-26 +31.6% vs +27.6%)."""
+    n = 0
+    for it in items:
+        plus = it.get("plus")
+        if not isinstance(plus, dict):
+            continue
+        weak = (plus.get("hands") or {}).get("label") == "WEAK"
+        plan = plus.get("plan") or {}
+        if _num(plan.get("entry")) is not None and _num(plan.get("sl")) is not None:
+            plan["handsBlock"] = weak
+            n += weak
+        g = plus.get("grade")
+        if weak and isinstance(g, dict) and g.get("tier") == "A":
+            g["handsCap"] = "A"
+            g["tier"], g["label"] = "B", dict(RADAR_TIERS)["B"]
+            g.setdefault("cons", []).insert(0, "weak hands since the result: an A needs hands that are not weak")
+    return n
 
 
 def swap_candidate(positions: list[dict[str, Any]], prices: dict[str, Any] | None = None) -> dict[str, Any] | None:
