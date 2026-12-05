@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.106"
+ENGINE_VERSION = "2.9.107"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -8551,7 +8551,8 @@ def eod_replay_order(events: list[dict[str, Any]], held: set[str], turnover) -> 
 
 # 2.9.55: bump to try every stock still behind the newest file once more after
 # a fix to the replay path (renamed symbols' own NSE prices were rejected).
-EOD_REPLAY_REV = "2.9.104"   # 2.9.67: charts carry session dates; 2.9.104: BSE histories rebuilt with BSE-only appended rows
+EOD_REPLAY_REV = "2.9.107"   # 2.9.67: charts carry session dates; 2.9.104: BSE histories rebuilt with BSE-only appended rows;
+                             # 2.9.107: one rebuild for the 50 EMA (+3R trail) and the 52-week high from daily highs
 
 
 EOD_OFFICIAL_HOUR = 18     # the exchange's end-of-day file is asked for from 18:00 IST
@@ -8597,7 +8598,8 @@ def replay_eod(store: "EventStore", *, budget_seconds: float | None = None) -> d
         last = str((plus.get("price") or {}).get("last_session") or "")[:10]
         if last >= latest and not close_only_range(event) and not (plus.get("eodProv") and not days[-1].get("provisional")) \
                 and not (not days[-1].get("provisional") and _built_before_official(plus, latest)) \
-                and not (plus.get("priceSource") == "BSE_PRICE" and plus.get("eodRev") != EOD_REPLAY_REV):
+                and not (plus.get("priceSource") == "BSE_PRICE" and plus.get("eodRev") != EOD_REPLAY_REV) \
+                and "ema50" in (plus.get("price") or {}):          # 2.9.107: price features from before 2.9.105
             continue
         todo.append(event)
     try:

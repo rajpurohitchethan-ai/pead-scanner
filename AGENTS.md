@@ -728,3 +728,6 @@ Engine 2.9.59 (owner request, 23 Nov 2026): Upstox live prices
 - THELEELA reached +3R on 2 Dec (close 717.45, +3R 697.96); on 3 Dec it closed 690.00 under the 10 EMA 695.60 but above the 20 EMA 681.23. Under the owner's rule as approved on 5 Dec the half line was already the 20 EMA, so no half was due; positions_state still carried halfHit from the old line ("Half was due: sell half").
 - pead_plus.rejudge_half(pos, state, plus) (pead_v2 positions loop, before position_view): once per trade, a recorded half signal (halfHitAt) with no partial exit, for a PEAD trade whose closes before that day had reached +3R, is cleared when that day's close was at or above that day's 20 EMA (from the stored chart). The old signal is kept in state.halfRejudgedFrom with the reason. Sold halves (partialExits) are never touched.
 - Tests: HalfRejudgeTests.
+
+2.9.107 (5 Dec 2026) - one rebuild for the 50 EMA
+- Price features stored before 2.9.105 have no ema50 / high_52w_hl, and on a weekend nothing is rebuilt, so THELEELA (past +3R) still showed the 10 / 20 EMA lines ("no 50 EMA: stay on 10 / 20"). replay_eod now also rebuilds any stock whose price features lack "ema50" (EOD_REPLAY_REV 2.9.107; held stocks first, within the usual time budget). Tests: Ema50RebuildTests; the replay fixtures of ProvisionalCloseReplacedTests / BseFrameVolumeBasisTests carry ema50.

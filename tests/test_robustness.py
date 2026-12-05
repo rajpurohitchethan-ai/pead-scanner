@@ -5808,16 +5808,16 @@ class ProvisionalCloseReplacedTests(unittest.TestCase):
         return [c[0][1] for c in rb.call_args_list]
 
     def test_history_built_before_the_exchange_file_is_rebuilt(self):
-        early = {"eventId": "THELEELA", "plus": {"computedAt": "2026-12-04T10:18:32Z", "price": {"last_session": "2026-12-04"}}}
-        late = {"eventId": "OK", "plus": {"computedAt": "2026-12-04T13:00:00Z", "price": {"last_session": "2026-12-04"}}}
+        early = {"eventId": "THELEELA", "plus": {"computedAt": "2026-12-04T10:18:32Z", "price": {"last_session": "2026-12-04", "ema50": 1.0}}}
+        late = {"eventId": "OK", "plus": {"computedAt": "2026-12-04T13:00:00Z", "price": {"last_session": "2026-12-04", "ema50": 1.0}}}
         self.assertEqual(self._run([early, late]), [early])
 
     def test_not_rebuilt_while_the_file_is_still_provisional(self):
-        early = {"eventId": "THELEELA", "plus": {"computedAt": "2026-12-04T10:18:32Z", "price": {"last_session": "2026-12-04"}}}
+        early = {"eventId": "THELEELA", "plus": {"computedAt": "2026-12-04T10:18:32Z", "price": {"last_session": "2026-12-04", "ema50": 1.0}}}
         self.assertEqual(self._run([early], provisional=True), [])
 
     def test_rebuilt_once_only(self):
-        early = {"eventId": "THELEELA", "plus": {"computedAt": "2026-12-04T10:18:32Z", "price": {"last_session": "2026-12-04"}}}
+        early = {"eventId": "THELEELA", "plus": {"computedAt": "2026-12-04T10:18:32Z", "price": {"last_session": "2026-12-04", "ema50": 1.0}}}
         self.assertEqual(len(self._run([early])), 1)
         # rebuild_plus_from_raw is mocked (plus not replaced): the stamp stops a second try
         self.assertEqual(self._run([early]), [])
@@ -5864,9 +5864,9 @@ class BseFrameVolumeBasisTests(unittest.TestCase):
     def test_stored_bse_history_with_old_rev_is_rebuilt_once(self):
         from datetime import date as _d
         ev = {"eventId": "LALPATHLAB", "plus": {"priceSource": "BSE_PRICE", "eodRev": "2.9.67",
-                                               "computedAt": "2026-12-04T14:00:00Z", "price": {"last_session": "2026-12-04"}}}
+                                               "computedAt": "2026-12-04T14:00:00Z", "price": {"last_session": "2026-12-04", "ema50": 1.0}}}
         nse = {"eventId": "N", "plus": {"priceSource": "NSE_PRICE", "eodRev": "2.9.67",
-                                        "computedAt": "2026-12-04T14:00:00Z", "price": {"last_session": "2026-12-04"}}}
+                                        "computedAt": "2026-12-04T14:00:00Z", "price": {"last_session": "2026-12-04", "ema50": 1.0}}}
         store = mock.Mock(); store.all.return_value = [ev, nse]; store.value.return_value = None
         days = [{"date": _d(2026, 12, 4), "nse": {}, "bse": {}}]
         with mock.patch.object(p, "load_eod", return_value=days), \
@@ -6066,3 +6066,24 @@ class HalfRejudgeTests(unittest.TestCase):
         sold = {**pos, "partialExits": [{"date": sig_day, "fraction": 0.5}]}
         self.assertTrue(pp.rejudge_half(sold, st, self.plus([600.0] * 5 + [620, 650, 680, 700, 717.45, 690.0]))["halfHit"])
         self.assertIn("pead_plus.rejudge_half(p_, state.get(key)", open(__import__("pathlib").Path(pp.__file__).with_name("pead_v2.py")).read())
+
+
+class Ema50RebuildTests(unittest.TestCase):
+    """2.9.107: price features stored before 2.9.105 have no 50 EMA, so the +3R wide trail stayed on the 10 / 20 EMA
+    (THELEELA, 5 Dec, a Saturday: no new prices, no rebuild). The end-of-day replay rebuilds such stocks once."""
+
+    def test_stock_without_ema50_is_rebuilt(self):
+        import pead_v2 as p
+        day = {"date": date(2026, 12, 4), "nse": {"A": [1, 1, 1, 1, 1, 1]}, "bse": {}, "provisional": False}
+        ev_old = {"eventId": "OLD", "plus": {"price": {"last_session": "2026-12-04", "ema20": 1.0}, "eodRev": "2.9.104"}}
+        ev_new = {"eventId": "NEW", "plus": {"price": {"last_session": "2026-12-04", "ema20": 1.0, "ema50": 1.0},
+                                             "eodRev": p.EOD_REPLAY_REV}}
+        store = mock.Mock()
+        store.all.return_value = [ev_old, ev_new]
+        with mock.patch.object(p, "load_eod", return_value=[day]), \
+                mock.patch.object(p, "dashboard_activity", return_value=True), \
+                mock.patch.object(p, "close_only_range", return_value=False), \
+                mock.patch.object(p, "_built_before_official", return_value=False), \
+                mock.patch.object(p, "rebuild_plus_from_raw", return_value=True) as rb:
+            p.replay_eod(store, budget_seconds=60)
+        self.assertEqual([c.args[1]["eventId"] for c in rb.call_args_list], ["OLD"])
