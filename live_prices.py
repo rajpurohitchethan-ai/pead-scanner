@@ -67,6 +67,9 @@ def watch_list() -> dict[str, str]:
     return out
 
 
+_BOARD: dict = {}         # 2.9.109: today's buy board (live.json "board")
+
+
 def snapshot(watch: dict[str, str], prices: dict[str, dict], now: datetime, sent: set[str] | None = None,
              darvas: dict | None = None, darvas_list: list | None = None) -> dict:
     return {"generatedAt": now.astimezone(ZoneInfo("UTC")).isoformat(timespec="seconds").replace("+00:00", "Z"),
@@ -74,6 +77,7 @@ def snapshot(watch: dict[str, str], prices: dict[str, dict], now: datetime, sent
             "alerts": {"date": now.date().isoformat(), "sent": sorted(sent or [])},
             **({"darvasSetups": {"date": now.date().isoformat(), "setups": darvas}} if darvas else {}),
             **({"darvasList": {"date": now.date().isoformat(), "rows": darvas_list}} if darvas_list else {}),   # 2.9.96
+            **({"board": _BOARD} if _BOARD.get("date") == now.date().isoformat() else {}),                   # 2.9.109
             **({"intraday": _INTRA} if _INTRA.get("picks") or _INTRA.get("error") else {}),                    # 2.9.98
             **({"intradayRecord": _INTRA_REC} if _INTRA_REC else {}),
             "prices": {sym: [round(q["price"], 2), q.get("prevClose"), q.get("volume")]
@@ -109,6 +113,32 @@ MAX_ABOVE_TRIGGER_PCT = 3.0    # do not buy more than 3% above the trigger
 MAX_RISK_PCT = 10.0            # pead_plus.MAX_RISK_PCT
 
 
+def max_trades(page: dict) -> int:
+    """2.9.109: 8 open trades in a bull market, 5 otherwise (the market gauge); 5 without a gauge."""
+    return int((page.get("market") or {}).get("maxTrades") or MAX_OPEN_TRADES)
+
+
+def regime_problems(page: dict) -> list[str]:
+    """2.9.109: the market gauge's rule (bear: no new trades); the old risk-off note when there is no gauge."""
+    g = page.get("market") or {}
+    if g.get("regime") == "BEAR":
+        return ["bear market (gauge): no new trades"]
+    if not g and ((page.get("regime") or {}).get("label")) == "RISK-OFF":
+        return ["market is risk-off: half size at most"]
+    return []
+
+
+def size_note(page: dict, factor: float | None = None) -> str:
+    """'Risk 0.75% of capital (mixed market).' from the gauge (factor x the 1% base; the page uses your own base)."""
+    g = page.get("market") or {}
+    f = g.get("riskFactor") if factor is None else factor
+    if not g or f is None:
+        return ""
+    if f <= 0:
+        return f" {g.get('label', '?')} market: no new trades."
+    return f" Size: risk {f:g}% of capital ({str(g.get('label') or '?').lower()} market; {f:g}x your risk setting on the page)."
+
+
 def pretrade_problems(page: dict, it: dict, price: float | None, now: datetime | None = None) -> list[str]:
     """2.9.77 pre-trade check: which of the owner's rules a buy at this price would break."""
     plus = it.get("plus") or {}
@@ -117,8 +147,9 @@ def pretrade_problems(page: dict, it: dict, price: float | None, now: datetime |
     pos = page.get("positions") or []
     sector = plus.get("sectorKey") or it.get("sector")
     out = []
-    if len(pos) >= MAX_OPEN_TRADES:
-        out.append(f"{len(pos)} trades already open (limit {MAX_OPEN_TRADES})")
+    lim = max_trades(page)
+    if len(pos) >= lim:
+        out.append(f"{len(pos)} trades already open (limit {lim})")
     same = [p_.get("symbol") for p_ in pos if sector and (p_.get("sector") == sector)]
     if same:
         out.append(f"already holding {', '.join(same)} in {sector}")
@@ -136,8 +167,7 @@ def pretrade_problems(page: dict, it: dict, price: float | None, now: datetime |
     sv = plus.get("surveillance") or {}                                   # 2.9.87
     if sv.get("tags"):
         out.append(("exchange surveillance: " if sv.get("level") == "BLOCK" else "exchange caution: ") + ", ".join(sv["tags"]))
-    if ((page.get("regime") or {}).get("label")) == "RISK-OFF":
-        out.append("market is risk-off: half size at most")
+    out += regime_problems(page)
     now = now or datetime.now(IST)
     if not ((15, 15) <= (now.hour, now.minute) <= (15, 25)):
         out.append("outside 3:15-3:25 pm: the close has not confirmed it yet")
@@ -221,8 +251,9 @@ def darvas_problems(page: dict, r: dict, price: float | None) -> list[str]:
     """2.9.88: which of the owner's rules a Darvas buy at this price would break."""
     pos = page.get("positions") or []
     out = []
-    if len(pos) >= MAX_OPEN_TRADES:
-        out.append(f"{len(pos)} trades already open (limit {MAX_OPEN_TRADES})")
+    lim = max_trades(page)
+    if len(pos) >= lim:
+        out.append(f"{len(pos)} trades already open (limit {lim})")
     sector = r.get("sector")
     same = [p_.get("symbol") for p_ in pos if sector and p_.get("sector") == sector]
     if same:
@@ -232,14 +263,150 @@ def darvas_problems(page: dict, r: dict, price: float | None) -> list[str]:
         out.append(f"risk {(price - sl) / price * 100:.1f}% to the stop (max {DARVAS_MAX_RISK:.0f}%)")
     if str(r.get("sectorRs") or "").upper() == "WEAK":
         out.append("sector weak")
-    if ((page.get("regime") or {}).get("label")) == "RISK-OFF":
-        out.append("market is risk-off: half size at most")
+    out += regime_problems(page)
     sv = r.get("surveillance") or {}
     if sv.get("tags"):
         out.append("exchange caution: " + ", ".join(sv["tags"]))
     nr = r.get("nextResult") or {}
     if nr.get("sessions") is not None and nr["sessions"] <= 10:
         out.append(f"results on {nr['date']} ({nr['sessions']} sessions away)")
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 2.9.109 (owner, 5 Dec: "yes to all"): "Today's buys" board at 3:10 pm. Only the three entries the 8-year study
+# found worth trading (2019-26, true BSE result days, 0.25% costs): the power earnings gap (+0.78R a trade, every
+# year positive), the PEAD day-2 entry near the 52-week high (+0.68R) and the Darvas 4% day (+0.30-0.48R). The
+# engine leaves tomorrow's candidates in page.json "buyBoard"; here today's candle decides. Buy 3:15-3:25 pm.
+# ---------------------------------------------------------------------------
+BOARD_SHOW = ((14, 30), (15, 27))      # rows on the page (live.json "board") from 2:30 pm
+BOARD_ALERT = ((15, 8), (15, 27))      # phone alerts from 3:08 pm; the buy is 3:15-3:25 pm
+MAX_BOARD_ALERTS = 6                   # a day, its own limit
+BOARD_KINDS = {"peg": "Power earnings gap", "d2": "PEAD day 2", "dv4": "Darvas 4% day"}
+BOARD_ORDER = {"peg": 0, "d2": 1, "dv4": 2}
+
+
+def _market_ok(page: dict, ohlc: dict[str, dict], index_key: str):
+    """NIFTY 500 above its 50 EMA with today's price (the Darvas rule's market filter)."""
+    mkt = (page.get("darvas") or {}).get("market") or {}
+    iq = ohlc.get(index_key) or {}
+    if iq.get("price") and mkt.get("ema50"):
+        return iq["price"] > mkt["ema50"] + 2 / 51 * (iq["price"] - mkt["ema50"])
+    return mkt.get("ok")
+
+
+def _day(iso) -> str:
+    try:
+        d = datetime.fromisoformat(str(iso)[:10])
+        return f"{d.day} {d:%b}"
+    except ValueError:
+        return str(iso or "?")
+
+
+def board_symbols(page: dict, today: str) -> list[str]:
+    """Stocks whose candle today decides a board entry."""
+    bb = page.get("buyBoard") or {}
+    if not bb or str(bb.get("asOf") or "") >= today:
+        return []
+    out = [r.get("symbol") for r in (bb.get("d2") or []) + (bb.get("dv4") or [])]
+    v50 = bb.get("vol50") or {}
+    out += [it.get("symbol") for it in page.get("items") or []
+            if str(it.get("reactionSession") or "")[:10] == today and it.get("symbol") in v50]
+    seen, uniq = set(), []
+    for x in out:
+        x = str(x or "").upper()
+        if x and x not in seen:
+            seen.add(x)
+            uniq.append(x)
+    return uniq
+
+
+def board_rows(page: dict, ohlc: dict[str, dict], prices: dict[str, dict], index_key: str, today: str) -> list[dict]:
+    """Pure: today's qualifying board entries (best setup first), each with its buy price, stop and rule check."""
+    bb = page.get("buyBoard") or {}
+    if not bb or str(bb.get("asOf") or "") >= today:
+        return []
+    held = {str(p_.get("symbol") or "").upper() for p_ in page.get("positions") or []}
+    mok = _market_ok(page, ohlc, index_key)
+    rows = []
+    for c in bb.get("d2") or []:
+        sym = str(c.get("symbol") or "").upper()
+        q = ohlc.get(sym) or {}
+        x = pp.d2_live(c, _f(q.get("price")) or _f((prices.get(sym) or {}).get("price")))
+        if x:
+            rows.append({"symbol": sym, "kind": "d2", "sector": c.get("sector"), **x,
+                         "why": f"result day {c.get('reactPct'):+.1f}% on {_day(c.get('reactionDate'))}, {c.get('belowHighPct'):.1f}% under the "
+                                f"52-week high, holding above that day's close {inr(c['reactionClose'])}"})
+    for st in bb.get("dv4") or []:
+        sym = str(st.get("symbol") or "").upper()
+        q = dict(ohlc.get(sym) or {})
+        x = pp.dv4_live(st, q, mok)
+        if x:
+            rows.append({"symbol": sym, "kind": "dv4", "sector": st.get("sector"), **x,
+                         "why": f"up {x['upPct']:.1f}% after a red day, above its 20-day high and in a Stage 2 trend"})
+    v50 = bb.get("vol50") or {}
+    for it in page.get("items") or []:
+        sym = str(it.get("symbol") or "").upper()
+        if str(it.get("reactionSession") or "")[:10] != today or sym not in v50:
+            continue
+        q = ohlc.get(sym) or {}
+        prev = _f((prices.get(sym) or {}).get("prevClose")) or _f(q.get("prevClose"))
+        x = pp.peg_live(q, prev, _f(v50.get(sym)))
+        if x:
+            rows.append({"symbol": sym, "kind": "peg", "sector": (it.get("plus") or {}).get("sectorKey") or it.get("sector"), **x,
+                         "why": f"result day: opened {x['gapPct']:+.1f}% on {x['rvol']:.1f}x its 50-day volume, holding the upper half"})
+    rows.sort(key=lambda r: (BOARD_ORDER[r["kind"]], r["riskPct"] or 99))
+    out, seen = [], set()
+    for r in rows:                                        # one row a stock: the stronger setup
+        if r["symbol"] in seen:
+            continue
+        seen.add(r["symbol"])
+        r["label"] = BOARD_KINDS[r["kind"]]
+        r["held"] = r["symbol"] in held
+        r["oneR"] = pp._r2(r["price"] + (r["price"] - r["stop"]))
+        r["problems"] = board_problems(page, r)
+        out.append(r)
+    return out
+
+
+def board_problems(page: dict, r: dict) -> list[str]:
+    pos = page.get("positions") or []
+    out = []
+    if r.get("held"):
+        out.append("already held")
+    lim = max_trades(page)
+    if len(pos) >= lim:
+        out.append(f"{len(pos)} trades already open (limit {lim})")
+    same = [p_.get("symbol") for p_ in pos if r.get("sector") and p_.get("sector") == r.get("sector")]
+    if same:
+        out.append(f"already holding {', '.join(same)} in {r['sector']}")
+    it = next((x for x in page.get("items") or [] if str(x.get("symbol") or "").upper() == r["symbol"]), None)
+    sv = (((it or {}).get("plus") or {}).get("surveillance")) or {}
+    if sv.get("tags"):
+        out.append(("exchange surveillance: " if sv.get("level") == "BLOCK" else "exchange caution: ") + ", ".join(sv["tags"]))
+    return out + regime_problems(page)
+
+
+def board_alerts(page: dict, rows: list[dict]) -> list[tuple[str, str, str, str]]:
+    """One alert a stock; none in a bear market (the gauge's rule: no new trades)."""
+    g = page.get("market") or {}
+    if g.get("regime") == "BEAR":
+        return []
+    out = []
+    for r in rows:
+        if r.get("held"):
+            continue
+        R = r["price"] - r["stop"]
+        if r["kind"] == "dv4":
+            exit_ = (f"Exit (Darvas rule): sell half at +2R {inr(r['halfTarget'])}; the rest keeps the stop until a close at +0.5R, "
+                     "then trails the 10 EMA.")
+        else:
+            exit_ = (f"Exit (PEAD rule): the stop holds until a close at +1R {inr(r['oneR'])}, then cost; half below the 10 EMA, "
+                     f"the rest below the 20 EMA; from +3R {inr(r['price'] + 3 * R)} the 20 / 50 EMA.")
+        out.append((f"{r['symbol']}:{r['kind']}", f"BUY {r['symbol']}: {r['label']} ({inr(r['price'])})",
+                    f"{r['symbol']} {inr(r['price'])}: {r['why']}. Buy 3:15-3:25 pm only if it still qualifies then (limit order). "
+                    f"Stop {inr(r['stop'])} (risk {r['riskPct']:.1f}%, {inr(R)} a share).{size_note(page)} {exit_}"
+                    + (" RULE CHECK: " + "; ".join(r["problems"]) + "." if r["problems"] else " Rule check: passes."), "high"))
     return out
 
 
@@ -359,8 +526,13 @@ def alerts_for(page: dict, prices: dict[str, dict]) -> list[tuple[str, str, str,
             names.get(c["key"], c["key"]) for c in ed.get("checks") or [] if c.get("ok")) + ")." if ed.get("checks") and ed.get("score") else
             (f" Edge 0/{of}." if ed.get("known") == of else ""))
         pl_ = plus.get("plan") or {}
+        if pl_.get("regimeBlock"):                                        # 2.9.109: none in a bear market
+            continue
         if pl_.get("rsHalf"):                                             # 2.9.103 (owner, 4 Dec)
             edge_txt += f" HALF SIZE: RS {round(pl_.get('rsRating'))} is under 50."
+        rf_ = _f(pl_.get("regimeFactor"))
+        if rf_ is not None:                                               # 2.9.109 (owner, 5 Dec)
+            edge_txt += (" MIXED MARKET: half size" if rf_ < 1 else " Bull market: full size") + size_note(page, rf_)
         out.append((f"{sym}:entry", f"{sym} at its trigger {inr(entry)} ({grade.get('tier')} {grade.get('score')}, edge {ed.get('score', '?')}/{of})",
                     f"{sym} {inr(price)} is above its trigger {inr(entry)}. Stop {inr(sl)} (risk {risk:.1f}%)"
                     + (", Stage 2" if stage.get("stage") == 2 else "") + "." + edge_txt + " Buy only 3:15-3:25 pm if it is still above, limit order."
@@ -393,9 +565,14 @@ def send_alerts(found, sent: set[str], topic: str | None) -> list[str]:
     done = []
     entries = sum(1 for k in sent if k.endswith(":entry"))
     darvas = sum(1 for k in sent if k.endswith(":darvas"))
+    board = sum(1 for k in sent if k.rsplit(":", 1)[-1] in BOARD_KINDS)
     for key, title, body, prio in found:
         if key in sent or not (topic or tg.configured()):
             continue
+        if key.rsplit(":", 1)[-1] in BOARD_KINDS:                # 2.9.109
+            if board >= MAX_BOARD_ALERTS:
+                continue
+            board += 1
         if key.endswith(":entry"):
             if entries >= MAX_ENTRY_ALERTS:
                 continue
@@ -497,6 +674,29 @@ def intraday_step(now: datetime, token: str | None = None) -> list[tuple[str, st
             print(f"Intraday {pk.get('symbol')}: {type(exc).__name__}: {exc}")
     _INTRA["updatedAt"] = now.strftime("%H:%M")
     return out
+
+
+def board_step(now: datetime, watch: dict[str, str], prices: dict[str, dict]) -> list[tuple[str, str, str, str]]:
+    """2.9.109: today's candles for the board's stocks -> live.json "board" rows; the alerts from 3:08 pm."""
+    today = now.date().isoformat()
+    syms = board_symbols(_PAGE, today)
+    if _BOARD.get("date") != today:
+        _BOARD.clear()
+        _BOARD["date"] = today
+    g = _PAGE.get("market") or {}
+    _BOARD.update(regime=g.get("regime"), label=g.get("label"), riskPct=g.get("riskPct"), checked=len(syms),
+                  at=now.strftime("%H:%M"), boardAsOf=(_PAGE.get("buyBoard") or {}).get("asOf"))
+    if not syms:
+        _BOARD["rows"] = []
+        return []
+    ohlc = p.upstox_ohlc([(s_, watch.get(s_)) for s_ in syms], extra_keys=(p.UPSTOX_NIFTY500_KEY,))
+    rows = board_rows(_PAGE, ohlc, prices, p.UPSTOX_NIFTY500_KEY, today)
+    _BOARD["rows"] = rows
+    _BOARD["marketOk"] = _market_ok(_PAGE, ohlc, p.UPSTOX_NIFTY500_KEY)
+    print(f"{now:%H:%M} IST: buy board {len(rows)} of {len(syms)}: " + ", ".join(f"{r['symbol']} {r['kind']}" for r in rows))
+    if BOARD_ALERT[0] <= (now.hour, now.minute) <= BOARD_ALERT[1]:
+        return board_alerts(_PAGE, rows)
+    return []
 
 
 def intraday_log_day() -> bool:
@@ -695,6 +895,8 @@ def main() -> int:
             darvas_setups = dict((prev_live["darvasSetups"].get("setups")) or {})
         if (prev_live.get("darvasList") or {}).get("date") == today:
             darvas_list = list((prev_live["darvasList"].get("rows")) or [])
+        if (prev_live.get("board") or {}).get("date") == today:        # 2.9.109
+            _BOARD.update(prev_live["board"])
         prev_intra = prev_live.get("intraday") or {}                 # 2.9.98: a restarted job keeps today's picks
         if prev_intra.get("date") == today:
             _INTRA.update(prev_intra)
@@ -802,6 +1004,13 @@ def main() -> int:
                     raise
                 except Exception as exc:
                     print(f"Darvas 3:15 check: {type(exc).__name__}: {exc}")
+            if BOARD_SHOW[0] <= (now.hour, now.minute) <= BOARD_SHOW[1]:           # 2.9.109 today's buy board
+                try:
+                    extra.extend(board_step(now, watch, prices))
+                except PermissionError:
+                    raise
+                except Exception as exc:
+                    print(f"Buy board: {type(exc).__name__}: {exc}")
             try:                                                                     # 2.9.98
                 extra.extend(intraday_step(now))
                 if io_.done_bars(now) > io_.EXIT_BAR:

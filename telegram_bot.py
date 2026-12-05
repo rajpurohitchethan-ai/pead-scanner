@@ -51,6 +51,10 @@ def _call(method: str, payload: dict, timeout: int = 30) -> dict:
 # ---------------------------------------------------------------------------
 # Sending
 # ---------------------------------------------------------------------------
+BOARD_KINDS = ("d2", "peg", "dv4")    # 2.9.109: PEAD day 2, power earnings gap, Darvas 4% day
+BOARD_SETUP = {"d2": "PEAD day-2 entry (buy board)", "peg": "power earnings gap (buy board)", "dv4": "Darvas 4% day (buy board)"}
+
+
 def buttons_for(key: str) -> list[list[dict]]:
     """Inline buttons for an alert key such as 'GROWW:half' (see live_prices.alerts_for)."""
     sym, _, kind = key.partition(":")
@@ -58,7 +62,8 @@ def buttons_for(key: str) -> list[list[dict]]:
         return []
     row = []
     if sym and kind:
-        anchor = f"#t-{sym}" if kind in ("half", "rest", "stop", "1r") else "#darvas" if kind == "darvas" else f"#s-{sym}"
+        anchor = (f"#t-{sym}" if kind in ("half", "rest", "stop", "1r") else "#darvas" if kind == "darvas"
+                  else "#today" if kind in BOARD_KINDS else f"#s-{sym}")
         row.append({"text": "Open card", "url": PAGE_URL + anchor})
     if kind == "half":
         row.append({"text": "Sold half", "callback_data": f"sold|{sym}|half"})
@@ -68,6 +73,8 @@ def buttons_for(key: str) -> list[list[dict]]:
         row.append({"text": "I bought", "callback_data": f"bought|{sym}"})
     if kind == "darvas":
         row.append({"text": "I bought", "callback_data": f"bought|{sym}|darvas"})
+    if kind in BOARD_KINDS:                                    # 2.9.109 today's buy board
+        row.append({"text": "I bought", "callback_data": f"bought|{sym}|{kind}"})
     return [row] if row else []
 
 
@@ -115,7 +122,8 @@ def apply_action(doc: dict, action: str, price: float | None, today: date, plan:
         return f"Recorded: {sym} sold (all) at about ₹{price:,.2f} (live price). Send /fill {sym} PRICE with your fill to correct it."
     if parts[0] == "bought" and len(parts) in (2, 3):
         sym = parts[1].upper()
-        darvas = len(parts) == 3 and parts[2] == "darvas"
+        kind = parts[2] if len(parts) == 3 else ""
+        darvas = kind in ("darvas", "dv4")
         if _open(doc, sym):
             return f"{sym} is already an open trade."
         sl = (plan or {}).get("sl")
@@ -124,7 +132,10 @@ def apply_action(doc: dict, action: str, price: float | None, today: date, plan:
         doc.setdefault("positions", []).append({"symbol": sym, "entryDate": today.isoformat(), "entryPrice": round(price, 2),
                                                 "stop": sl, "status": "OPEN", "entryVia": "telegram",
                                                 **({"strategy": "DARVAS"} if darvas else {}),
-                                                "setup": f"Recorded from Telegram at the live price; {'Darvas reversal-candle' if darvas else 'screener'} stop {sl}. /fill corrects the price"})
+                                                **({"entryKind": kind.upper()} if kind in BOARD_KINDS else {}),
+                                                "setup": f"Recorded from Telegram at the live price; "
+                                                         f"{BOARD_SETUP.get(kind) or ('Darvas reversal-candle' if darvas else 'screener')} "
+                                                         f"stop {sl}. /fill corrects the price"})
         return f"Recorded: bought {sym} at about ₹{price:,.2f}, stop ₹{sl:,.2f}. Send /fill {sym} PRICE with your fill to correct it."
     return "Unknown button."
 
@@ -181,6 +192,11 @@ def _prices_from_page() -> tuple[dict, dict]:
         for sym, v in (live.get("prices") or {}).items():
             if v and v[0] is not None:
                 prices[sym.upper()] = float(v[0])
+        bd = live.get("board") or {}                                         # 2.9.109: today's buy board stops
+        if bd.get("date") == datetime.now(IST).date().isoformat():
+            for r in bd.get("rows") or []:
+                if r.get("stop") is not None and r.get("kind") in BOARD_KINDS:
+                    plans[str(r.get("symbol") or "").upper() + "|" + r["kind"]] = {"sl": r["stop"]}
         ds = live.get("darvasSetups") or {}                                 # 2.9.89: today's 3:15 pm setup stop wins
         if ds.get("date") == datetime.now(IST).date().isoformat():
             for sym, st_ in (ds.get("setups") or {}).items():
@@ -219,8 +235,9 @@ def poll(wait: int = 0, prices: dict | None = None) -> bool:
             data = str(cq.get("data") or "")
             sym = data.split("|")[1].upper() if "|" in data else ""
             before = json.dumps(doc, sort_keys=True)
+            kind_ = data.split("|")[2] if data.count("|") == 2 and data.startswith("bought|") else ""
             reply = apply_action(doc, data, page_prices.get(sym), today,
-                                 plans.get(sym + "|darvas") if data.endswith("|darvas") else plans.get(sym))
+                                 plans.get(sym + "|" + kind_) if kind_ else plans.get(sym))
             changed |= json.dumps(doc, sort_keys=True) != before
             try:
                 _call("answerCallbackQuery", {"callback_query_id": cq["id"], "text": reply[:190]}, timeout=10)

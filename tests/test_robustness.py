@@ -6031,7 +6031,7 @@ class EightYearAdditionsTests(unittest.TestCase):
         src = (root / "pead_v2.py").read_text()
         self.assertIn("pead_plus.early_refresh(early_log, early_sigs, early_bars", src)
         self.assertIn('"earlyPaper": (darvas or {}).get("earlyPaper")', src)
-        self.assertIn('DARVAS_REV = "2.9.105"', src)
+        self.assertRegex(src, r'DARVAS_REV = "2\.9\.1\d\d"')      # 2.9.105 or later re-runs the scan
         js = (root / "intelligence.js").read_text()
         self.assertIn("${earlyPaper(['PEAD_DAY0', 'PEAD_DAY1'])}", js)
         self.assertIn("${earlyPaper(['DV_4PCT'])}", js)
@@ -6097,3 +6097,209 @@ class Ema50RebuildTests(unittest.TestCase):
                 mock.patch.object(p, "rebuild_plus_from_raw", return_value=True) as rb:
             p.replay_eod(store, budget_seconds=60)
         self.assertEqual([c.args[1]["eventId"] for c in rb.call_args_list], ["OLD"])
+
+
+class GaugeBoardTests(unittest.TestCase):
+    """2.9.109 (owner, 5 Dec: "yes to all"): market gauge, today's buy board, regime sizing."""
+
+    @staticmethod
+    def _acc(above, with50=100, liquid=120, days=10):
+        acc = {}
+        for k in range(days):
+            acc[f"2026-11-{20 + k:02d}"] = {"liquid": liquid, "up4": 10, "dn4": 4, "above50": above, "hi": 3, "lo": 1, "with50": with50}
+        return acc
+
+    def _index(self, last):
+        closes = [100.0] * 220 + [last]
+        dates = [f"d{i:03d}" for i in range(220)] + ["2026-11-29"]
+        return dates, closes
+
+    def test_gauge_regimes(self):
+        import pead_plus as pp
+        d, c = self._index(110.0)
+        g = pp.market_gauge(self._acc(60), d, c)
+        self.assertEqual((g["regime"], g["riskFactor"], g["maxTrades"], g["newTrades"]), ("BULL", 1.5, 8, True))
+        self.assertEqual(g["ratio10"], 2.5)
+        g = pp.market_gauge(self._acc(50), d, c)
+        self.assertEqual((g["regime"], g["riskFactor"], g["maxTrades"]), ("MIXED", 0.75, 5))
+        self.assertTrue(any("55%" in x for x in g["toBull"]))
+        d, c = self._index(90.0)
+        g = pp.market_gauge(self._acc(70), d, c)
+        self.assertEqual((g["regime"], g["riskFactor"], g["newTrades"]), ("BEAR", 0.0, False))
+        self.assertIsNone(pp.market_gauge({}, d, c))
+        self.assertIsNone(pp.market_gauge(self._acc(60), d[:150], c[:150]))       # under 200 index closes
+
+    def test_breadth_add_counts(self):
+        import pead_plus as pp
+        n = 260
+        c = [100.0] * (n - 1) + [105.0]
+        v = [1_000_000.0] * (n - 1) + [2_000_000.0]
+        h, l, o = [x * 1.01 for x in c], [x * 0.99 for x in c], list(c)
+        dates = [f"2026-{i:04d}" for i in range(n)]
+        acc = pp.breadth_acc()
+        pp.breadth_add(acc, dates, o, h, l, c, v)
+        last = acc[dates[-1]]
+        self.assertEqual((last["liquid"], last["up4"], last["above50"], last["with50"], last["hi"]), (1, 1, 1, 1, 1))
+        acc2 = pp.breadth_acc()
+        pp.breadth_add(acc2, dates, o, h, l, c, [10.0] * n)                        # Rs 0.001 Cr turnover: not liquid
+        self.assertEqual(acc2, {})
+
+    def test_regime_size_sets_factor_only(self):
+        import pead_plus as pp
+        items = [{"plus": {"plan": {"entry": 100, "sl": 92, "sizeFraction": 0.5}}}, {"plus": {"plan": {"entry": None}}}]
+        self.assertEqual(pp.regime_size(items, {"regime": "MIXED"}), 1)
+        pl = items[0]["plus"]["plan"]
+        self.assertEqual((pl["regime"], pl["regimeFactor"], pl["regimeBlock"], pl["sizeFraction"]), ("MIXED", 0.5, False, 0.5))
+        pp.regime_size(items, {"regime": "BEAR"})
+        self.assertTrue(pl["regimeBlock"])
+        pp.regime_size(items, {"regime": "BULL"})
+        self.assertEqual((pl["regimeFactor"], pl["regimeBlock"]), (1.5, False))
+        self.assertNotIn("regime", items[1]["plus"]["plan"])
+        self.assertEqual(pp.regime_size(items, None), 0)
+
+    def test_gauge_alert(self):
+        import pead_plus as pp
+        g = {"regime": "BULL", "above50Pct": 57, "index": {"aboveSma200": True, "aboveEma50": True}}
+        self.assertIsNone(pp.gauge_alert(None, g))
+        self.assertIsNone(pp.gauge_alert("BULL", g))
+        t, body, prio = pp.gauge_alert("MIXED", g)
+        self.assertIn("Mixed -> Bull", t)
+        self.assertIn("1.5%", body)
+        self.assertEqual(pp.gauge_alert("MIXED", {**g, "regime": "BEAR"})[2], "high")
+
+    def _bars(self, n=230, react=None):
+        c = [100.0 + i * 0.2 for i in range(n)]
+        o = list(c)
+        h = [x * 1.01 for x in c]
+        l = [x * 0.99 for x in c]
+        v = [500_000.0] * n
+        dates = [f"2026-{i:05d}" for i in range(n)]
+        return dates, o, h, l, c, v
+
+    def test_d2_candidate_and_live(self):
+        import pead_plus as pp
+        dates, o, h, l, c, v = self._bars()
+        c[-1] = c[-2] * 1.05
+        h[-1], l[-1] = c[-1] * 1.005, c[-2] * 1.01
+        cand = pp.d2_candidate("X", dates, o, h, l, c, v, dates[-1])
+        self.assertIsNotNone(cand)
+        self.assertEqual(cand["reactionClose"], round(c[-1], 2))
+        self.assertIsNone(pp.d2_candidate("X", dates, o, h, l, c, v, dates[-2]))     # not today's reaction
+        self.assertIsNone(pp.d2_live(cand, cand["reactionClose"] - 0.5))            # below the result-day close
+        x = pp.d2_live(cand, cand["reactionClose"] + 1)
+        self.assertLessEqual(x["stop"], cand["stopBase"])
+        self.assertLessEqual(x["stop"], x["price"] - cand["atr"] + 1e-6)
+        c2 = list(c); c2[-1] = c2[-2] * 1.01                                         # +1%: under the 2% reaction
+        self.assertIsNone(pp.d2_candidate("X", dates, o, h, l, c2, v, dates[-1]))
+
+    def test_dv4_state_and_live_match_darvas_hit(self):
+        import pead_plus as pp
+        dates, o, h, l, c, v = self._bars()
+        o[-1] = c[-1] + 0.5                                                          # today red
+        st = pp.dv4_state("X", dates, o, h, l, c, v)
+        self.assertIsNotNone(st)
+        price = c[-1] * 1.05
+        q = {"open": c[-1], "high": price * 1.002, "low": c[-1] * 0.999, "price": price, "volume": 900_000}
+        x = pp.dv4_live(st, q, True)
+        self.assertIsNotNone(x)
+        # the same day appended to the bars passes darvas_hit (rules 1-7)
+        o2, h2, l2, c2, v2 = o + [q["open"]], h + [q["high"]], l + [q["low"]], c + [price], v + [q["volume"]]
+        self.assertTrue(pp.darvas_hit(o2, h2, l2, c2, v2, len(c2) - 1))
+        self.assertAlmostEqual(x["stop"], round(min(q["low"] * 0.995, price - pp._tr_mean(h2, l2, c2, len(c2) - 1)), 2), places=1)
+        self.assertIsNone(pp.dv4_live(st, q, False))                                 # NIFTY 500 under its 50 EMA
+        self.assertIsNone(pp.dv4_live(st, {**q, "volume": 400_000}, True))           # volume not above yesterday
+        self.assertIsNone(pp.dv4_live(st, {**q, "price": c[-1] * 1.03, "high": c[-1] * 1.031}, True))   # only +3%
+        o[-1] = c[-1] - 0.5                                                          # today green: no state
+        self.assertIsNone(pp.dv4_state("X", dates, o, h, l, c, v))
+
+    def test_peg_live(self):
+        import pead_plus as pp
+        q = {"open": 106.0, "price": 110.0, "high": 111.0, "low": 105.0, "volume": 3_500_000}
+        x = pp.peg_live(q, 100.0, 1_000_000)
+        self.assertEqual((x["gapPct"], x["stop"]), (6.0, 103.95))
+        self.assertIsNone(pp.peg_live({**q, "open": 104.0}, 100.0, 1_000_000))       # gap under 5%
+        self.assertIsNone(pp.peg_live({**q, "volume": 2_000_000}, 100.0, 1_000_000))  # under 3x volume
+        self.assertIsNone(pp.peg_live({**q, "price": 107.0}, 100.0, 1_000_000))      # lower half of the range
+        self.assertIsNone(pp.peg_live(q, None, 1_000_000))
+
+    def _page(self, regime="MIXED", asof="2026-12-04", positions=None):
+        import pead_plus as pp
+        dates, o, h, l, c, v = self._bars()
+        o[-1] = c[-1] + 0.5
+        st = pp.dv4_state("DVX", dates, o, h, l, c, v)
+        return {"market": {"regime": regime, "label": {"BULL": "Bull", "MIXED": "Mixed", "BEAR": "Bear"}[regime],
+                           "riskFactor": {"BULL": 1.5, "MIXED": 0.75, "BEAR": 0.0}[regime], "maxTrades": 8 if regime == "BULL" else 5},
+                "darvas": {"market": {"ok": True, "ema50": None}},
+                "buyBoard": {"asOf": asof, "d2": [], "dv4": [{**st, "sector": "Tech"}], "vol50": {"PEGX": 1_000_000}},
+                "items": [{"symbol": "PEGX", "reactionSession": "2026-12-05", "plus": {"sectorKey": "Banks"}}],
+                "positions": positions or []}, c[-1]
+
+    def test_board_rows_and_alerts(self):
+        import live_prices as lp
+        page, last = self._page()
+        price = last * 1.05
+        ohlc = {"DVX": {"open": last, "high": price * 1.002, "low": last * 0.999, "price": price, "volume": 900_000},
+                "PEGX": {"open": 106.0, "price": 110.0, "high": 111.0, "low": 105.0, "volume": 3_500_000}}
+        prices = {"PEGX": {"price": 110.0, "prevClose": 100.0}}
+        self.assertEqual(lp.board_symbols(page, "2026-12-05"), ["DVX", "PEGX"])
+        rows = lp.board_rows(page, ohlc, prices, "IDX", "2026-12-05")
+        self.assertEqual([r["kind"] for r in rows], ["peg", "dv4"])                   # the stronger setup first
+        self.assertEqual(rows[0]["problems"], [])
+        al = lp.board_alerts(page, rows)
+        self.assertEqual([a[0] for a in al], ["PEGX:peg", "DVX:dv4"])
+        self.assertIn("risk 0.75% of capital", al[0][2])
+        self.assertIn("Rule check: passes", al[0][2])
+        self.assertEqual(lp.board_rows(page, ohlc, prices, "IDX", "2026-12-04"), [])   # board made today = next session's
+        bear, _ = self._page("BEAR")
+        rows_b = lp.board_rows(bear, ohlc, prices, "IDX", "2026-12-05")
+        self.assertTrue(all("bear market (gauge): no new trades" in r["problems"] for r in rows_b))
+        self.assertEqual(lp.board_alerts(bear, rows_b), [])                           # no buy alerts in a bear market
+        full, _ = self._page(positions=[{"symbol": f"S{i}", "sector": "Banks"} for i in range(5)])
+        r_full = lp.board_rows(full, ohlc, prices, "IDX", "2026-12-05")
+        self.assertTrue(any("5 trades already open (limit 5)" in x for x in r_full[0]["problems"]))
+        self.assertTrue(any("in Banks" in x for x in r_full[0]["problems"]))
+        bull, _ = self._page("BULL", positions=[{"symbol": f"S{i}"} for i in range(5)])
+        self.assertFalse(any("already open" in x for r in lp.board_rows(bull, ohlc, prices, "IDX", "2026-12-05") for x in r["problems"]))
+
+    def test_board_alert_limit_and_buttons(self):
+        import live_prices as lp
+        import telegram_bot as tg
+        sent = {f"S{i}:dv4" for i in range(lp.MAX_BOARD_ALERTS)}
+        with mock.patch.object(tg, "send", return_value=True), mock.patch.object(tg, "configured", return_value=True):
+            self.assertEqual(lp.send_alerts([("NEW:peg", "t", "b", "high"), ("X:entry", "t", "b", "default")], sent, None), ["X:entry"])
+        self.assertEqual(tg.buttons_for("ABC:d2")[0][-1]["callback_data"], "bought|ABC|d2")
+        self.assertIn("#today", tg.buttons_for("ABC:peg")[0][0]["url"])
+        doc = {"positions": []}
+        msg = tg.apply_action(doc, "bought|ABC|dv4", 100.0, date(2026, 12, 5), {"sl": 95.0})
+        self.assertIn("Recorded", msg)
+        self.assertEqual((doc["positions"][0]["strategy"], doc["positions"][0]["entryKind"]), ("DARVAS", "DV4"))
+        doc = {"positions": []}
+        tg.apply_action(doc, "bought|ABC|peg", 100.0, date(2026, 12, 5), {"sl": 95.0})
+        self.assertNotIn("strategy", doc["positions"][0])
+
+    def test_waiting_entry_alerts_follow_the_regime(self):
+        import live_prices as lp
+        it = {"symbol": "W", "plus": {"plan": {"signal": "ENTRY_PULLBACK", "entry": 100.0, "sl": 95.0, "regimeFactor": 0.5},
+                                      "grade": {"tier": "A", "score": 80}, "liquidity": {"pass": True}}}
+        page = {"items": [it], "positions": [], "market": {"regime": "MIXED", "label": "Mixed", "riskFactor": 0.75, "maxTrades": 5}}
+        out = lp.alerts_for(page, {"W": {"price": 100.5}})
+        self.assertIn("MIXED MARKET: half size", out[0][2])
+        it["plus"]["plan"]["regimeBlock"] = True
+        self.assertEqual(lp.alerts_for(page, {"W": {"price": 100.5}}), [])
+        self.assertEqual(lp.regime_problems({"market": {"regime": "BEAR"}}), ["bear market (gauge): no new trades"])
+        self.assertEqual(lp.regime_problems({"regime": {"label": "RISK-OFF"}}), ["market is risk-off: half size at most"])
+        self.assertEqual(lp.max_trades({"market": {"maxTrades": 8}}), 8)
+
+    def test_engine_and_page_wiring(self):
+        import pead_plus as pp
+        root = __import__("pathlib").Path(pp.__file__).parent
+        src = (root / "pead_v2.py").read_text()
+        self.assertIn('"market": (darvas or {}).get("gauge")', src)
+        self.assertIn('"buyBoard": (darvas or {}).get("buyBoard")', src)
+        self.assertIn("pead_plus.regime_size(items", src)
+        self.assertIn("notify_gauge_change(intel_payload.get(\"market\"))", src)
+        js = (root / "intelligence.js").read_text()
+        self.assertIn("today: viewToday", js)
+        html = (root / "index.html").read_text()
+        self.assertIn('data-tab="today"', html)
+        self.assertEqual(html, (root / "intelligence.html").read_text())

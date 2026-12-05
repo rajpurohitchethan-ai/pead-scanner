@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.108"
+MODULE_VERSION = "2.9.109"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -3488,6 +3488,230 @@ EARLY_DV_MAX_RISK_PCT = 6.0
 EARLY_MIN_TURNOVER_CR = 5.0
 EARLY_COST_PCT = 0.25
 EARLY_KINDS = {"PEAD_DAY0": "PEAD: result-day close", "PEAD_DAY1": "PEAD: day-2 close", "DV_4PCT": "Darvas: the 4% day"}
+
+
+# ---------------------------------------------------------------------------
+# 2.9.109 (owner, 5 Dec: "yes to all"): market gauge, "Today's buys" board, regime sizing, bull-market playbook.
+# 8-year study (2019-26): PEAD as it trades made +0.52R a trade when 60%+ of liquid stocks were above their 50-day
+# average and +0.06R in mixed markets; one account with the early entries made +25% a year (worst fall 19%) vs +11%
+# (33%) for the old rules; sizing 1.5% / 0.75% / no new trades by regime: +26.5%, 2024-26 +19% a year.
+# ---------------------------------------------------------------------------
+GAUGE_BULL_ABOVE50 = 55.0                      # % of liquid Rs 1,000 Cr+ stocks above their 50-day average
+GAUGE_RISK_FACTOR = {"BULL": 1.5, "MIXED": 0.75, "BEAR": 0.0}    # x the risk per trade set on the page (1% default)
+GAUGE_MAX_TRADES = {"BULL": 8, "MIXED": 5, "BEAR": 5}            # BEAR: no new trades; open ones are still managed
+PEAD_WAIT_FACTOR = {"BULL": 1.5, "MIXED": 0.5, "BEAR": 0.0}      # the waiting PEAD entries (pullback / breakout plans):
+                                                                 # full playbook size in a bull market, half the normal
+                                                                 # size in a mixed one (+0.06R a trade there), none in a bear
+GAUGE_LABEL = {"BULL": "Bull", "MIXED": "Mixed", "BEAR": "Bear"}
+
+
+def breadth_acc() -> dict[str, dict[str, float]]:
+    return {}
+
+
+def breadth_add(acc: dict[str, dict[str, float]], dates: list[str], o, h, l, c, v, last: int = 11) -> None:
+    """Adds one stock's last `last` sessions to the breadth counts (per date: liquid, up4, dn4, above50, hi, lo)."""
+    n = len(c)
+    for k in range(max(1, n - last), n):
+        if None in (c[k], c[k - 1], v[k], v[k - 1]) or c[k - 1] < 20:
+            continue
+        to = _turnover_cr(c, v, k - 1)
+        if to is None or to < EARLY_MIN_TURNOVER_CR:
+            continue
+        a = acc.setdefault(dates[k], {"liquid": 0, "up4": 0, "dn4": 0, "above50": 0, "hi": 0, "lo": 0, "with50": 0})
+        a["liquid"] += 1
+        r = c[k] / c[k - 1] - 1
+        if r >= 0.04 and v[k] > v[k - 1]:
+            a["up4"] += 1
+        if r <= -0.04 and v[k] > v[k - 1]:
+            a["dn4"] += 1
+        if k >= 49 and None not in c[k - 49:k + 1]:
+            a["with50"] += 1
+            a["above50"] += c[k] > sum(c[k - 49:k + 1]) / 50
+        if k >= 250:
+            hs = [x for x in h[k - 250:k] if x is not None]
+            ls = [x for x in l[k - 250:k] if x is not None]
+            if hs and c[k] >= max(hs):
+                a["hi"] += 1
+            if ls and c[k] <= min(ls):
+                a["lo"] += 1
+
+
+def market_gauge(acc: dict[str, dict[str, float]], index_dates: list[str], index_closes: list[float],
+                 base_risk_pct: float = 1.0) -> dict[str, Any] | None:
+    """BULL: NIFTY 500 above its 200-day and 50-day averages and 55%+ of liquid stocks above their 50-day;
+    BEAR: the index under both averages; MIXED otherwise (the 8-year study's definition)."""
+    days = sorted(d for d, a in acc.items() if a["liquid"] >= 100)
+    if not days or len(index_closes) < 200:
+        return None
+    day = days[-1]
+    a = acc[day]
+    k = max((i for i, d in enumerate(index_dates) if str(d)[:10] <= day), default=None)
+    if k is None or k < 199:
+        return None
+    close = index_closes[k]
+    e50 = _ema_series(index_closes[:k + 1], 50)[-1]
+    s200 = sum(index_closes[k - 199:k + 1]) / 200
+    above50 = a["above50"] / a["with50"] * 100 if a["with50"] else None
+    last10 = days[-10:]
+    up10, dn10 = sum(acc[d]["up4"] for d in last10), sum(acc[d]["dn4"] for d in last10)
+    hi10, lo10 = sum(acc[d]["hi"] for d in last10), sum(acc[d]["lo"] for d in last10)
+    ab_e, ab_s = close > e50, close > s200
+    if ab_e and ab_s and above50 is not None and above50 >= GAUGE_BULL_ABOVE50:
+        reg = "BULL"
+    elif not ab_e and not ab_s:
+        reg = "BEAR"
+    else:
+        reg = "MIXED"
+    need = []
+    if reg != "BULL":
+        if not ab_s:
+            need.append(f"the NIFTY 500 back above its 200-day average ({s200:,.0f})")
+        if not ab_e:
+            need.append(f"the NIFTY 500 back above its 50-day EMA ({e50:,.0f})")
+        if above50 is None or above50 < GAUGE_BULL_ABOVE50:
+            need.append(f"{GAUGE_BULL_ABOVE50:.0f}% of stocks above their 50-day average (now {above50:.0f}%)" if above50 is not None
+                        else f"{GAUGE_BULL_ABOVE50:.0f}% of stocks above their 50-day average")
+    risk = round(base_risk_pct * GAUGE_RISK_FACTOR[reg], 2)
+    note = {"BULL": "Breakouts and result moves work best now: full size, up to 8 trades, let winners run.",
+            "MIXED": "Some setups work, many fail: smaller size, 5 trades at most, the early entries first.",
+            "BEAR": "Most breakouts fail: no new trades; manage the open ones."}[reg]
+    return {"asOf": day, "regime": reg, "label": GAUGE_LABEL[reg], "riskFactor": GAUGE_RISK_FACTOR[reg], "riskPct": risk,
+            "maxTrades": GAUGE_MAX_TRADES[reg], "newTrades": reg != "BEAR", "peadWaitFactor": PEAD_WAIT_FACTOR[reg],
+            "above50Pct": _r2(above50), "liquid": a["liquid"], "up4_10d": up10, "dn4_10d": dn10,
+            "ratio10": _r2(up10 / max(dn10, 1)), "highs10d": hi10, "lows10d": lo10,
+            "index": {"close": _r2(close), "ema50": _r2(e50), "sma200": _r2(s200), "aboveEma50": ab_e, "aboveSma200": ab_s},
+            "note": note, "toBull": need, "bullAbove50": GAUGE_BULL_ABOVE50}
+
+
+def regime_size(items: list[dict[str, Any]], gauge: dict[str, Any] | None) -> int:
+    """The waiting PEAD plans (entry and stop set) carry the market's size: plan.regime, plan.regimeFactor (x the risk
+    per trade set on the page: 1.5 bull, 0.5 mixed, 0 bear) and plan.regimeBlock in a bear market. sizeFraction (RS
+    half, starter) is left as it is; the page multiplies both. Returns how many plans got a factor below 1."""
+    if not gauge or gauge.get("regime") not in PEAD_WAIT_FACTOR:
+        return 0
+    reg = gauge["regime"]
+    f = PEAD_WAIT_FACTOR[reg]
+    n = 0
+    for it in items:
+        plan = ((it.get("plus") or {}).get("plan")) or {}
+        if _num(plan.get("entry")) is None or _num(plan.get("sl")) is None:
+            continue
+        plan.update(regime=reg, regimeFactor=f, regimeBlock=f == 0)
+        n += f < 1
+    return n
+
+
+def gauge_alert(prev: str | None, gauge: dict[str, Any] | None) -> tuple[str, str, str] | None:
+    """(title, body, prio) when the market gauge moves to another regime (none on the first reading)."""
+    if not gauge or not prev or prev == gauge.get("regime"):
+        return None
+    reg = gauge["regime"]
+    a50 = gauge.get("above50Pct")
+    facts = (f"{a50:.0f}% of liquid stocks above their 50-day average; " if a50 is not None else "") + \
+        f"NIFTY 500 {'above' if gauge['index']['aboveSma200'] else 'below'} its 200-day and " \
+        f"{'above' if gauge['index']['aboveEma50'] else 'below'} its 50-day EMA."
+    body = {"BULL": "Bull market: risk 1.5% a trade, up to 8 trades; the PEAD waiting entries are back at full size. ",
+            "MIXED": "Mixed market: risk 0.75% a trade on the three early entries, the PEAD waiting entries at half size, "
+                     "5 trades at most. ",
+            "BEAR": "Bear market: no new trades. Manage the open ones with their stops. "}[reg] + facts
+    return f"Market gauge: {GAUGE_LABEL[prev] if prev in GAUGE_LABEL else prev} -> {GAUGE_LABEL[reg]}", body, \
+        "high" if reg == "BEAR" or prev == "BEAR" else "default"
+
+
+def d2_candidate(symbol: str, dates: list[str], o, h, l, c, v, reaction_day: str) -> dict[str, Any] | None:
+    """Tomorrow's PEAD day-2 entry when today (the last bar) was the result-reaction day: +2%+, within 10% of the
+    52-week high, liquid. Bought tomorrow at 3:15-3:25 pm if the price holds at or above today's close."""
+    if not dates or dates[-1] != reaction_day:
+        return None
+    r = len(c) - 1
+    if r < 21 or None in (c[r], c[r - 1], h[r], l[r]) or c[r - 1] <= 0:
+        return None
+    react = (c[r] / c[r - 1] - 1) * 100
+    to = _turnover_cr(c, v, r - 1)
+    hi = max((x for x in h[max(0, r - 249):r + 1] if x is not None), default=None)
+    below = (1 - c[r] / hi) * 100 if hi else None
+    atr = _tr_mean(h, l, c, r)
+    if react < EARLY_MIN_REACT_PCT or to is None or to < EARLY_MIN_TURNOVER_CR or c[r - 1] < 20 or below is None \
+            or below > NEAR_HIGH_PCT or not atr:
+        return None
+    return {"symbol": symbol, "kind": "D2", "reactionDate": reaction_day, "reactionClose": _r2(c[r]), "reactionLow": _r2(l[r]),
+            "stopBase": _r2(l[r] * 0.99), "atr": _r2(atr), "reactPct": _r2(react), "belowHighPct": _r2(max(0.0, below)),
+            "stopAtClose": _r2(min(l[r] * 0.99, c[r] - atr)), "riskAtClosePct": _r2((c[r] - min(l[r] * 0.99, c[r] - atr)) / c[r] * 100)}
+
+
+def d2_live(cand: dict[str, Any], price: float | None) -> dict[str, Any] | None:
+    if price is None or price < cand["reactionClose"]:
+        return None
+    stop = min(cand["stopBase"], price - cand["atr"])
+    risk = (price - stop) / price * 100
+    if not 0 < risk <= EARLY_PEAD_MAX_RISK_PCT:
+        return None
+    return {"price": _r2(price), "stop": _r2(stop), "riskPct": _r2(risk)}
+
+
+def dv4_state(symbol: str, dates: list[str], o, h, l, c, v) -> dict[str, Any] | None:
+    """A stock that can give the Darvas 4% day TOMORROW: today red or flat, Stage 2, liquid. The live check needs only
+    tomorrow's candle (dv4_live repeats the 4% screen and the Stage 2 test with tomorrow's price)."""
+    n = len(c)
+    i = n - 1
+    if n < 222 or None in c[i - 220:] or None in (o[i], h[i], l[i], v[i]) or c[i] < 20 or c[i] > o[i]:
+        return None
+    s50, s150 = sum(c[i - 49:i + 1]) / 50, sum(c[i - 149:i + 1]) / 150
+    s200, s200p = sum(c[i - 199:i + 1]) / 200, sum(c[i - 219:i - 19]) / 200
+    if not (c[i] > s50 > s150 > s200 and s200 > s200p):
+        return None
+    to, atr = _turnover_cr(c, v, i), _tr_mean(h, l, c, i)
+    if to is None or to < EARLY_MIN_TURNOVER_CR or not atr:
+        return None
+    hs = [x for x in h[i - 19:i + 1] if x is not None]
+    trs = [max(h[k] - l[k], abs(h[k] - c[k - 1]), abs(l[k] - c[k - 1])) for k in range(i - 12, i + 1)
+           if None not in (h[k], l[k], c[k - 1])]
+    return {"symbol": symbol, "kind": "DV4", "asOf": dates[i], "prevClose": c[i], "prevVolume": v[i],
+            "hi20": max(hs), "sum49": round(sum(c[i - 48:i + 1]), 4), "sum149": round(sum(c[i - 148:i + 1]), 4),
+            "sum199": round(sum(c[i - 198:i + 1]), 4), "s200prev": round(sum(c[i - 218:i - 18]) / 200, 4),
+            "atr": _r2(atr), "tr13": round(sum(trs), 4), "trN": len(trs)}
+
+
+def dv4_live(st: dict[str, Any], q: dict[str, Any], market_ok: bool | None) -> dict[str, Any] | None:
+    """Today's candle so far against the 4% screen (rules 1-7) + Stage 2; the buy is at the close (3:15-3:25 pm)."""
+    price, hi, lo, vol = _num(q.get("price")), _num(q.get("high")), _num(q.get("low")), _num(q.get("volume"))
+    if None in (price, hi, lo, vol) or market_ok is False:
+        return None
+    s50, s150, s200 = (st["sum49"] + price) / 50, (st["sum149"] + price) / 150, (st["sum199"] + price) / 200
+    ok = (price >= st["prevClose"] * 1.04 and vol > st["prevVolume"] and vol > 100000
+          and price >= hi - (hi - lo) * 0.25 and price >= st["hi20"] and price > s50
+          and price > s50 > s150 > s200 and s200 > st["s200prev"] and hi - lo >= 0.01 * price)
+    if not ok:
+        return None
+    tr = max(hi - lo, abs(hi - st["prevClose"]), abs(lo - st["prevClose"]))
+    atr = (st["tr13"] + tr) / (st["trN"] + 1) if st.get("trN") else st["atr"]   # the 14-day ATR including today
+    stop = min(lo * 0.995, price - atr)
+    risk = (price - stop) / price * 100
+    if not 0 < risk <= EARLY_DV_MAX_RISK_PCT:
+        return None
+    return {"price": _r2(price), "stop": _r2(stop), "riskPct": _r2(risk), "upPct": _r2((price / st["prevClose"] - 1) * 100),
+            "halfTarget": _r2(price + DARVAS_HALF_AT_R * (price - stop))}
+
+
+PEG_GAP_PCT, PEG_RVOL, PEG_MAX_RISK_PCT = 5.0, 3.0, 12.0
+
+
+def peg_live(q: dict[str, Any], prev_close: float | None, avg_volume: float | None) -> dict[str, Any] | None:
+    """Power earnings gap on the result-reaction day: opened 5%+ above the previous close, 3x+ its 50-day volume so
+    far, price in the upper half of the day's range; stop 1% under the day's low, risk <= 12%. 8 years: +0.78R a
+    trade, positive in every year 2019-2026 (the gap-up paper test's rule)."""
+    o, price, hi, lo, vol = (_num(q.get(k)) for k in ("open", "price", "high", "low", "volume"))
+    if None in (o, price, hi, lo, vol, prev_close, avg_volume) or prev_close <= 0 or avg_volume <= 0 or hi <= lo:
+        return None
+    gap = (o / prev_close - 1) * 100
+    if gap < PEG_GAP_PCT or vol < PEG_RVOL * avg_volume or (price - lo) / (hi - lo) < 0.5 or hi - lo < 0.01 * price:
+        return None
+    stop = lo * 0.99
+    risk = (price - stop) / price * 100
+    if not 0 < risk <= PEG_MAX_RISK_PCT:
+        return None
+    return {"price": _r2(price), "stop": _r2(stop), "riskPct": _r2(risk), "gapPct": _r2(gap), "rvol": _r2(vol / avg_volume)}
 
 
 def _tr_mean(h, l, c, i: int, n: int = 14) -> float | None:

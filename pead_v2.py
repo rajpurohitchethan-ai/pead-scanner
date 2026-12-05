@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.108"
+ENGINE_VERSION = "2.9.109"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -8687,8 +8687,8 @@ def event_nse_frame(event: dict[str, Any], days: list[dict[str, Any]], raw_root:
 
 
 DARVAS_PATH = MASTER_DIR / "darvas.json"
-DARVAS_REV = "2.9.105"  # a new rev re-runs the scan on the same close (2.9.89: rules v2; 2.9.96: next-session zone;
-                        # 2.9.105: the early-entry paper tests)
+DARVAS_REV = "2.9.109"  # a new rev re-runs the scan on the same close (2.9.89: rules v2; 2.9.96: next-session zone;
+                        # 2.9.105: the early-entry paper tests; 2.9.109: market gauge and tomorrow's buy board)
 EARLY_PATH = MASTER_DIR / "early_log.json"
 
 
@@ -8707,6 +8707,7 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
     early_log = (_eod_read(EARLY_PATH) or {}) if EARLY_PATH.exists() else {}     # 2.9.105 paper tests
     early_open = {r.get("symbol") for r in early_log.get("rows") or [] if not r.get("closed")}
     early_sigs, early_bars = [], {}
+    breadth, d2s, dv4s, vol50 = pead_plus.breadth_acc(), [], [], {}  # 2.9.109 gauge and buy board
     idx = load_index_cache()                                          # 2.9.89: NIFTY 500 above its 50 EMA
     mk = pead_plus.market_ok_by_date([str(x)[:10] for x in idx.get("dates") or []], idx.get("closes") or [])
     e50 = pead_plus._ema_series(idx.get("closes") or [], 50) if idx.get("closes") else []
@@ -8757,6 +8758,25 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
                 early_bars[it["symbol"]] = bars
         except Exception as exc:
             print(f"Early paper {it['symbol']}: {type(exc).__name__}: {exc}")
+        try:                                                          # 2.9.109 gauge and tomorrow's buy board
+            pead_plus.breadth_add(breadth, *bars)
+            d_, c_, v_ = bars[0], bars[4], bars[5]
+            to_ = pead_plus._turnover_cr(c_, v_, len(c_) - 1)
+            if to_ is not None and to_ >= pead_plus.EARLY_MIN_TURNOVER_CR and (c_[-1] or 0) >= 20:
+                vs_ = [x for x in v_[-50:] if x]
+                if len(vs_) >= 40:
+                    vol50[it["symbol"]] = round(sum(vs_) / len(vs_))
+            rd_ = str(it.get("reactionSession") or "")[:10]
+            if it.get("resultsReleased") and rd_ == d_[-1]:
+                d2_ = pead_plus.d2_candidate(it["symbol"], *bars, rd_)
+                if d2_:
+                    d2s.append({**d2_, "name": it.get("name"), "sector": (it.get("plus") or {}).get("sectorKey") or it.get("sector"),
+                                "eventId": it.get("eventId"), "grade": ((it.get("plus") or {}).get("grade") or {}).get("tier")})
+            st4_ = pead_plus.dv4_state(it["symbol"], *bars)
+            if st4_:
+                dv4s.append({**st4_, "sector": (it.get("plus") or {}).get("sectorKey") or it.get("sector")})
+        except Exception as exc:
+            print(f"Buy board {it['symbol']}: {type(exc).__name__}: {exc}")
     rs = pead_plus.darvas_sector_rs(heat)
     out = {"rev": DARVAS_REV, "asOf": latest, "provisional": prov, "at": iso_now(), "scanned": scanned, "seconds": round(time.time() - started),
            "sessions": [d["date"].isoformat() for d in days[-pead_plus.DARVAS_KEEP_SESSIONS:]],
@@ -8774,6 +8794,17 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
             json_dump_atomic(EARLY_PATH, early_log)
     except Exception as exc:
         print(f"Early paper skipped: {type(exc).__name__}: {exc}")
+    try:                                                    # 2.9.109 (owner, 5 Dec: "yes to all")
+        out["gauge"] = pead_plus.market_gauge(breadth, [str(x)[:10] for x in idx.get("dates") or []], idx.get("closes") or [])
+        out["buyBoard"] = {"asOf": latest, "d2": sorted(d2s, key=lambda r: r["riskAtClosePct"]), "dv4": dv4s, "vol50": vol50,
+                           "rules": {"d2MaxRisk": pead_plus.EARLY_PEAD_MAX_RISK_PCT, "dv4MaxRisk": pead_plus.EARLY_DV_MAX_RISK_PCT,
+                                     "pegMaxRisk": pead_plus.PEG_MAX_RISK_PCT, "pegGap": pead_plus.PEG_GAP_PCT,
+                                     "pegRvol": pead_plus.PEG_RVOL}}
+        g_ = out["gauge"] or {}
+        print(f"Market gauge: {g_.get('regime')} ({g_.get('above50Pct')}% above the 50-day, 4% ratio {g_.get('ratio10')}); "
+              f"buy board: {len(d2s)} day-2, {len(dv4s)} Darvas 4% candidates, {len(vol50)} liquid")
+    except Exception as exc:
+        print(f"Market gauge skipped: {type(exc).__name__}: {exc}")
     json_dump_atomic(DARVAS_PATH, out)
     print(f"Darvas radar: {len(rows)} stocks from {scanned} scanned in {out['seconds']}s (as of {latest})")
     return out
@@ -9407,6 +9438,19 @@ def notify_regime_change(regime: dict[str, Any] | None) -> None:
         json_dump_atomic(ALERT_STATE_PATH, state)
 
 
+def notify_gauge_change(gauge: dict[str, Any] | None) -> None:
+    """2.9.109: a phone message when the market gauge moves (bull / mixed / bear); remembered in alert_state.json."""
+    if not gauge or not gauge.get("regime"):
+        return
+    state = _eod_read(ALERT_STATE_PATH) or {} if ALERT_STATE_PATH.exists() else {}
+    msg = pead_plus.gauge_alert(state.get("gauge"), gauge)
+    if msg:
+        print(f"Gauge alert: {msg[0]} (sent: {notify_owner(*msg)})")
+    if state.get("gauge") != gauge["regime"]:
+        state.update(gauge=gauge["regime"], gaugeAt=iso_now())
+        json_dump_atomic(ALERT_STATE_PATH, state)
+
+
 def notify_system_health(health: dict[str, Any], regime: dict[str, Any] | None) -> None:
     """2.9.87: a phone message when the system breaks (and when it is fixed); see pead_plus.health_alert_step."""
     state = _eod_read(ALERT_STATE_PATH) or {} if ALERT_STATE_PATH.exists() else {}
@@ -9631,6 +9675,11 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
         darvas = darvas_scan(store, items, sector_heat)
     except Exception as exc:
         print(f"Darvas radar skipped: {type(exc).__name__}: {exc}")
+    try:                                                              # 2.9.109 PEAD waiting entries sized by the market
+        n_ = pead_plus.regime_size(items, (darvas or {}).get("gauge"))
+        print(f"Regime size: {((darvas or {}).get('gauge') or {}).get('regime')}, {n_} plans below full size")
+    except Exception as exc:
+        print(f"Regime size skipped: {type(exc).__name__}: {exc}")
     try:                                                              # 2.9.88 Darvas safety checks (every run)
         if darvas and darvas.get("rows"):
             nxt_dv = next_results_for(store, [r.get("symbol") for r in darvas["rows"]], now_ist().date())
@@ -9678,8 +9727,10 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
         "industryMovers": industry_movers,                             # 2.9.102
         "epPaper": ep_paper,                                           # 2.9.103
         "earlyPaper": (darvas or {}).get("earlyPaper"),                # 2.9.105
+        "market": (darvas or {}).get("gauge"),                         # 2.9.109 market gauge
+        "buyBoard": (darvas or {}).get("buyBoard"),                    # 2.9.109 tomorrow's buy board (live job checks it)
         "shadow": shadow,
-        "darvas": {k: v for k, v in darvas.items() if k != "earlyPaper"} if isinstance(darvas, dict) else darvas,
+        "darvas": {k: v for k, v in darvas.items() if k not in ("earlyPaper", "gauge", "buyBoard")} if isinstance(darvas, dict) else darvas,
         "positions": positions,
         "closedPositions": closed_positions(),                         # 2.9.28
         "closedSummary": pead_plus.closed_summary(closed_positions()),
@@ -9697,6 +9748,7 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
     json_dump_atomic(INTELLIGENCE_PATH, intel_payload, compact=True)
     try:                                                   # 2.9.69: push when the market turns risk-off (or back)
         notify_regime_change(intel_payload.get("regime"))
+        notify_gauge_change(intel_payload.get("market"))                # 2.9.109
         notify_system_health(health, intel_payload.get("regime"))        # 2.9.87
         notify_holding_risks(intel_payload.get("positions") or [])     # 2.9.87
     except Exception as exc:

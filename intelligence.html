@@ -398,6 +398,22 @@ details.dv-day table{margin-top:8px}
 .dv-px small.up{color:var(--gain)}.dv-px small.down{color:var(--loss)}
 .dv-sub{font-size:12.5px;color:var(--ink-2);margin-top:3px}
 @media (prefers-reduced-motion: reduce){ *{animation:none!important;transition:none!important} }
+/* 2.9.109: market gauge and Today tab */
+.gz-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}.gz-head h3{margin:0;font-size:22px;letter-spacing:-.01em}.gz-head .meta{margin:0}
+.gz-scale{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:12px 0 10px;max-width:420px}
+.gz-scale span{text-align:center;font-size:12.5px;font-weight:600;padding:5px 0;border-radius:6px;background:var(--sheet-2);color:var(--ink-3);border:1px solid var(--line-2)}
+.gz-scale span.on.on{background:var(--gain);color:#fff;border-color:transparent}.gz-scale span.on.mixed{background:var(--watch);color:#fff;border-color:transparent}.gz-scale span.on.off{background:var(--loss);color:#fff;border-color:transparent}
+.gz-means{font-size:15px;margin:6px 0 12px;max-width:70ch}
+.gz-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;margin:0 0 8px}
+.gz-fact{border:1px solid var(--line-2);border-radius:10px;padding:9px 11px;display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
+.gz-fact>span:first-child{flex:1 1 100%;font-size:12.5px;color:var(--ink-2)}.gz-fact>b{font-size:20px}.gz-fact .meta{margin:0}
+.gz-meter{position:relative;flex:1 1 100%;height:8px;border-radius:4px;background:var(--line-2);margin-top:6px}
+.gz-meter i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--ink-3)}.gz-meter i.on{background:var(--gain)}.gz-meter i.mixed{background:var(--watch)}.gz-meter i.off{background:var(--loss)}
+.gz-meter b{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink);transform:translateX(-1px)}
+.gz-tbl{width:100%;border-collapse:collapse;font-size:14px}.tscroll table.gz-tbl{min-width:0}
+.gz-tbl th,.gz-tbl td{padding:7px 10px;border-bottom:1px solid var(--line-2);text-align:left}.gz-tbl td:first-child{color:var(--ink-2)}
+.gz-tbl .gz-cur{background:var(--act-bg);font-weight:600}
+#today-board .dv-list{margin:8px 0}#today-board .dv-top .tag{margin-left:0}
 </style>
 </head>
 <body>
@@ -410,6 +426,7 @@ details.dv-day table{margin-top:8px}
   <p class="season" id="season"></p>
 
   <nav class="tabs" role="tablist" aria-label="Views">
+    <button class="tab" role="tab" data-tab="today" aria-selected="false">Today<span class="c" id="c-today"></span></button>
     <button class="tab" role="tab" data-tab="screen" aria-selected="true">Screener</button>
     <button class="tab" role="tab" data-tab="setups" aria-selected="false">Results<span class="c" id="c-setups"></span></button>
     <button class="tab" role="tab" data-tab="radar" aria-selected="false">Radar<span class="c" id="c-radar"></span></button>
@@ -457,6 +474,6 @@ details.dv-day table{margin-top:8px}
 
   <p class="foot" id="foot">A mechanical screen, not advice. Levels appear only when a rule-based setup exists; missing data shows as —, never as zero.</p>
 </main>
-<script src="intelligence.js?v=147"></script>
+<script src="intelligence.js?v=148"></script>
 </body>
 </html>
