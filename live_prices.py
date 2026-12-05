@@ -243,6 +243,14 @@ def darvas_problems(page: dict, r: dict, price: float | None) -> list[str]:
     return out
 
 
+def _lines(pos: dict) -> tuple[str, str]:
+    """2.9.105: the names of the half / rest lines (10 / 20 EMA; from +3R the 20 / 50 EMA)."""
+    hl = pos.get("halfLine") or "10 EMA"
+    rl = pos.get("restLine")
+    rl = f"{rl} / cost" if rl and rl not in ("cost", "stop") else (rl or "20 EMA / cost")
+    return hl, rl
+
+
 def close_summary(page: dict, prices: dict[str, dict]) -> tuple[str, str] | None:
     """2.9.77: one message after 3:30 pm with what the rule says on the closing price for every trade."""
     acts, holds = [], []
@@ -260,11 +268,12 @@ def close_summary(page: dict, prices: dict[str, dict]) -> tuple[str, str] | None
             (acts if tr is not None and price < tr else holds).append(
                 f"{'EXIT' if tr is not None and price < tr else 'Hold'}: {head} Darvas, 10 EMA trail {inr(tr)}")
             continue
+        hl, rl = _lines(pos)
         if pos.get("oneRHit"):
             if rest is not None and price < rest:
-                acts.append(f"SELL REST: {head} closed below {inr(rest)} (20 EMA / cost)")
+                acts.append(f"SELL REST: {head} closed below {inr(rest)} ({rl})")
             elif half is not None and price < half and not part and not pos.get("halfHit"):
-                acts.append(f"SELL HALF: {head} closed below the 10 EMA {inr(half)}; rest below {inr(rest)}")
+                acts.append(f"SELL HALF: {head} closed below the {hl} {inr(half)}; rest below {inr(rest)}")
             else:
                 holds.append(f"Hold: {head}, {'half sold, ' if part else ''}{'rest' if part else 'half'} below {inr(rest if part else half)}")
         else:
@@ -307,13 +316,14 @@ def alerts_for(page: dict, prices: dict[str, dict]) -> list[tuple[str, str, str,
                             f"Darvas trade {sym} {inr(price)} ({pnl:+.1f}%) reached +2R {inr(ht)}. The rule sells half here; the rest "
                             "keeps trailing the 10 EMA.", "default"))
             continue
+        hl, rl = _lines(pos)
         if pos.get("oneRHit"):
             if rest is not None and price < rest:
-                out.append((f"{sym}:rest", f"{sym} below {inr(rest)} (20 EMA / cost)",
+                out.append((f"{sym}:rest", f"{sym} below {inr(rest)} ({rl})",
                             f"{sym} {inr(price)} ({pnl:+.1f}%) is below {inr(rest)}. If it CLOSES below, the rule says sell everything left.", "high"))
             elif half is not None and price < half and not pos.get("halfHit"):
-                out.append((f"{sym}:half", f"{sym} below its 10 EMA {inr(half)}",
-                            f"{sym} {inr(price)} ({pnl:+.1f}%) is below the 10 EMA {inr(half)}. If it CLOSES below, the rule says sell half; the rest goes below {inr(rest) if rest else 'cost'}.", "default"))
+                out.append((f"{sym}:half", f"{sym} below its {hl} {inr(half)}",
+                            f"{sym} {inr(price)} ({pnl:+.1f}%) is below the {hl} {inr(half)}. If it CLOSES below, the rule says sell half; the rest goes below {inr(rest) if rest else 'cost'}.", "default"))
         else:
             if s0 is not None and price < s0:
                 out.append((f"{sym}:stop", f"{sym} below its stop {inr(s0)}",

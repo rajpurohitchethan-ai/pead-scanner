@@ -1224,8 +1224,10 @@ class DiscoveryBudgetTests(unittest.TestCase):
     def test_overdue_check_stops_at_its_cutoff(self):
         with mock.patch.object(p, "OVERDUE_CUTOFF_SEC", -1), \
                 mock.patch.object(p, "nse_result_listing") as listing:
+            # 2.9.105: the result date is relative to today (a fixed 20 Oct fell out of the 45-day window on 5 Dec)
+            rd = (p.now_ist().date() - __import__("datetime").timedelta(days=5)).isoformat()
             ev = {"eventId": "E", "period": {"end": "2026-09-30"}, "security": {"nseSymbol": "A"},
-                  "fields": {"result_date": {"value": "2026-10-20", "status": "OK"}}, "fetch": {}}
+                  "fields": {"result_date": {"value": rd, "status": "OK"}}, "fetch": {}}
             store = mock.Mock()
             store.value.side_effect = lambda e, f: (e["fields"].get(f) or {}).get("value")
             stats = p.check_overdue_filings([ev], store, mock.Mock())
@@ -5067,8 +5069,8 @@ class EdgeScoreTests(unittest.TestCase):
                                         "grade": {"tier": "A", "score": 90}, "liquidity": {"pass": True},
                                         "edge": pp_edge()}}
         out = lp.alerts_for({"positions": [], "items": [it]}, {"AAA": {"price": 101.0}})
-        self.assertIn("edge 2/5", out[0][1])                  # 2.9.103: the score is out of 5 (two more checks)
-        self.assertIn("Edge 2/5 (beats the NIFTY 500, risk 6% or less)", out[0][2])
+        self.assertIn("edge 2/6", out[0][1])                  # 2.9.103: out of 5; 2.9.105: out of 6 (52-week high)
+        self.assertIn("Edge 2/6 (beats the NIFTY 500, risk 6% or less)", out[0][2])
 
 
 def pp_edge():
@@ -5718,11 +5720,11 @@ class FamousTraderAdditionsTests(unittest.TestCase):
     def test_edge_five_checks_and_the_logged_three(self):
         import pead_plus as pp
         e = pp.edge_score(10, 5, 2.0, 100, 95, stage2=True, rev_qoq=3.0, pat_qoq=5.0)
-        self.assertEqual((e["score"], e["known"], e["of"]), (5, 5, 5))
+        self.assertEqual((e["score"], e["known"], e["of"]), (5, 5, 6))                  # 2.9.105: out of 6, 52w high unknown
         e = pp.edge_score(10, 5, 2.0, 100, 95, stage2=False, rev_qoq=3.0, pat_qoq=-1.0)
         self.assertEqual((e["score"], e["known"]), (3, 5))
         old = pp.edge_score(10, 5, 2.0, 100, 95)                                       # how logged entries are stamped
-        self.assertEqual((old["score"], old["known"], old["of"]), (3, 3, 5))
+        self.assertEqual((old["score"], old["known"], old["of"]), (3, 3, 6))
 
     def test_rs_size_halves_under_50_only(self):
         import pead_plus as pp
@@ -5763,7 +5765,9 @@ class FamousTraderAdditionsTests(unittest.TestCase):
         self.assertTrue(rows["WIN"]["replayed"])                                        # found after the day
         self.assertAlmostEqual(rows["WIN"]["stop"], 101.97, places=2)
         self.assertTrue(rows["LOSE"]["closed"]); self.assertLess(rows["LOSE"]["r"], -1)
-        self.assertTrue(rows["WIN"]["closed"]); self.assertGreater(rows["WIN"]["r"], 1)  # +1R, then out under the 20 EMA
+        # 2.9.105: WIN closed at 130 (+3.6R) so the trail widened to the 20 / 50 EMA: the drop to 115 sells half
+        # (below the 20 EMA) and the rest stays open above the 50 EMA (before 2.9.105 it was all out under the 20 EMA)
+        self.assertFalse(rows["WIN"].get("closed")); self.assertGreater(rows["WIN"]["r"], 1)
         self.assertEqual(view["summary"]["trades"], 2)
         again, _ = pp.ep_refresh(log, [win, lose], "2026-12-05")
         self.assertFalse(again)                                                         # closed rows are frozen
@@ -5872,3 +5876,162 @@ class BseFrameVolumeBasisTests(unittest.TestCase):
             p.replay_eod(store, budget_seconds=60)
             p.replay_eod(store, budget_seconds=60)
         self.assertEqual([c[0][1] for c in rb.call_args_list], [ev])
+
+
+class EightYearAdditionsTests(unittest.TestCase):
+    """2.9.105 (owner, 5 Dec: "go for 1 2 and 3"): the 52-week-high edge check, the +3R wide trail on the
+    PEAD exit, and the paper tests of the earlier entries (8-year backtest 2019-26, true result days)."""
+
+    # --- 1. sixth edge check -------------------------------------------------
+    def test_near_high_and_the_sixth_edge_check(self):
+        import pead_plus as pp
+        self.assertEqual(pp.near_high(95, 100), {"ok": True, "pct": 5.0})
+        self.assertEqual(pp.near_high(89, 100)["ok"], False)
+        self.assertEqual(pp.near_high(101, 100), {"ok": True, "pct": 0.0})         # a new high
+        self.assertIsNone(pp.near_high(None, 100)); self.assertIsNone(pp.near_high(95, None))
+        e = pp.edge_score(10, 5, 2.0, 100, 95, stage2=True, rev_qoq=3.0, pat_qoq=5.0, near=pp.near_high(95, 100))
+        self.assertEqual((e["score"], e["known"], e["of"]), (6, 6, 6))
+        self.assertEqual(e["checks"][-1]["key"], "nearHigh")
+        e = pp.edge_score(10, 5, 2.0, 100, 95, stage2=True, rev_qoq=3.0, pat_qoq=5.0, near=pp.near_high(80, 100))
+        self.assertEqual((e["score"], e["known"]), (5, 6))
+        self.assertIn("20.0% below the 52-week high", e["checks"][-1]["text"])
+        src = open(__import__("pathlib").Path(pp.__file__).with_name("pead_v2.py")).read()
+        self.assertIn('near=pead_plus.near_high(store.value(event, "last_price")', src)
+        self.assertIn('"high_52w_hl"', open(pp.__file__).read())
+
+    # --- 3. +3R wide trail -----------------------------------------------------
+    POS = {"symbol": "WIN", "entryDate": "2026-11-02", "entryPrice": 100.0, "stop": 95.0}
+
+    def item(self, close, e10, e20, e50, session):
+        return {"symbol": "WIN", "resultDayLow": 96.0, "priceContext": {"lastClose": close},
+                "plus": {"price": {"ema10": e10, "ema20": e20, "ema50": e50, "last_session": session}}}
+
+    def test_open_trade_trail_widens_at_3r(self):
+        import pead_plus as pp
+        v, st = pp.position_view(self.POS, self.item(107.0, 104.0, 102.0, 99.0, "2026-11-10"), None, date(2026, 11, 10))
+        self.assertEqual((v["status"], v["halfLine"], v["restLine"], v["threeR"]), ("TRAILING", "10 EMA", "20 EMA", 115.0))
+        self.assertIn("At +3R (115.00) the trail widens", v["note"])
+        v, st = pp.position_view(self.POS, self.item(116.0, 113.0, 110.0, 104.0, "2026-11-20"), st, date(2026, 11, 20))
+        self.assertTrue(v["threeRHit"]); self.assertTrue(v["wideTrail"])
+        self.assertEqual((v["halfStop"], v["restStop"], v["halfLine"], v["restLine"]), (110.0, 104.0, "20 EMA", "50 EMA"))
+        # back under the 10 EMA but above the 20 EMA: before 2.9.105 this sold half; now it holds
+        v, st = pp.position_view(self.POS, self.item(111.0, 113.5, 110.2, 104.5, "2026-11-23"), st, date(2026, 11, 23))
+        self.assertEqual(v["status"], "TRAILING")
+        v, st = pp.position_view(self.POS, self.item(109.0, 112.0, 110.0, 104.6, "2026-11-24"), st, date(2026, 11, 24))
+        self.assertEqual(v["status"], "SELL_HALF"); self.assertIn("below the 20 EMA 110.00", v["note"])
+        v, st = pp.position_view(self.POS, self.item(104.0, 110.0, 108.0, 104.7, "2026-11-25"), st, date(2026, 11, 25))
+        self.assertEqual(v["status"], "EXIT"); self.assertIn("the 50 EMA", v["note"])
+        # no 50 EMA known: the trail stays on the 10 / 20 EMA rather than guessing
+        v2, _ = pp.position_view(self.POS, self.item(116.0, 113.0, 110.0, None, "2026-11-20"), {"oneRHit": True, "peakClose": 116.0},
+                                 date(2026, 11, 20))
+        self.assertFalse(v2["wideTrail"]); self.assertEqual(v2["halfLine"], "10 EMA")
+
+    def test_simulated_exit_rule_uses_the_wide_trail(self):
+        import pead_plus as pp
+        from datetime import date as d_, timedelta as td
+        pad = [100.0] * 60
+        path = [100, 104, 108, 112, 117, 121, 124, 120, 118, 119, 121]        # +3R at 115, then a dip under the 10 EMA
+        closes = pad + [float(x) for x in path]
+        dates = [(d_(2026, 8, 1) + td(days=i)).isoformat() for i in range(len(closes))]
+        sim = pp.simulate_exit_rule(dates, closes, dates[60], 100.0, 95.0)
+        self.assertTrue(sim["open"]); self.assertIsNone(sim["exitOn"])            # the 20 / 50 EMA lines are far below
+        self.assertGreater(sim["r"], 3)
+        drop = closes + [100.5]                                                    # back to cost: all out
+        sim = pp.simulate_exit_rule(dates + ["2026-10-12"], drop, dates[60], 100.0, 95.0)
+        self.assertFalse(sim["open"]); self.assertEqual(sim["how"], "EMA50")
+
+    def test_live_alerts_name_the_lines(self):
+        import live_prices as lp
+        pos = {"symbol": "WIN", "entryPrice": 100.0, "initialStop": 95.0, "oneR": 105.0, "oneRHit": True,
+               "halfStop": 110.0, "restStop": 104.0, "halfLine": "20 EMA", "restLine": "50 EMA"}
+        out = lp.alerts_for({"positions": [pos], "items": []}, {"WIN": {"price": 108.0}})
+        self.assertIn("below its 20 EMA 110", out[0][1].replace(",", "").replace("₹", ""))
+        title, body = lp.close_summary({"positions": [pos]}, {"WIN": {"price": 103.0}})
+        self.assertIn("(50 EMA / cost)", body)
+        self.assertEqual(lp._lines({}), ("10 EMA", "20 EMA / cost"))
+
+    # --- 2. paper tests ---------------------------------------------------------
+    @staticmethod
+    def bars(n=240, react_at=None, react_pct=5.0, far=False):
+        """A steady uptrend; optionally a result reaction at index react_at."""
+        dates = [(date(2025, 12, 1) + __import__("datetime").timedelta(days=i)).isoformat() for i in range(n)]
+        c = [100 + i * 0.2 for i in range(n)]
+        if far:
+            c = [200 - i * 0.25 for i in range(n)]                                    # 25%+ under its 52-week high
+        o, h, l, v = [x - 0.2 for x in c], [x + 0.8 for x in c], [x - 0.8 for x in c], [500000.0] * n
+        if react_at is not None:
+            r = react_at
+            c[r] = c[r - 1] * (1 + react_pct / 100); o[r] = c[r - 1] * 1.01; h[r] = c[r] * 1.005; l[r] = c[r - 1] * 1.002
+            v[r] = 3000000.0
+            for k in range(r + 1, n):
+                c[k] = c[r] + (k - r) * 0.3; o[k], h[k], l[k] = c[k] - 0.2, c[k] + 0.8, c[k] - 0.8
+        return dates, o, h, l, c, v
+
+    def test_early_pead_entries(self):
+        import pead_plus as pp
+        d, o, h, l, c, v = self.bars(react_at=230)
+        sig = pp.early_pead_signals("ABC", d, o, h, l, c, v, d[230])
+        self.assertEqual([s_["kind"] for s_ in sig], ["PEAD_DAY0", "PEAD_DAY1"])
+        s0 = sig[0]
+        self.assertEqual((s0["date"], s0["entry"]), (d[230], round(c[230], 2)))
+        self.assertLessEqual(s0["stop"], round(l[230] * 0.99, 2))
+        self.assertLessEqual(s0["riskPct"], 10)
+        self.assertEqual(sig[1]["date"], d[231])
+        self.assertEqual(pp.early_pead_signals("ABC", d, o, h, l, c, v, "2030-01-01"), [])      # session not traded yet
+        d2, o2, h2, l2, c2, v2 = self.bars(react_at=230, react_pct=1.0)
+        self.assertEqual(pp.early_pead_signals("ABC", d2, o2, h2, l2, c2, v2, d2[230]), [])     # under +2%
+        d3, o3, h3, l3, c3, v3 = self.bars(react_at=230, far=True)
+        self.assertEqual(pp.early_pead_signals("ABC", d3, o3, h3, l3, c3, v3, d3[230]), [])     # 25% under the 52-week high
+
+    def test_early_darvas_entry_and_exit(self):
+        import pead_plus as pp
+        d, o, h, l, c, v = self.bars(n=260)
+        i = 245                                            # red day, then a 4% day at a 20-day high on more volume
+        o[i - 1], c[i - 1] = c[i - 2] + 0.3, c[i - 2]
+        h[i - 1], l[i - 1] = o[i - 1] + 0.2, c[i - 1] - 0.4
+        c[i] = c[i - 1] * 1.045; o[i] = c[i - 1] * 1.005; h[i] = c[i] * 1.004; l[i] = c[i - 1] * 0.998; v[i] = 900000.0
+        for k in range(i + 1, 260):
+            c[k] = c[i] + (k - i) * 0.25; o[k], h[k], l[k] = c[k] - 0.2, c[k] + 0.6, c[k] - 0.6
+        mk = {x: True for x in d}
+        sig = pp.early_darvas_signals("DV", d, o, h, l, c, v, mk, since=d[0])
+        self.assertEqual([(s_["kind"], s_["date"]) for s_ in sig], [("DV_4PCT", d[i])])
+        self.assertLessEqual(sig[0]["riskPct"], 6)
+        self.assertEqual(pp.early_darvas_signals("DV", d, o, h, l, c, v, {}, since=d[0]), [])  # market weak
+        sim = pp.darvas_exit_sim(d, h, c, d[i], sig[0]["entry"], sig[0]["stop"])
+        self.assertTrue(sim["open"])
+        c2 = c[:] + [sig[0]["stop"] - 1]; h2 = h[:] + [c2[-1] + 1]
+        sim = pp.darvas_exit_sim(d + ["2026-09-01"], h2, c2, d[i], sig[0]["entry"], sig[0]["stop"])
+        self.assertFalse(sim["open"])
+
+    def test_early_refresh_logs_replays_and_freezes(self):
+        import pead_plus as pp
+        d, o, h, l, c, v = self.bars(react_at=230)
+        d = [(date(2026, 3, 1) + __import__("datetime").timedelta(days=k)).isoformat() for k in range(len(c))]
+        bars = (d, o, h, l, c, v)
+        sig = pp.early_pead_signals("ABC", d, o, h, l, c, v, d[230])
+        self.assertTrue(all(s_["date"] >= pp.EARLY_SINCE for s_ in sig))
+        log = {}
+        changed, view = pp.early_refresh(log, sig, {"ABC": bars}, "2026-12-05")
+        self.assertTrue(changed)
+        g = view["kinds"]["PEAD_DAY0"]
+        self.assertEqual((g["trades"], g["live"]), (1, 0))                                     # replayed back-fill
+        self.assertTrue(g["rows"][0]["replayed"]); self.assertIsNotNone(g["rows"][0]["r"])
+        again, _ = pp.early_refresh(log, sig, {"ABC": bars}, "2026-12-05")
+        self.assertFalse(again)                                                                 # nothing new, same bars
+        # one open Darvas paper trade per stock: a second 4% day while the first is open is skipped
+        dv = [{"symbol": "DV", "kind": "DV_4PCT", "date": "2026-11-02", "entry": 100.0, "stop": 95.0, "riskPct": 5.0},
+              {"symbol": "DV", "kind": "DV_4PCT", "date": "2026-11-05", "entry": 104.0, "stop": 99.0, "riskPct": 4.8}]
+        log2 = {}
+        pp.early_refresh(log2, dv, {}, "2026-11-05")
+        self.assertEqual([r["date"] for r in log2["rows"]], ["2026-11-02"])
+
+    def test_engine_and_page_wiring(self):
+        import pead_plus as pp
+        root = __import__("pathlib").Path(pp.__file__).parent
+        src = (root / "pead_v2.py").read_text()
+        self.assertIn("pead_plus.early_refresh(early_log, early_sigs, early_bars", src)
+        self.assertIn('"earlyPaper": (darvas or {}).get("earlyPaper")', src)
+        self.assertIn('DARVAS_REV = "2.9.105"', src)
+        js = (root / "intelligence.js").read_text()
+        self.assertIn("${earlyPaper(['PEAD_DAY0', 'PEAD_DAY1'])}", js)
+        self.assertIn("${earlyPaper(['DV_4PCT'])}", js)

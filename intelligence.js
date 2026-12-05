@@ -239,7 +239,7 @@
   function edgeLine(e) {
     if (!e) return '';
     const mark = c => c.ok === true ? '<b class="up">✓</b>' : c.ok === false ? '<b class="down">✗</b>' : '<b>?</b>';
-    return `<p class="meta smart"><span class="tag ${edgeTone(e)}">Edge ${e.score}/${edgeOf(e)}</span> ${e.checks.map(c => `${mark(c)} ${esc(c.text)}`).join(' · ')}. <span class="meta">First three checks: this season entries with 2+ won 69% (+1.3R at 10 sessions), 3 of 3 won 86%; 0 of 3 lost. Added 4 Dec from the famous-trader backtest: Stage 2 trend template (logged entries +1.05R vs +0.55R) and revenue and profit both up on the last quarter (+0.46R vs +0.11R). Display only.</span></p>`;
+    return `<p class="meta smart"><span class="tag ${edgeTone(e)}">Edge ${e.score}/${edgeOf(e)}</span> ${e.checks.map(c => `${mark(c)} ${esc(c.text)}`).join(' · ')}. <span class="meta">First three checks: this season entries with 2+ won 69% (+1.3R at 10 sessions), 3 of 3 won 86%; 0 of 3 lost. Added 4 Dec from the famous-trader backtest: Stage 2 trend template (logged entries +1.05R vs +0.55R) and revenue and profit both up on the last quarter (+0.46R vs +0.11R). Added 5 Dec from the 8-year backtest (2019-26, true result days): within 10% of the 52-week high (+0.43R a trade vs +0.17R for stocks 25%+ below it). Display only.</span></p>`;
   }
   function handsTag(h) {
     if (!h || !HANDS[h.label]) return '';
@@ -436,7 +436,7 @@
     const levels = num(plan.entry) !== null ? `<div class="levels">
         ${lv('Entry above', inr(plan.entry), 'e')}${lv('Stop loss', inr(plan.sl), 's')}
         ${lv('Risk', pct(plan.riskPct).replace('+', ''))}${lv('Trail swing / position', `${inr(plan.tslSwing, 0)} / ${inr(plan.tslPosition, 0)}`)}
-      </div><p class="qty">The stop stands until a close at +1R, then moves to cost. After that: sell half on a close below the 10 EMA and the rest on a close below the 20 EMA.</p>${sizing(plan)}${pretradeBlock(it)}` : '';
+      </div><p class="qty">The stop stands until a close at +1R, then moves to cost. After that: sell half on a close below the 10 EMA and the rest on a close below the 20 EMA; from a close at +3R the lines are the 20 EMA (half) and the 50 EMA (rest).</p>${sizing(plan)}${pretradeBlock(it)}` : '';
     const reasons = (it.reasons || []).slice(0, 6), risks = (it.risks || []).slice(0, 6);
     const links = p.links || {};
     const linkHtml = [['screener', 'Screener'], ['tradingview', 'TradingView'], ['nse', 'NSE'], ['bse', 'BSE']]
@@ -664,9 +664,28 @@
     return copyBar(rest, 'radar') + `<p class="note">Ranked best to worst for taking only a few trades: how ready the setup is, earnings quality, risk from today's price to the stop, the reaction and where the result day closed, distance from the 52-week high, climax volume, run-up before the result, volume since, strength against its sector index, sector favour and red flags. ${nA ? `<b>${nA} in the top group.</b>` : '<b>Nothing in the top group right now: waiting is fine.</b>'} Tap a row for the full card. A ranking to help you choose, not a rule.</p>
       ${['A', 'B', 'C', 'D'].map(sect).join('')}
       ${held.length ? `<h3 class="radar-sub">Already in your trades <span class="meta">(${held.length})</span></h3><div class="ledger">${held.map(radarRow).join('')}</div>` : ''}
-      ${epPaper()}`;
+      ${epPaper()}${earlyPaper(['PEAD_DAY0', 'PEAD_DAY1'])}`;
   }
   // 2.9.103 (owner, 4 Dec: "the gap-up result-day entry on paper only"): Qullamaggie / Stockbee's Episodic Pivot
+  // 2.9.105 (owner, 5 Dec: "go for 1 2 and 3"): paper tests of the earlier entries from the 8-year backtest.
+  function earlyPaper(kinds) {
+    const ep = S.data.earlyPaper;
+    if (!ep || !ep.kinds) return '';
+    const R = v => num(v) === null ? '—' : `${num(v) > 0 ? '+' : ''}${num(v).toFixed(2)}R`, ru = ep.rules || {};
+    const about = { PEAD_DAY0: `Bought at the result-reaction day's close (in practice 3:15-3:25 pm) when it closed +${ru.minReactPct}% or more and within ${ru.nearHighPct}% of its 52-week high; stop 1% under that day's low (at least one day's average range), risk at most ${ru.peadMaxRiskPct}%; your exit rule with the +3R wide trail. 8-year backtest: +0.64R a trade, positive in every year 2019-2026.`,
+      PEAD_DAY1: `The same result, bought on day 2's close when it holds at or above the reaction close. 8-year backtest: +0.68R a trade, 59% won.`,
+      DV_4PCT: `Bought at the close of the 4% screen day itself instead of waiting for the 10 EMA pullback: Stage 2, NIFTY 500 above its 50 EMA, stop under the day's low (at least one day's average range), risk at most ${ru.dvMaxRiskPct}%; Darvas v2 exit (half at +2R, 10 EMA trail after +0.5R). 8-year backtest: +0.34R a trade vs +0.20R for the pullback entry; as a portfolio +20% a year vs +12.6%.` };
+    const row = r => `<div class="dv-row"><div class="dv-top"><b class="dv-name">${esc(r.symbol)}</b><span class="meta">${dt(r.date)}${r.replayed ? ' · replayed' : ' · live'}</span><span class="dv-px n ${cls(r.r)}">${R(r.r)}</span></div>
+      <div class="dv-sub">${r.kind === 'DV_4PCT' ? `4% day${num(r.gapPct) !== null ? `, opened ${pct(r.gapPct)}` : ''}` : `Result day ${pct(r.reactPct)}, ${num(r.belowHighPct) !== null ? num(r.belowHighPct).toFixed(1) + '% under the 52-week high' : ''}`} · bought ${inr(r.entry)}, stop ${inr(r.stop)} (${num(r.riskPct) !== null ? num(r.riskPct).toFixed(1) : '—'}%) · ${r.closed ? (r.how === 'STOP' ? 'stopped' : 'closed') + (r.exitOn ? ' ' + dt(r.exitOn) : '') : `open, last ${inr(r.last)}`}${r.halfOn ? ` · half sold ${dt(r.halfOn)}` : ''}</div></div>`;
+    return kinds.map(k => {
+      const g = ep.kinds[k];
+      if (!g) return '';
+      return `<details class="td"><summary>Paper test: ${esc(g.label)} (${g.trades} trades, ${R(g.totalR)})</summary>
+        <p class="note">${about[k] || ''} Paper only, no alerts: it does not change ${k === 'DV_4PCT' ? 'Darvas' : 'PEAD'}. ${ep.costPct}% costs.</p>
+        <p class="meta">Since ${dt(ep.since)}: ${g.trades} trades (${g.closed} closed, ${g.open} open), ${g.won} up, total <b class="${cls(g.totalR)}">${R(g.totalR)}</b>, average ${R(g.avgR)}, median ${R(g.medianR)}; ${g.live} logged on the day ("live"), the rest replayed from this season.</p>
+        <div class="dv-list">${(g.rows || []).map(row).join('') || '<p class="meta">No trade yet.</p>'}</div></details>`;
+    }).join('');
+  }
   function epPaper() {
     const ep = S.data.epPaper;
     if (!ep || !ep.summary) return '';
@@ -691,7 +710,7 @@
     const capPct = num(store.get('pcap', 15)) ?? 15, byCap = cap ? Math.floor(cap * capPct / 100 / e) : 0;   // one trade never above the PEAD budget
     const qty = Math.min(byRisk, byCap);
     const size = qty >= 1 ? `<br><span class="meta">Size: <b>${qty.toLocaleString('en-IN')} shares</b>${pl.stage === 'STARTER' ? ' (starter 1/3)' : ''}${pl.rsHalf ? ` (half size: RS ${Math.round(num(pl.rsRating))} under 50)` : ''} ≈ ${inr(qty * e, 0)}, risking ${inr(qty * r, 0)}${byCap < byRisk ? ` (held to ${capPct}% of capital)` : ` (${rk}% of capital)`}. Set capital and risk at the top of the page.</span>` : '';
-    return `<div class="radar-why radar-lv">Entry <b>${inr(e)}</b> · Stop <b>${inr(sl)}</b> <span class="meta">(${(r / e * 100).toFixed(1)}%)</span> · Target 1 <b>${inr(e + r)}</b> <span class="meta">+1R</span> · Target 2 <b>${inr(e + 2 * r)}</b> <span class="meta">+2R</span><br><span class="meta">TSL: the stop above until a close over Target 1; then cost ${inr(e)}. After that sell half on a close below the 10 EMA${e10 !== null ? ` (now ${inr(e10)})` : ''} and the rest below the 20 EMA${e20 !== null ? ` (now ${inr(e20)})` : ''}.</span>${size}</div>`;
+    return `<div class="radar-why radar-lv">Entry <b>${inr(e)}</b> · Stop <b>${inr(sl)}</b> <span class="meta">(${(r / e * 100).toFixed(1)}%)</span> · Target 1 <b>${inr(e + r)}</b> <span class="meta">+1R</span> · Target 2 <b>${inr(e + 2 * r)}</b> <span class="meta">+2R</span><br><span class="meta">TSL: the stop above until a close over Target 1; then cost ${inr(e)}. After that sell half on a close below the 10 EMA${e10 !== null ? ` (now ${inr(e10)})` : ''} and the rest below the 20 EMA${e20 !== null ? ` (now ${inr(e20)})` : ''}; from +3R (${inr(e + 3 * r)}) the 20 / 50 EMA.</span>${size}</div>`;
   }
   function radarRow(it) {
         const pl = P(it).plan || {}, s = sig(it), pc = it.priceContext || {}, live = P(it).live;
@@ -715,7 +734,7 @@
   // 2.9.12: My trades. Entry/stop come from master/positions.json (public repo:
   // symbol, date, price only); quantity is kept in this browser only.
   const POS = { HOLD: ['Hold', 'go'], TRAILING: ['Trailing (past +1R)', 'go'], BELOW_ENTRY: ['Below entry', 'watch'],
-    SELL_HALF: ['Sell half: closed below the 10 EMA', 'warn'], EXIT_SWING: ['Exit', 'bad'], EXIT: ['Exit: closed below the stop', 'bad'], NO_DATA: ['Waiting for data', 'pending'] };
+    SELL_HALF: ['Sell half: closed below the half line', 'warn'], EXIT_SWING: ['Exit', 'bad'], EXIT: ['Exit: closed below the stop', 'bad'], NO_DATA: ['Waiting for data', 'pending'] };
   // 2.9.68: one line per trade with what the rule says right now (live price; the rule acts on the close).
   function tradeAction(p) {
     const last = num(p.last), stop = num(p.swingStop) ?? num(p.initialStop), half = num(p.halfStop), rest = num(p.restStop), oneR = num(p.oneR);
@@ -734,14 +753,14 @@
       if (oneR !== null && last >= oneR) return ['+1R: stop to cost on close', 'good', `cost ${inr(p.entryPrice)}`];
       return ['Hold', '', `stop ${inr(stop)}, +1R ${inr(oneR)}`];
     }
-    if (rest !== null && last < rest) return ['Sell rest if it closes here', 'bad', `20 EMA / cost ${inr(rest)}`];
+    if (rest !== null && last < rest) return ['Sell rest if it closes here', 'bad', `${esc(p.restLine && p.restLine !== 'cost' ? p.restLine + ' / cost' : '20 EMA / cost')} ${inr(rest)}`];
     const soldPart = (p.partialExits || []).length > 0;
     if (soldPart) return ['Half sold; hold rest', 'good', `rest below ${inr(rest)}`];
     // 2.9.94: INDHOTEL closed under the 10 EMA on 18 and 26-27 Nov after +1R; the row still said "Hold"
     if (p.halfHit) return ['Half was due: sell half', 'warn', `${p.halfHitAt?.date ? 'since ' + dt(p.halfHitAt.date) + ' · ' : ''}already sold? tell Claude · rest below ${inr(rest)}`];
     if (half !== null && last < half) return ['Sell half if it closes here', 'bad', `rest below ${inr(rest)}`];
-    if (half !== null && last < half * 1.01) return ['Near 10 EMA', 'warn', `half below ${inr(half)}`];
-    return ['Hold', 'good', `half below ${inr(half)}`];
+    if (half !== null && last < half * 1.01) return [`Near ${esc(p.halfLine || '10 EMA')}`, 'warn', `half below ${inr(half)}`];
+    return ['Hold', 'good', `half below ${inr(half)}${p.wideTrail ? ' (wide trail: +3R reached)' : ''}`];
   }
   function blotter(list) {
     const order = { bad: 0, warn: 1, good: 2, '': 3 };
@@ -909,7 +928,7 @@
       <p class="meta"><b>How to use it:</b> at 3:15-3:25 pm, buy only if the price is inside the stock's buy zone, the day's low has dipped to the "low must dip to" level, and the price is in the top half of the day's range. You do not need to check this yourself: at about 3 pm your phone gets the list with today's exact zones, and at 3:15 a confirmation with the exact stop. Buy on the confirmation.</p>
       ${zoneTable}
       ${impossible.length ? `<details class="td"><summary>On the watch list but not possible next session (${impossible.length})</summary><ul class="wl">${impossible.map(({ r, st }) => `<li><b>${esc(r.symbol)}</b> ${inr(r.close)}: ${esc(st.replace('Not possible next session: ', ''))}</li>`).join('')}</ul></details>` : ''}
-      ${darvasRecord(dv.backtest, dv.oldRule)}
+      ${darvasRecord(dv.backtest, dv.oldRule)}${earlyPaper(['DV_4PCT'])}
       ${darvasSessions(dv, rows)}
       <details class="td"><summary>All ${rows.length} stocks on the Darvas radar</summary>
       <div class="dv-list">${rows.map(r => `<div class="dv-row">
@@ -991,7 +1010,7 @@
   function viewTrades() {
     const list = S.data.positions || [];
     if (!list.length) return journalBlock() + closedBlock() + `<div class="empty">No open trades. Tell Claude when you buy, and the trade is tracked here against the screener's plan.</div>`;
-    return `<p class="note">Your open trades, checked every hour against the screener's plan: stop 1% under the result-day low until a close at +1R, then the stop moves to cost. After that, half is sold on a close below the 10 EMA and the rest on a close below the 20 EMA. Everything is judged on daily closing prices. Quantity stays on this device only.</p>
+    return `<p class="note">Your open trades, checked every hour against the screener's plan: stop 1% under the result-day low until a close at +1R, then the stop moves to cost. After that, half is sold on a close below the 10 EMA and the rest on a close below the 20 EMA. From a close at +3R the trail widens: half below the 20 EMA, the rest below the 50 EMA (owner, 5 Dec: lets big winners run). Everything is judged on daily closing prices. Quantity stays on this device only.</p>
       ${blotter(list)}${tradesRisk(list)}${heatBlock(list)}<div class="grid">${list.map(p => {
         const st = POS[p.status] || [p.status, ''];
         let qty = null; try { qty = num(localStorage.getItem('qty:' + p.symbol)); } catch (e) { /* storage blocked */ }
@@ -1005,9 +1024,9 @@
           ${survLine(p.surveillance)}${nextResultLine(p.nextResult)}
           <div class="meta">${priceState(!!p.live, p.at)} ${inr(p.last)}${p.live && num(p.lastClose) !== null ? ` · prev close ${inr(p.lastClose)} · <span class="${cls(dayPct(p.last, p.lastClose))}">day ${pct(dayPct(p.last, p.lastClose))}</span>` : ''}</div>
           <p class="plan-why">${esc(p.note || '')}</p>${(p.partialExits || []).map(x => `<p class="note"><b>Sold ${num(x.fraction) !== null ? Math.round(num(x.fraction) * 100) + '%' : 'part'}</b> on ${dt(x.date)} at ${inr(x.price)}.</p>`).join('')}
-          ${rBar(p)}<div class="levels">${lv(p.oneRHit ? 'Sell half below (10 EMA)' : 'Stop now', inr(p.oneRHit ? p.halfStop : p.swingStop), 's')}${lv(p.oneRHit ? 'Sell rest below (20 EMA / cost)' : 'After +1R: stop at', inr(p.oneRHit ? p.restStop : p.entryPrice), 's')}
-            ${lv(p.oneRHit ? '+1R reached' : '+1R (stop to cost)', inr(p.oneR), 'e')}${lv('+2R', inr(p.twoR))}</div>
-          <p class="qty">Risk at entry ${num(p.riskPct) !== null ? num(p.riskPct).toFixed(1) + '%' : '—'} (${inr(p.riskPerShare)} a share). Result-day low ${inr(p.resultDayLow)}. 10 EMA ${inr(p.ema10)}, 20 EMA ${inr(p.ema20)}.</p>${stageLine(p.stage)}
+          ${rBar(p)}<div class="levels">${lv(p.oneRHit ? `Sell half below (${esc(p.halfLine || '10 EMA')})` : 'Stop now', inr(p.oneRHit ? p.halfStop : p.swingStop), 's')}${lv(p.oneRHit ? `Sell rest below (${esc(p.restLine && p.restLine !== 'cost' ? p.restLine + ' / cost' : p.restLine === 'cost' ? 'cost' : '20 EMA / cost')})` : 'After +1R: stop at', inr(p.oneRHit ? p.restStop : p.entryPrice), 's')}
+            ${lv(p.oneRHit ? '+1R reached' : '+1R (stop to cost)', inr(p.oneR), 'e')}${lv(p.threeRHit ? '+3R reached: wide trail' : '+3R (trail widens)', inr(p.threeR))}</div>
+          <p class="qty">Risk at entry ${num(p.riskPct) !== null ? num(p.riskPct).toFixed(1) + '%' : '—'} (${inr(p.riskPerShare)} a share). Result-day low ${inr(p.resultDayLow)}. 10 EMA ${inr(p.ema10)}, 20 EMA ${inr(p.ema20)}${num(p.ema50) !== null ? `, 50 EMA ${inr(p.ema50)}` : ''}.</p>${stageLine(p.stage)}
           <div class="sizing"><label>Quantity <input type="number" min="0" step="1" inputmode="numeric" class="pos-qty" data-sym="${esc(p.symbol)}" value="${qty ?? ''}"></label>
             ${qty ? `<span class="meta">P&amp;L ${money(pnl)} · at the stop ${money(atRisk)}</span>` : '<span class="meta">enter quantity for rupee P&amp;L</span>'}</div>
           ${noteBlock(p.notes)}<details class="more"><summary>Setup, strength and filings</summary>${p.setup ? `<p class="note">${esc(p.setup)}</p>` : ''}${p.rsSector ? rsLine(null, p.rsSector) : ''}${p.sectorFavour && p.sectorFavour.status !== 'NOT_ENOUGH' ? `<p class="meta"><b>Sector:</b> ${esc(p.sectorFavour.sector)} ${favTag(p.sectorFavour)} ${esc(p.sectorFavour.note)}</p>` : ''}${handsStrip(p.hands)}${rsiBlock(p.watch && p.watch.rsi)}${watchBlock(p.watch)}</details></article>`;
@@ -1376,7 +1395,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.104';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.105';   // must match the engine version (install check)
   function installBanner() {
     const d = S.data || {}, ic = (d.health || {}).installCheck || {};
     const engine = ic.engine || (String(d.version || '').match(/(\d+\.\d+\.\d+)\s*$/) || [])[1];

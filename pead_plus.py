@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.104"
+MODULE_VERSION = "2.9.105"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -278,6 +278,7 @@ def extended_features(frame: Any, reaction_date: date | None, *, released: bool,
     out: dict[str, Any] = {
         "ema10": _ema(close, 10), "ema21": _ema(close, 21), "ema63": _ema(close, 63),
         "ema20": _ema(close, 20),                       # 2.9.48: the owner's trail (10 EMA half, 20 EMA rest)
+        "ema50": _ema(close, 50),                       # 2.9.105: after +3R the trail is the 20 EMA (half) / 50 EMA (rest)
         "stage": trend_stage(close),                    # 2.9.48: Stage 2 check
         # 2.9.21: the previous session, to recognise a breakout day out of the pullback zone
         "prev_close": _r2(close.iloc[-2]) if len(close) >= 2 else None,
@@ -298,6 +299,7 @@ def extended_features(frame: Any, reaction_date: date | None, *, released: bool,
         prev = close.shift(1)
         tr = pd.concat([(f["High"] - f["Low"]), (f["High"] - prev).abs(), (f["Low"] - prev).abs()], axis=1).max(axis=1)
         out["atr14"] = _r2(tr.tail(14).mean())
+        out["high_52w_hl"] = _r2(f["High"].tail(252).max())      # 2.9.105: the 8-year backtest's 52-week high (daily highs)
     elif len(f) > 15:
         out["atr14"] = _r2(close.diff().abs().tail(14).mean() * 1.25)   # close-only proxy (BSE data)
 
@@ -1987,6 +1989,7 @@ def sector_favour(items: list[dict[str, Any]], sectors: dict[str, dict[str, Any]
             it.setdefault("plus", {})["favour"] = {"status": status, "label": FAVOUR_LABELS[status], "note": note,
                                                    "sector": name, "bad": bad, "warn": warn, "measured": len(measured)}
 
+WIDE_TRAIL_AT_R = 3.0       # 2.9.105: from a close at +3R the PEAD trail is the 20 EMA (half) / 50 EMA (rest)
 TIME_STOP_SESSIONS = 15     # 2.9.58: advisory flag after this many sessions ...
 TIME_STOP_MAX_R = 0.5       # ... while the trade is under +0.5R and never reached +1R
 
@@ -2043,11 +2046,19 @@ def position_view(pos: dict[str, Any], item: dict[str, Any] | None, state: dict[
     # EMA trail): the stop stands until a close reaches +1R, then it moves to
     # cost. From there, a close below the 10 EMA sells half and a close below
     # the 20 EMA (or below cost) sells the rest. Daily closes only.
-    e10, e20 = _num(px.get("ema10")), _num(px.get("ema20"))
+    # 2.9.105 (owner, 5 Dec: "let the winners run"): once a close reaches +3R the trail widens: half goes on a
+    # close below the 20 EMA and the rest below the 50 EMA (or cost). 8-year backtest: +0.31R -> +0.40R a trade.
+    e10, e20, e50 = _num(px.get("ema10")), _num(px.get("ema20")), _num(px.get("ema50"))
+    three_r = entry + WIDE_TRAIL_AT_R * risk
+    three_r_hit = bool(st.get("threeRHit")) or ((_num(st.get("peakClose")) or 0) >= three_r)
+    st["threeRHit"] = three_r_hit
+    wide = bool(three_r_hit and e50 is not None)
+    fast, slow = (e20, e50) if wide else (e10, e20)
+    fast_name, slow_name = ("20 EMA", "50 EMA") if wide else ("10 EMA", "20 EMA")
     rest = stop0
     if one_r_hit:
-        rest = max(entry, e20) if e20 is not None else entry
-    half = max(rest, e10) if (one_r_hit and e10 is not None) else None
+        rest = max(entry, slow) if slow is not None else entry
+    half = max(rest, fast) if (one_r_hit and fast is not None) else None
     below_half = bool(one_r_hit and half is not None and close is not None and close < half)
     half_hit = bool(st.get("halfHit")) or below_half
     if one_r_hit:
@@ -2059,7 +2070,7 @@ def position_view(pos: dict[str, Any], item: dict[str, Any] | None, state: dict[
     # 2.9.56: remember the latest closing-basis exit signal (SEJALLTD closed under
     # cost on 19 Nov, bounced on 20 Nov and the card no longer mentioned it).
     exit_now = bool(close is not None and close < rest)
-    exit_what = ("the 20 EMA" if e20 is not None and rest == e20 else "cost") if one_r_hit else "the stop"
+    exit_what = (f"the {slow_name}" if slow is not None and rest == slow else "cost") if one_r_hit else "the stop"
     if exit_now and sess and sess >= str(pos.get("entryDate") or ""):
         st["exitHit"] = {"date": sess, "close": _r2(close), "level": _r2(rest),
                          "what": exit_what.replace("the ", "")}
@@ -2067,7 +2078,10 @@ def position_view(pos: dict[str, Any], item: dict[str, Any] | None, state: dict[
     view["exitHit"] = exit_hit
     view.update({"riskPerShare": _r2(risk), "riskPct": _r2(risk / entry * 100), "oneR": _r2(one_r),
                  "twoR": _r2(entry + 2 * risk), "swingStop": _r2(rest), "positionStop": _r2(rest),
-                 "halfStop": _r2(half), "restStop": _r2(rest), "ema10": e10, "ema20": e20, "halfHit": half_hit,
+                 "halfStop": _r2(half), "restStop": _r2(rest), "ema10": e10, "ema20": e20, "ema50": e50, "halfHit": half_hit,
+                 "threeR": _r2(three_r), "threeRHit": three_r_hit, "wideTrail": wide,
+                 "halfLine": fast_name if one_r_hit else None,
+                 "restLine": (slow_name if slow is not None and rest == slow else "cost") if one_r_hit else "stop",
                  "rNow": _r2(r_now), "pnlPct": _r2(_pct(last, entry)) if last is not None else None,
                  "peakClose": _r2(_num(st.get("peakClose"))), "oneRHit": one_r_hit,
                  "halfHitAt": st.get("halfHitAt") if half_hit and not pos.get("partialExits") else None})
@@ -2099,22 +2113,24 @@ def position_view(pos: dict[str, Any], item: dict[str, Any] | None, state: dict[
     if last is None:
         view["note"] = "No price for this stock yet."
     elif close is not None and close < rest:
-        what = ("the 20 EMA" if e20 is not None and rest == e20 else "cost") if one_r_hit else "the stop"
+        what = (f"the {slow_name}" if slow is not None and rest == slow else "cost") if one_r_hit else "the stop"
         view["status"], view["note"] = "EXIT", (f"Closed at {close:,.2f}, below {what} {rest:,.2f}: the plan says sell "
                                                 + ("everything that is left." if one_r_hit else "."))
     elif below_half:
-        view["status"], view["note"] = "SELL_HALF", (f"Closed at {close:,.2f}, below the 10 EMA {half:,.2f}: sell half. "
+        view["status"], view["note"] = "SELL_HALF", (f"Closed at {close:,.2f}, below the {fast_name} {half:,.2f}: sell half. "
                                                      f"The rest goes on a close below {rest:,.2f} "
-                                                     f"({'20 EMA' if e20 is not None and rest == e20 else 'cost'}).")
+                                                     f"({slow_name if slow is not None and rest == slow else 'cost'}).")
     elif one_r_hit and half is not None and half <= rest:
-        view["status"], view["note"] = "TRAILING", (f"+1R reached: stop at cost. The 10 EMA is not above "
-                                                    f"{'the 20 EMA' if e20 is not None and rest == e20 else 'your cost'} yet, "
+        view["status"], view["note"] = "TRAILING", (f"{'+3R reached: wide trail' if wide else '+1R reached: stop at cost'}. The {fast_name} is not above "
+                                                    f"{'the ' + slow_name if slow is not None and rest == slow else 'your cost'} yet, "
                                                     f"so a close below {rest:,.2f} sells everything.")
     elif one_r_hit:
         view["status"], view["note"] = "TRAILING", (
-            f"+1R reached: stop at cost. Sell half on a close below the 10 EMA ({half:,.2f}) and the rest on a close "
-            f"below {rest:,.2f} ({'20 EMA' if e20 is not None and rest == e20 else 'cost'})."
-            + (" Half was due earlier on a close below the 10 EMA." if half_hit else "")) if half is not None else (
+            (f"+3R reached ({three_r:,.2f}): the trail is wider now. " if wide else "+1R reached: stop at cost. ")
+            + f"Sell half on a close below the {fast_name} ({half:,.2f}) and the rest on a close "
+            f"below {rest:,.2f} ({slow_name if slow is not None and rest == slow else 'cost'})."
+            + (f" Half was due earlier on a close below the {'10 EMA' if not wide else 'trail'}." if half_hit else "")
+            + ("" if wide else f" At +3R ({three_r:,.2f}) the trail widens to the 20 / 50 EMA.")) if half is not None else (
             f"+1R reached: stop at cost {rest:,.2f}.")
     elif last is not None and last < entry:
         view["status"], view["note"] = "BELOW_ENTRY", (f"Below entry; the stop {stop0:,.2f} (1% under the result-day "
@@ -2122,7 +2138,8 @@ def position_view(pos: dict[str, Any], item: dict[str, Any] | None, state: dict[
                                                        f"Below entry; stop {stop0:,.2f} stands until +1R at {one_r:,.2f}.")
     else:
         view["status"], view["note"] = "HOLD", (f"Hold. Stop {stop0:,.2f} until a close at +1R ({one_r:,.2f}); then the stop "
-                                                f"moves to cost, half goes on a close below the 10 EMA and the rest below the 20 EMA.")
+                                                f"moves to cost, half goes on a close below the 10 EMA and the rest below the 20 EMA "
+                                                f"(from +3R, {three_r:,.2f}: the 20 / 50 EMA).")
     # 2.9.58 time stop (owner-approved 23 Nov 2026): ADVISORY only. A trade that
     # after TIME_STOP_SESSIONS sessions has never closed at +1R and is under
     # +TIME_STOP_MAX_R is tying up money that a fresh setup could use. It never
@@ -3415,6 +3432,204 @@ def ep_refresh(log: dict[str, Any], items: list[dict[str, Any]], today: str) -> 
 EP_COST_PCT = 0.25
 
 
+# ---------------------------------------------------------------------------
+# 2.9.105 (owner, 5 Dec: "go for 1 2 and 3"): paper tests of the earlier entries from the 8-year backtest
+# (2019-26, 1,402 stocks, true BSE / NSE result days, 0.25% costs). Paper only: no alert, no rule uses them.
+#  PEAD_DAY0  buy the result-reaction day's close (3:15-3:25 pm) when it closed +2% or more and within 10% of the
+#             52-week high; stop 1% under that day's low (at least 1 ATR); risk <= 10%. Backtest +0.64R a trade,
+#             positive in every year 2019-2026.
+#  PEAD_DAY1  the same, bought on day 2's close when it holds at or above the reaction close: +0.68R, 59% won.
+#  DV_4PCT    Darvas: buy the 4% screen day itself (Stage 2, NIFTY 500 above its 50 EMA), stop under that day's
+#             low (at least 1 ATR), risk <= 6%: +0.34R a trade vs +0.20R for the 10 EMA pullback; as a portfolio
+#             +20% a year vs +12.6% (worst fall 17% vs 29%).
+# PEAD rows use the owner's exit rule (with the +3R wide trail); Darvas rows the Darvas v2 exit.
+# ---------------------------------------------------------------------------
+EARLY_SINCE = "2026-10-01"
+EARLY_MIN_REACT_PCT = 2.0
+EARLY_PEAD_MAX_RISK_PCT = 10.0
+EARLY_DV_MAX_RISK_PCT = 6.0
+EARLY_MIN_TURNOVER_CR = 5.0
+EARLY_COST_PCT = 0.25
+EARLY_KINDS = {"PEAD_DAY0": "PEAD: result-day close", "PEAD_DAY1": "PEAD: day-2 close", "DV_4PCT": "Darvas: the 4% day"}
+
+
+def _tr_mean(h, l, c, i: int, n: int = 14) -> float | None:
+    trs = []
+    for k in range(max(1, i - n + 1), i + 1):
+        if None in (h[k], l[k], c[k - 1]):
+            continue
+        trs.append(max(h[k] - l[k], abs(h[k] - c[k - 1]), abs(l[k] - c[k - 1])))
+    return sum(trs) / len(trs) if trs else None
+
+
+def _turnover_cr(c, v, i: int, n: int = 20) -> float | None:
+    xs = [c[k] * v[k] for k in range(max(0, i - n + 1), i + 1) if c[k] is not None and v[k] is not None]
+    return sum(xs) / len(xs) / 1e7 if xs else None
+
+
+def early_pead_signals(symbol: str, dates: list[str], o, h, l, c, v, reaction_day: str) -> list[dict[str, Any]]:
+    """Paper entries for one result whose reaction session is reaction_day (a date in `dates`)."""
+    if reaction_day not in dates:
+        return []
+    r = dates.index(reaction_day)
+    if r < 21 or None in (c[r], c[r - 1], h[r], l[r]) or c[r - 1] <= 0:
+        return []
+    react = (c[r] / c[r - 1] - 1) * 100
+    to = _turnover_cr(c, v, r - 1)
+    if react < EARLY_MIN_REACT_PCT or to is None or to < EARLY_MIN_TURNOVER_CR or c[r - 1] < 20:
+        return []
+    hi = max((x for x in h[max(0, r - 249):r + 1] if x is not None), default=None)
+    below = (1 - c[r] / hi) * 100 if hi else None
+    if below is None or below > NEAR_HIGH_PCT:
+        return []
+    base = {"symbol": symbol, "signalDate": reaction_day, "reactPct": _r2(react), "belowHighPct": _r2(max(0.0, below))}
+    out = []
+    atr0 = _tr_mean(h, l, c, r - 1)
+    if atr0 and h[r] - l[r] >= 0.01 * c[r]:                      # locked at the upper circuit: no sellers
+        e = c[r]
+        sl = min(l[r] * 0.99, e - atr0)
+        risk = (e - sl) / e * 100
+        if 0 < risk <= EARLY_PEAD_MAX_RISK_PCT:
+            out.append({**base, "kind": "PEAD_DAY0", "date": reaction_day, "entry": _r2(e), "stop": _r2(sl), "riskPct": _r2(risk)})
+    if r + 1 < len(c) and c[r + 1] is not None and c[r + 1] >= c[r]:
+        atr1 = _tr_mean(h, l, c, r)
+        if atr1:
+            e = c[r + 1]
+            sl = min(l[r] * 0.99, e - atr1)
+            risk = (e - sl) / e * 100
+            if 0 < risk <= EARLY_PEAD_MAX_RISK_PCT:
+                out.append({**base, "kind": "PEAD_DAY1", "date": dates[r + 1], "entry": _r2(e), "stop": _r2(sl), "riskPct": _r2(risk)})
+    return out
+
+
+def early_darvas_signals(symbol: str, dates: list[str], o, h, l, c, v, market_ok: dict[str, bool],
+                         since: str = EARLY_SINCE) -> list[dict[str, Any]]:
+    """Every 4% screen day since `since` that the DV_4PCT paper rule would buy."""
+    out = []
+    for i in range(220, len(c)):
+        if dates[i] < since or not market_ok.get(dates[i]):
+            continue
+        try:
+            if not darvas_hit(o, h, l, c, v, i):
+                continue
+        except TypeError:
+            continue
+        if h[i] - l[i] < 0.01 * c[i] or c[i] < 20 or None in c[i - 219:i + 1]:
+            continue
+        s50, s150 = sum(c[i - 49:i + 1]) / 50, sum(c[i - 149:i + 1]) / 150
+        s200, s200p = sum(c[i - 199:i + 1]) / 200, sum(c[i - 219:i - 19]) / 200
+        if not (c[i] > s50 > s150 > s200 and s200 > s200p):
+            continue
+        to, atr = _turnover_cr(c, v, i), _tr_mean(h, l, c, i)
+        if to is None or to < EARLY_MIN_TURNOVER_CR or not atr:
+            continue
+        sl = min(l[i] * 0.995, c[i] - atr)
+        risk = (c[i] - sl) / c[i] * 100
+        if not 0 < risk <= EARLY_DV_MAX_RISK_PCT:
+            continue
+        v50 = [x for x in v[i - 50:i] if x]
+        out.append({"symbol": symbol, "kind": "DV_4PCT", "date": dates[i], "signalDate": dates[i], "entry": _r2(c[i]),
+                    "stop": _r2(sl), "riskPct": _r2(risk), "gapPct": _r2((o[i] / c[i - 1] - 1) * 100) if o[i] else None,
+                    "volX": _r2(v[i] / (sum(v50) / len(v50))) if v50 else None})
+    return out
+
+
+def darvas_exit_sim(dates: list[str], h, c, entry_date: str, entry: float, stop: float) -> dict[str, Any] | None:
+    """Darvas v2 exit on daily bars: half at +2R (a limit order on the high), the rest keeps the stop until a close
+    at +0.5R, then trails max(stop, 10 EMA); out on the first close below. Open parts marked to the last close."""
+    if entry_date not in dates or entry is None or stop is None or entry <= stop:
+        return None
+    k = dates.index(entry_date)
+    cc, last = [], None
+    for x in c:
+        last = x if x is not None else last
+        cc.append(last)
+    if cc[k] is None:
+        return None
+    e10 = _ema_series([x if x is not None else cc[k] for x in cc], 10)
+    R, best, got, left, half_on, exit_on, how = entry - stop, entry, 0.0, 1.0, None, None, None
+    for i in range(k + 1, len(cc)):
+        if left == 1.0 and h[i] is not None and h[i] >= entry + DARVAS_HALF_AT_R * R:
+            got, left, half_on = got + 0.5 * DARVAS_HALF_AT_R, 0.5, dates[i]
+        best = max(best, cc[i])
+        armed = best >= entry + DARVAS_ARM_R * R
+        line = max(stop, e10[i]) if armed else stop
+        if cc[i] < line:
+            got, left, exit_on, how = got + left * (cc[i] - entry) / R, 0.0, dates[i], ("TRAIL" if armed else "STOP")
+            break
+    r = got + left * (cc[-1] - entry) / R
+    return {"r": _r2(r), "open": left > 0, "exitOn": exit_on, "how": how, "halfOn": half_on}
+
+
+def _early_replay(row: dict[str, Any], bars: tuple) -> bool:
+    """Updates an open paper row from the stock's bars; True when it just closed."""
+    dates, o, h, l, c, v = bars
+    if row["kind"] == "DV_4PCT":
+        sim = darvas_exit_sim(dates, h, c, row["date"], row["entry"], row["stop"])
+    else:
+        cc, last = [], None
+        for x in c:
+            last = x if x is not None else last
+            cc.append(last)
+        k0 = next((i for i, x in enumerate(cc) if x is not None), None)
+        sim = simulate_exit_rule(dates[k0:], cc[k0:], row["date"], row["entry"], row["stop"]) if k0 is not None else None
+        if sim:
+            sim = {"r": sim["r"], "open": sim["open"], "exitOn": sim.get("exitOn"), "how": sim.get("how"), "halfOn": sim.get("halfOn")}
+    if not sim:
+        return False
+    cost = EARLY_COST_PCT / 100 * row["entry"] / (row["entry"] - row["stop"])
+    row.update({"r": _r2(sim["r"] - cost), "how": sim.get("how"), "exitOn": sim.get("exitOn"), "halfOn": sim.get("halfOn"),
+                "last": _r2(next((x for x in reversed(c) if x is not None), None)), "asOf": dates[-1]})
+    if not sim["open"]:
+        row["closed"] = True
+        return True
+    return False
+
+
+def early_refresh(log: dict[str, Any], signals: list[dict[str, Any]], bars: dict[str, tuple], today: str) -> tuple[bool, dict[str, Any]]:
+    """Adds new paper signals (one open Darvas paper trade per stock at a time), replays open rows, freezes closed ones.
+    Rows first seen after their day (this season's back-fill) are "replayed"; rows seen on the day are "live"."""
+    rows = log.setdefault("rows", [])
+    have = {(r.get("kind"), r.get("symbol"), r.get("date")) for r in rows}
+    changed = False
+    for sig in sorted(signals, key=lambda x: (x.get("date") or "", x.get("symbol") or "")):
+        key = (sig.get("kind"), sig.get("symbol"), sig.get("date"))
+        if key in have or str(sig.get("date")) < EARLY_SINCE:
+            continue
+        if sig["kind"] == "DV_4PCT" and any(r.get("kind") == "DV_4PCT" and r.get("symbol") == sig["symbol"]
+                                            and r.get("date", "") < sig["date"]
+                                            and (not r.get("closed") or str(r.get("exitOn") or "") >= sig["date"]) for r in rows):
+            continue                                                  # still holding the earlier paper trade
+        row = {**sig, "logged": today, "replayed": str(sig["date"]) < today}
+        if sig["symbol"] in bars:
+            _early_replay(row, bars[sig["symbol"]])
+        rows.append(row)
+        have.add(key)
+        changed = True
+    for r in rows:
+        if not r.get("closed") and r.get("symbol") in bars and r.get("asOf") != bars[r["symbol"]][0][-1]:
+            _early_replay(r, bars[r["symbol"]])
+            changed = True
+    return changed, early_view(log)
+
+
+def early_view(log: dict[str, Any]) -> dict[str, Any]:
+    rows = log.get("rows") or []
+    out = {"since": EARLY_SINCE, "kinds": {}, "costPct": EARLY_COST_PCT,
+           "rules": {"minReactPct": EARLY_MIN_REACT_PCT, "nearHighPct": NEAR_HIGH_PCT, "peadMaxRiskPct": EARLY_PEAD_MAX_RISK_PCT,
+                     "dvMaxRiskPct": EARLY_DV_MAX_RISK_PCT}}
+    for kind, label in EARLY_KINDS.items():
+        g = [r for r in rows if r.get("kind") == kind and r.get("r") is not None]
+        rs = sorted(r["r"] for r in g)
+        out["kinds"][kind] = {
+            "label": label, "trades": len(g), "closed": sum(1 for r in g if r.get("closed")),
+            "open": sum(1 for r in g if not r.get("closed")), "won": sum(1 for x in rs if x > 0),
+            "totalR": _r2(sum(rs)) if rs else None, "avgR": _r2(sum(rs) / len(rs)) if rs else None,
+            "medianR": _r2(rs[len(rs) // 2]) if rs else None, "live": sum(1 for r in g if not r.get("replayed")),
+            "rows": sorted(g, key=lambda r: (r.get("date") or "", r.get("symbol") or ""), reverse=True)[:40]}
+    return out
+
+
 def sector_heat(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Median 1-week, 1-month and 3-month return and median RS rating per
     sector, liquid stocks only, sectors with 3 or more such stocks."""
@@ -3487,7 +3702,8 @@ def _ema_series(closes: list[float], n: int) -> list[float]:
 def simulate_exit_rule(dates: list[str], closes: list[float], entry_date: str, entry: float, sl: float) -> dict[str, Any] | None:
     """The owner's exit rule on daily closes: the initial stop holds until a
     close at +1R, then the stop is cost; after +1R a close under the 10 EMA
-    sells half and a close under the 20 EMA (or cost) sells the rest. Exits
+    sells half and a close under the 20 EMA (or cost) sells the rest; from a
+    close at +3R (2.9.105) those lines are the 20 EMA and the 50 EMA. Exits
     fill at that close. Open parts are marked to the last close."""
     if not dates or len(dates) != len(closes) or entry is None or sl is None or entry <= sl:
         return None
@@ -3503,10 +3719,11 @@ def simulate_exit_rule(dates: list[str], closes: list[float], entry_date: str, e
             return None
     if start is None:
         return None
-    risk, e10, e20 = entry - sl, _ema_series(closes, 10), _ema_series(closes, 20)
-    left, got, one_r, half_on, exit_on, how = 1.0, 0.0, False, None, None, None
+    risk, e10, e20, e50 = entry - sl, _ema_series(closes, 10), _ema_series(closes, 20), _ema_series(closes, 50)
+    left, got, one_r, half_on, exit_on, how, best = 1.0, 0.0, False, None, None, None, entry
     for i in range(start, len(closes)):
         c = closes[i]
+        best = max(best, c)
         if not one_r:
             if c < sl:
                 got, left, exit_on, how = got + (c - entry) / risk, 0.0, dates[i], "STOP"
@@ -3514,11 +3731,13 @@ def simulate_exit_rule(dates: list[str], closes: list[float], entry_date: str, e
             if c >= entry + risk:
                 one_r = True
             continue
-        if c < entry or c < e20[i]:
-            got, exit_on, how = got + left * (c - entry) / risk, dates[i], "COST" if c < entry else "EMA20"
+        wide = best >= entry + WIDE_TRAIL_AT_R * risk
+        fast, slow = (e20[i], e50[i]) if wide else (e10[i], e20[i])
+        if c < entry or c < slow:
+            got, exit_on, how = got + left * (c - entry) / risk, dates[i], "COST" if c < entry else ("EMA50" if wide else "EMA20")
             left = 0.0
             break
-        if left == 1.0 and c < e10[i]:
+        if left == 1.0 and c < fast:
             got, left, half_on = got + 0.5 * (c - entry) / risk, 0.5, dates[i]
     r = got + left * (closes[-1] - entry) / risk
     # For comparison: the initial stop only, no trailing (first close under it, else today)
@@ -4346,12 +4565,27 @@ def trend_template(stage: Any, last: Any, high_52w: Any, low_52w: Any) -> bool |
     return bool(st == 2 and c >= 1.3 * lo and c >= 0.75 * hi)
 
 
+NEAR_HIGH_PCT = 10.0        # 2.9.105: edge when the price is within 10% of the 52-week high
+
+
+def near_high(last: Any, high_52w: Any) -> dict[str, Any] | None:
+    """{ok, pct}: the price within NEAR_HIGH_PCT of its 52-week high (pct = how far below it, %)."""
+    c, hi = _num(last), _num(high_52w)
+    if c is None or hi is None or hi <= 0:
+        return None
+    below = max(0.0, (1 - c / hi) * 100)
+    return {"ok": below <= NEAR_HIGH_PCT, "pct": _r2(below)}
+
+
 def edge_score(stock_ret21: Any, index_ret21: Any, rvol: Any, entry: Any, sl: Any,
-               stage2: bool | None = None, rev_qoq: Any = None, pat_qoq: Any = None) -> dict[str, Any] | None:
+               stage2: bool | None = None, rev_qoq: Any = None, pat_qoq: Any = None,
+               near: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """{score, known, of, checks: [{key, ok (True / False / None), text}]}; None when nothing is known.
     2.9.103 (owner, 4 Dec): two more checks from the famous-trader backtest: Minervini's trend template
     ("stage2") and revenue and profit both up on the last quarter ("accel"). Logged entries keep the
-    original three (the scorecard groups by them)."""
+    original three (the scorecard groups by them).
+    2.9.105 (owner, 5 Dec): a sixth, "nearHigh": within 10% of the 52-week high. 8-year backtest (2019-26,
+    true BSE / NSE result days): current entries near the high +0.43R a trade vs +0.17R for stocks 25%+ below it."""
     s, i, v, e, l = _num(stock_ret21), _num(index_ret21), _num(rvol), _num(entry), _num(sl)
     checks = []
     if s is not None and i is not None:
@@ -4374,6 +4608,12 @@ def edge_score(stock_ret21: Any, index_ret21: Any, rvol: Any, entry: Any, sl: An
     checks.append({"key": "accel", "ok": (rq > 0 and pq > 0) if rq is not None and pq is not None else None,
                    "text": f"vs last quarter: revenue {rq:+.1f}%, profit {pq:+.1f}% (edge when both are up)"
                    if rq is not None and pq is not None else "growth vs last quarter not known"})
+    if near is not None:
+        checks.append({"key": "nearHigh", "ok": near["ok"],
+                       "text": (f"{near['pct']:.1f}% below the 52-week high (edge within {NEAR_HIGH_PCT:.0f}%)" if near["pct"] > 0
+                                else "at the 52-week high")})
+    else:
+        checks.append({"key": "nearHigh", "ok": None, "text": "52-week high not known"})
     known = sum(c["ok"] is not None for c in checks)
     if not known:
         return None

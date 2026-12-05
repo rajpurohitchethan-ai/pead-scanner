@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.104"
+ENGINE_VERSION = "2.9.105"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -7778,7 +7778,9 @@ def build_plus(store: EventStore, event: dict[str, Any], *, released: bool, resu
                                 rvol, plan.get("entry"), plan.get("sl"),
                                 stage2=pead_plus.trend_template(px.get("stage"), store.value(event, "last_price"),
                                                                 px.get("high_52w"), px.get("low_52w")),       # 2.9.103
-                                rev_qoq=store.value(event, "revenue_qoq_pct"), pat_qoq=store.value(event, "pat_qoq_pct"))
+                                rev_qoq=store.value(event, "revenue_qoq_pct"), pat_qoq=store.value(event, "pat_qoq_pct"),
+                                near=pead_plus.near_high(store.value(event, "last_price"),
+                                                         px.get("high_52w_hl") or px.get("high_52w")))      # 2.9.105
     _ch = (event.get("plus") or {}).get("chart") or {}
     for t_ in (event.get("tradeLog") or {}).values():
         if not isinstance(t_, dict) or "edge" in t_ or not t_.get("date"):
@@ -8674,7 +8676,9 @@ def event_nse_frame(event: dict[str, Any], days: list[dict[str, Any]], raw_root:
 
 
 DARVAS_PATH = MASTER_DIR / "darvas.json"
-DARVAS_REV = "2.9.96"   # a new rev re-runs the scan on the same close (2.9.89: rules v2; 2.9.96: next-session zone)
+DARVAS_REV = "2.9.105"  # a new rev re-runs the scan on the same close (2.9.89: rules v2; 2.9.96: next-session zone;
+                        # 2.9.105: the early-entry paper tests)
+EARLY_PATH = MASTER_DIR / "early_log.json"
 
 
 def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -8689,6 +8693,9 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
     if state.get("asOf") == latest and state.get("rev") == DARVAS_REV and bool(state.get("provisional")) == prov:
         return state
     started, rows, scanned, bt_trades, bt_v2 = time.time(), [], 0, [], []
+    early_log = (_eod_read(EARLY_PATH) or {}) if EARLY_PATH.exists() else {}     # 2.9.105 paper tests
+    early_open = {r.get("symbol") for r in early_log.get("rows") or [] if not r.get("closed")}
+    early_sigs, early_bars = [], {}
     idx = load_index_cache()                                          # 2.9.89: NIFTY 500 above its 50 EMA
     mk = pead_plus.market_ok_by_date([str(x)[:10] for x in idx.get("dates") or []], idx.get("closes") or [])
     e50 = pead_plus._ema_series(idx.get("closes") or [], 50) if idx.get("closes") else []
@@ -8729,6 +8736,16 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
             bt_v2 += pead_plus.darvas_backtest_v2(it["symbol"], *bars, mk)
         except Exception as exc:
             print(f"Darvas backtest {it['symbol']}: {type(exc).__name__}: {exc}")
+        try:                                                          # 2.9.105 early-entry paper tests
+            sig_ = pead_plus.early_darvas_signals(it["symbol"], *bars, mk)
+            rd_ = str(it.get("reactionSession") or "")[:10]
+            if it.get("resultsReleased") and rd_ >= pead_plus.EARLY_SINCE:
+                sig_ += pead_plus.early_pead_signals(it["symbol"], *bars, rd_)
+            early_sigs += sig_
+            if sig_ or it["symbol"] in early_open:
+                early_bars[it["symbol"]] = bars
+        except Exception as exc:
+            print(f"Early paper {it['symbol']}: {type(exc).__name__}: {exc}")
     rs = pead_plus.darvas_sector_rs(heat)
     out = {"rev": DARVAS_REV, "asOf": latest, "provisional": prov, "at": iso_now(), "scanned": scanned, "seconds": round(time.time() - started),
            "sessions": [d["date"].isoformat() for d in days[-pead_plus.DARVAS_KEEP_SESSIONS:]],
@@ -8738,6 +8755,14 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
     for r in out["rows"]:                                   # 2.9.96: the next session's buy zone from the rule itself
         if r.get("watch"):
             r["next"] = pead_plus.darvas_next_zone(r.get("live") or {}, market.get("ok"))
+    try:                                                    # 2.9.105 early-entry paper tests (owner, 5 Dec)
+        ch_, out["earlyPaper"] = pead_plus.early_refresh(early_log, early_sigs, early_bars, now_ist().date().isoformat())
+        if ch_ or not EARLY_PATH.exists():
+            early_log["note"] = ("Paper record of the earlier entries from the 8-year backtest (pead_plus.early_refresh): "
+                                 "PEAD result-day / day-2 close near the 52-week high, Darvas 4% day. Display only, no alerts.")
+            json_dump_atomic(EARLY_PATH, early_log)
+    except Exception as exc:
+        print(f"Early paper skipped: {type(exc).__name__}: {exc}")
     json_dump_atomic(DARVAS_PATH, out)
     print(f"Darvas radar: {len(rows)} stocks from {scanned} scanned in {out['seconds']}s (as of {latest})")
     return out
@@ -9641,8 +9666,9 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
         "sectorHeat": sector_heat,
         "industryMovers": industry_movers,                             # 2.9.102
         "epPaper": ep_paper,                                           # 2.9.103
+        "earlyPaper": (darvas or {}).get("earlyPaper"),                # 2.9.105
         "shadow": shadow,
-        "darvas": darvas,
+        "darvas": {k: v for k, v in darvas.items() if k != "earlyPaper"} if isinstance(darvas, dict) else darvas,
         "positions": positions,
         "closedPositions": closed_positions(),                         # 2.9.28
         "closedSummary": pead_plus.closed_summary(closed_positions()),
