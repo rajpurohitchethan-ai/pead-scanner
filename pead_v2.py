@@ -1436,7 +1436,8 @@ class NSEAdapter:
                 types = sorted({str(r.get("type")) for r in rows if isinstance(r, dict)})[:6]
                 print(f"NSE integrated filings {symbol}: {len(rows)} rows, none financial"
                       + (f" (types: {', '.join(types)})" if types else "")
-                      + (f"; keys {sorted(data.keys())[:8]}" if isinstance(data, dict) else ""))
+                      + (f"; keys {sorted(data.keys())[:8]}, totalCount {data.get('totalCount')}, page {data.get('page')}, "
+                         f"size {data.get('size')}" if isinstance(data, dict) else ""))
             return fin
         return self._call("integrated_filings", go, event_id=event_id, symbol=symbol)
 
