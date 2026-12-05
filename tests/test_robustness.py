@@ -6384,3 +6384,124 @@ class PageAuditFixTests(unittest.TestCase):
         import pead_plus as pp
         js = (__import__("pathlib").Path(pp.__file__).parent / "intelligence.js").read_text()
         self.assertIn("!fl.includes('other income')", js)        # "Other income is 66% ... other income 66% ..." twice
+
+
+class EvidenceSwapRecordTests(unittest.TestCase):
+    """2.9.112 (owner, 5 Dec: "go for whichever you want, but should help")."""
+
+    @staticmethod
+    def _bars(n=260, up=True):
+        c = [100.0 + (i * 0.3 if up else -i * 0.15) for i in range(n)]
+        h = [x * 1.01 for x in c]
+        dates = [f"2026-{i:05d}" for i in range(n)]
+        return dates, h, c
+
+    def test_evidence_parts_scores(self):
+        import pead_plus as pp
+        d, h, c = self._bars()
+        e = pp.evidence_parts(d, h, c, len(c) - 1, 85, 70)
+        self.assertEqual(e["score"], 3)                                       # near high, Stage 2, RS 80+
+        d, h, c = self._bars(up=False)
+        e = pp.evidence_parts(d, h, c, len(c) - 1, 30, 10)
+        self.assertEqual(e["score"], -4)                                      # 25%+ below, RS < 50, falling, weak industry
+        self.assertIsNone(pp.evidence_parts(d, h, c, 40, 50, 50))             # too little history
+
+    def test_apply_evidence_caps_grade_and_blocks_weak_waiting_entries(self):
+        import pead_plus as pp
+        def item(sym, tier):
+            return {"symbol": sym, "reactionSession": "2026-11-20",
+                    "plus": {"grade": {"tier": tier, "score": 80, "cons": []}, "plan": {"entry": 100, "sl": 92}}}
+        items = [item("A1", "A"), item("A2", "A"), item("A3", "A"), item("B1", "B"), item("X", "A")]
+        ev = {"A1": {"score": 3, "asOf": "2026-11-20", "checks": []}, "A2": {"score": 1, "asOf": "2026-11-20", "checks": []},
+              "A3": {"score": -2, "asOf": "2026-11-20", "checks": []}, "B1": {"score": -1, "asOf": "2026-11-20", "checks": []},
+              "X": {"score": 3, "asOf": "2026-08-10", "checks": []}}             # last quarter's: not this result
+        out = pp.apply_evidence(items, ev)
+        self.assertEqual([i["plus"]["grade"]["tier"] for i in items], ["A", "B", "C", "C", "A"])
+        self.assertEqual(items[1]["plus"]["grade"]["evidenceCap"], "A")
+        self.assertEqual([i["plus"]["plan"].get("evidenceBlock") for i in items], [False, True, True, True, None])
+        self.assertNotIn("evidence", items[4]["plus"])
+        self.assertEqual(out["capped"], 3)
+
+    def test_industry_ranks(self):
+        import pead_plus as pp
+        items = []
+        for ind, r in (("Sugar", 30), ("Banks", 5), ("IT", -10)):
+            for k in range(3):
+                items.append({"industry": ind, "plus": {"liquidity": {"pass": True}, "price": {"ret_63d_pct": r, "ret_126d_pct": r}}})
+        rk = pp.industry_ranks(items)
+        self.assertEqual((rk["IT"], rk["Banks"], rk["Sugar"]), (0.0, 50.0, 100.0))
+
+    def test_swap_candidate(self):
+        import pead_plus as pp
+        pos = [{"symbol": "OLD", "entryPrice": 100, "initialStop": 90, "sessionsHeld": 14, "lastClose": 101},
+               {"symbol": "WIN", "entryPrice": 100, "initialStop": 90, "sessionsHeld": 20, "lastClose": 130},
+               {"symbol": "NEW", "entryPrice": 100, "initialStop": 90, "sessionsHeld": 3, "lastClose": 95}]
+        self.assertEqual(pp.swap_candidate(pos)["symbol"], "OLD")
+        self.assertEqual(pp.swap_candidate(pos, {"OLD": {"price": 112}}), None)   # live +1.2R: keep
+        self.assertIsNone(pp.swap_candidate(pos[1:]))
+
+    def test_board_log_merge_and_replay(self):
+        import pead_plus as pp
+        board = {"date": "2026-12-07", "regime": "MIXED", "log": {
+            "ABC:dv4": {"symbol": "ABC", "kind": "dv4", "first": "15:08", "buyAt": "15:15", "buyPrice": 100.0, "buyStop": 96.0, "alerted": True},
+            "XYZ:peg": {"symbol": "XYZ", "kind": "peg", "first": "15:08"}}}          # gone before 3:15: not a buy
+        log = {"rows": []}
+        self.assertEqual(pp.board_log_merge(log, board), 1)
+        self.assertEqual(pp.board_log_merge(log, board), 0)                      # no duplicates
+        dates = ["2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09"]
+        bars = {"ABC": (dates, [None] * 4, [99, 101, 104, 109], [97, 98, 99, 104], [98, 100.0, 103, 108], [1] * 4)}
+        v = pp.board_log_refresh(log, bars)
+        self.assertEqual(v["all"]["trades"], 1)
+        self.assertIsNotNone(log["rows"][0]["r"])
+        self.assertEqual(v["kinds"]["dv4"]["trades"], 1)
+
+    def test_add_rule_exits(self):
+        import pead_plus as pp
+        from datetime import date as _d, timedelta as _td
+        d0 = _d(2026, 10, 1)
+        days = list(range(0, 40))
+        closes = [100 + k * 0.1 for k in range(20)] + [90] * 20                  # falls under the stop on day 20
+        it = {"symbol": "ABC", "plus": {"chart": {"from": d0.isoformat(), "days": days, "close": closes}}}
+        rows = [{"symbol": "ABC", "entryDate": (d0 + _td(days=2)).isoformat(), "entryPrice": 100.2, "stop": 95.0, "r": 0.5}]
+        tot = pp.add_rule_exits(rows, [it])
+        self.assertIn("rule", rows[0])
+        self.assertLess(rows[0]["rule"]["r"], 0)
+        self.assertEqual(tot["trades"], 1)
+        self.assertIsNone(pp.add_rule_exits([{"symbol": "NONE", "entryDate": "2026-10-03", "entryPrice": 1, "stop": 0.5}], [it]))
+
+    def test_live_limit_swap_and_board_order(self):
+        import live_prices as lp
+        page = {"market": {"regime": "MIXED", "maxTrades": 2},
+                "positions": [{"symbol": "OLD", "entryPrice": 100, "initialStop": 90, "sessionsHeld": 12, "lastClose": 102},
+                              {"symbol": "WIN", "entryPrice": 100, "initialStop": 90, "sessionsHeld": 30, "lastClose": 140}]}
+        msg = lp.limit_problem(page)
+        self.assertTrue(msg and "sell OLD first" in msg[0])
+        page["positions"][0]["sessionsHeld"] = 4
+        self.assertIn("none to swap", lp.limit_problem(page)[0])
+        board = {}
+        from datetime import datetime as _dt
+        lp.board_log_step(board, [{"symbol": "A", "kind": "dv4", "price": 10.0, "stop": 9.5, "evidence": None, "held": False}],
+                          _dt(2026, 12, 7, 15, 10), "MIXED")
+        self.assertNotIn("buyPrice", board["log"]["A:dv4"])
+        lp.board_log_step(board, [{"symbol": "A", "kind": "dv4", "price": 10.2, "stop": 9.6, "evidence": None, "held": False}],
+                          _dt(2026, 12, 7, 15, 16), "MIXED")
+        self.assertEqual((board["log"]["A:dv4"]["buyPrice"], board["log"]["A:dv4"]["buyAt"]), (10.2, "15:16"))
+
+    def test_empty_listing_is_asked_again(self):
+        import pead_v2 as v
+        ev = {"security": {"nseSymbol": "MCX"}, "nseResultListing": {"fetchedAt": "2026-11-12T16:45:26Z", "v": 2, "rows": []},
+              "fields": {"revenue_cr": {"value": 765.6, "status": "OK", "source": "BSE_RESULTS_SNAPSHOT"}}}
+        with mock.patch.object(v, "_known_illiquid", return_value=False):
+            self.assertTrue(v._listing_empty_due(ev))
+            ev["emptyListingRereads"] = 3
+            self.assertFalse(v._listing_empty_due(ev))
+
+    def test_page_wiring(self):
+        import pead_plus as pp
+        root = __import__("pathlib").Path(pp.__file__).parent
+        js = (root / "intelligence.js").read_text()
+        for x in ("evTag(P(it).evidence)", "plan.evidenceBlock", "boardRecord()", "Swap candidate", "S.data.exitsVsRule"):
+            self.assertIn(x, js)
+        src = (root / "pead_v2.py").read_text()
+        for x in ("pead_plus.apply_evidence(items", '"boardLog": (darvas or {}).get("boardLog")', "pead_plus.add_rule_exits(_closed_, items)"):
+            self.assertIn(x, src)

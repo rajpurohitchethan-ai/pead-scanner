@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.111"
+ENGINE_VERSION = "2.9.112"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -1886,6 +1886,10 @@ def enrichment_group(event: dict[str, Any], today: date | None = None,
                                                    ("revenue_yoy_pct", "pat_yoy_pct", "pat_trend")})
                          and _listing_lacks_period(event))
         yoy_missing = yoy_missing or filing_unread
+        # 2.9.112: NSE answered an EMPTY listing (MCX, TIMEX, ELANTAS ... Rs 1,000 Cr+, no YoY for weeks): the
+        # rules above need a listed row, so these sat in group D. Ask again once a day, at most EMPTY_LISTING_REREADS.
+        if not tried_recently and _listing_empty_due(event):
+            return "A", 3
         if age is not None and 0 <= age <= 2 and (behind or (no_figures and not tried_recently)):
             return "A", 0
         # 2.9.37: a parser bump re-reads stored XBRL only on enrichment. When
@@ -2078,6 +2082,26 @@ def _live_plan(event: dict[str, Any]) -> bool:
     """The plan shows on the Radar (stored signal) and the stock can be traded."""
     signal = str((((event.get("derived") or {}).get("plus") or {}).get("plan") or {}).get("signal") or "")
     return signal in LIVE_SIGNALS and not _known_illiquid(event)
+
+
+EMPTY_LISTING_REREADS = 3
+
+
+def _listing_empty_due(event: dict[str, Any]) -> bool:
+    """2.9.112: an NSE company, figures read but no YoY, whose cached NSE listing is EMPTY, read 24 h+ ago, and
+    asked again fewer than EMPTY_LISTING_REREADS times (each new read of an empty listing counts one)."""
+    if not (event.get("security") or {}).get("nseSymbol") or _known_illiquid(event):
+        return False
+    if meta_value(event, "revenue_cr") is None or not comparatives_missing(
+            {k: meta_value(event, k) for k in ("revenue_yoy_pct", "pat_yoy_pct", "pat_trend")}):
+        return False
+    listing = event.get("nseResultListing")
+    if not isinstance(listing, dict) or listing.get("rows"):
+        return False
+    if int(event.get("emptyListingRereads") or 0) >= EMPTY_LISTING_REREADS:
+        return False
+    fetched = parse_datetime(listing.get("fetchedAt"))
+    return fetched is None or (now_ist() - fetched).total_seconds() >= 24 * 3600
 
 
 def _listing_lacks_period(event: dict[str, Any]) -> bool:
@@ -6928,6 +6952,8 @@ def nse_result_listing(event: dict[str, Any], store: EventStore, ctx: SourceCont
                     store.merge_field(event, "filing_timestamp", ts.isoformat(), source=src, raw_ref=raw_ref)
                     store.merge_field(event, "result_date", ts.date().isoformat(), source=src, raw_ref=raw_ref)
         out.sort(key=lambda r: (r["periodEnd"], str(r.get("filedAt") or "")), reverse=True)
+        if not out and not rows:                                     # 2.9.112: count the empty answers
+            event["emptyListingRereads"] = int(event.get("emptyListingRereads") or 0) + 1
         event["nseResultListing"] = {"fetchedAt": iso_now(), "v": 2, "rows": out[:24]}
         store.record_fetch(event, "NSE_RESULT_LISTING", ok=True, raw_ref=raw_ref)
         return out[:24]
@@ -8693,9 +8719,11 @@ def event_nse_frame(event: dict[str, Any], days: list[dict[str, Any]], raw_root:
 
 
 DARVAS_PATH = MASTER_DIR / "darvas.json"
-DARVAS_REV = "2.9.109"  # a new rev re-runs the scan on the same close (2.9.89: rules v2; 2.9.96: next-session zone;
-                        # 2.9.105: the early-entry paper tests; 2.9.109: market gauge and tomorrow's buy board)
+DARVAS_REV = "2.9.112"  # a new rev re-runs the scan on the same close (2.9.89: rules v2; 2.9.96: next-session zone;
+                        # 2.9.105: the early-entry paper tests; 2.9.109: market gauge and tomorrow's buy board;
+                        # 2.9.112: evidence score)
 EARLY_PATH = MASTER_DIR / "early_log.json"
+BOARD_LOG_PATH = MASTER_DIR / "board_log.json"          # 2.9.112 the buy board's live record
 
 
 def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -8714,6 +8742,14 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
     early_open = {r.get("symbol") for r in early_log.get("rows") or [] if not r.get("closed")}
     early_sigs, early_bars = [], {}
     breadth, d2s, dv4s, vol50 = pead_plus.breadth_acc(), [], [], {}  # 2.9.109 gauge and buy board
+    evid, ev_base = {}, {}                                            # 2.9.112 evidence score
+    try:                                                              # 2.9.112: bars needed for the board's live record
+        _bl = (_eod_read(BOARD_LOG_PATH) or {}).get("rows") or [] if BOARD_LOG_PATH.exists() else []
+        _lv = ((_eod_read(ROOT / "live.json") or {}).get("board") or {}).get("log") or {} if (ROOT / "live.json").exists() else {}
+        blog_syms = {r.get("symbol") for r in _bl if not r.get("closed")} | {e.get("symbol") for e in _lv.values() if isinstance(e, dict)}
+    except Exception:
+        blog_syms = set()
+    ind_rank = pead_plus.industry_ranks(items)
     idx = load_index_cache()                                          # 2.9.89: NIFTY 500 above its 50 EMA
     mk = pead_plus.market_ok_by_date([str(x)[:10] for x in idx.get("dates") or []], idx.get("closes") or [])
     e50 = pead_plus._ema_series(idx.get("closes") or [], 50) if idx.get("closes") else []
@@ -8760,7 +8796,7 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
             if it.get("resultsReleased") and rd_ >= pead_plus.EARLY_SINCE:
                 sig_ += pead_plus.early_pead_signals(it["symbol"], *bars, rd_)
             early_sigs += sig_
-            if sig_ or it["symbol"] in early_open:
+            if sig_ or it["symbol"] in early_open or it["symbol"] in blog_syms:
                 early_bars[it["symbol"]] = bars
         except Exception as exc:
             print(f"Early paper {it['symbol']}: {type(exc).__name__}: {exc}")
@@ -8773,11 +8809,22 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
                 if len(vs_) >= 40:
                     vol50[it["symbol"]] = round(sum(vs_) / len(vs_))
             rd_ = str(it.get("reactionSession") or "")[:10]
+            rsr_, ipct_ = (it.get("plus") or {}).get("rsRating"), ind_rank.get(str(it.get("industry") or ""))
+            if it.get("resultsReleased") and rd_ in d_:                 # 2.9.112 evidence at the reaction day
+                e_ = pead_plus.evidence_parts(d_, bars[2], c_, d_.index(rd_), rsr_, ipct_)
+                if e_:
+                    evid[str(it["symbol"]).upper()] = e_
+            if it["symbol"] in vol50:
+                b_ = pead_plus.board_evidence_base(d_, bars[2], c_, rsr_, ipct_)
+                if b_:
+                    ev_base[it["symbol"]] = b_
             if it.get("resultsReleased") and rd_ == d_[-1]:
                 d2_ = pead_plus.d2_candidate(it["symbol"], *bars, rd_)
-                if d2_:
+                e2_ = evid.get(str(it["symbol"]).upper())
+                if d2_ and (e2_ is None or e2_["score"] >= pead_plus.EVIDENCE_BOARD_MIN):
                     d2s.append({**d2_, "name": it.get("name"), "sector": (it.get("plus") or {}).get("sectorKey") or it.get("sector"),
-                                "eventId": it.get("eventId"), "grade": ((it.get("plus") or {}).get("grade") or {}).get("tier")})
+                                "eventId": it.get("eventId"), "grade": ((it.get("plus") or {}).get("grade") or {}).get("tier"),
+                                "evidence": e2_["score"] if e2_ else None})
             st4_ = pead_plus.dv4_state(it["symbol"], *bars)
             if st4_:
                 dv4s.append({**st4_, "sector": (it.get("plus") or {}).get("sectorKey") or it.get("sector")})
@@ -8802,7 +8849,20 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
         print(f"Early paper skipped: {type(exc).__name__}: {exc}")
     try:                                                    # 2.9.109 (owner, 5 Dec: "yes to all")
         out["gauge"] = pead_plus.market_gauge(breadth, [str(x)[:10] for x in idx.get("dates") or []], idx.get("closes") or [])
-        out["buyBoard"] = {"asOf": latest, "d2": sorted(d2s, key=lambda r: r["riskAtClosePct"]), "dv4": dv4s, "vol50": vol50,
+        out["evidence"] = evid                                        # 2.9.112
+        try:                                                          # 2.9.112: the board's live record
+            blog_ = _eod_read(BOARD_LOG_PATH) if BOARD_LOG_PATH.exists() else {"since": None, "rows": []}
+            blog_ = blog_ or {"rows": []}
+            lv_ = _eod_read(ROOT / "live.json") if (ROOT / "live.json").exists() else {}
+            added_ = pead_plus.board_log_merge(blog_, (lv_ or {}).get("board"))
+            blog_["since"] = blog_.get("since") or ((lv_ or {}).get("board") or {}).get("date")
+            out["boardLog"] = pead_plus.board_log_refresh(blog_, early_bars)
+            json_dump_atomic(BOARD_LOG_PATH, blog_)
+            print(f"Board log: {added_} new, {len(blog_.get('rows') or [])} logged")
+        except Exception as exc:
+            print(f"Board log skipped: {type(exc).__name__}: {exc}")
+        out["buyBoard"] = {"asOf": latest, "d2": sorted(d2s, key=lambda r: (-(r.get("evidence") or 0), r["riskAtClosePct"])),
+                           "dv4": dv4s, "vol50": vol50, "evBase": ev_base, "evidenceMin": pead_plus.EVIDENCE_BOARD_MIN,
                            "rules": {"d2MaxRisk": pead_plus.EARLY_PEAD_MAX_RISK_PCT, "dv4MaxRisk": pead_plus.EARLY_DV_MAX_RISK_PCT,
                                      "pegMaxRisk": pead_plus.PEG_MAX_RISK_PCT, "pegGap": pead_plus.PEG_GAP_PCT,
                                      "pegRvol": pead_plus.PEG_RVOL}}
@@ -9681,6 +9741,10 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
         darvas = darvas_scan(store, items, sector_heat)
     except Exception as exc:
         print(f"Darvas radar skipped: {type(exc).__name__}: {exc}")
+    try:                                                              # 2.9.112 evidence: grade cap, watch-only plans
+        print(f"Evidence: {pead_plus.apply_evidence(items, (darvas or {}).get('evidence') or {})}")
+    except Exception as exc:
+        print(f"Evidence skipped: {type(exc).__name__}: {exc}")
     try:                                                              # 2.9.109 PEAD waiting entries sized by the market
         n_ = pead_plus.regime_size(items, (darvas or {}).get("gauge"))
         print(f"Regime size: {((darvas or {}).get('gauge') or {}).get('regime')}, {n_} plans below full size")
@@ -9736,10 +9800,12 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
         "earlyPaper": (darvas or {}).get("earlyPaper"),                # 2.9.105
         "market": (darvas or {}).get("gauge"),                         # 2.9.109 market gauge
         "buyBoard": (darvas or {}).get("buyBoard"),                    # 2.9.109 tomorrow's buy board (live job checks it)
+        "boardLog": (darvas or {}).get("boardLog"),                    # 2.9.112 the board's live record
         "shadow": shadow,
-        "darvas": {k: v for k, v in darvas.items() if k not in ("earlyPaper", "gauge", "buyBoard")} if isinstance(darvas, dict) else darvas,
+        "darvas": {k: v for k, v in darvas.items() if k not in ("earlyPaper", "gauge", "buyBoard", "evidence", "boardLog")} if isinstance(darvas, dict) else darvas,
         "positions": positions,
-        "closedPositions": closed_positions(),                         # 2.9.28
+        "closedPositions": (_closed_ := closed_positions()),          # 2.9.28
+        "exitsVsRule": pead_plus.add_rule_exits(_closed_, items),       # 2.9.112 your exits vs the rule
         "closedSummary": pead_plus.closed_summary(closed_positions()),
         "journal": trade_journal_view(items, positions),                 # 2.9.61
         "globalMarkets": global_markets_view(),                       # 2.9.15

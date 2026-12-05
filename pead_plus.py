@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.111"
+MODULE_VERSION = "2.9.112"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -3661,6 +3661,208 @@ def gauge_alert(prev: str | None, gauge: dict[str, Any] | None) -> tuple[str, st
             "BEAR": "Bear market: no new trades. Manage the open ones with their stops. "}[reg] + facts
     return f"Market gauge: {GAUGE_LABEL[prev] if prev in GAUGE_LABEL else prev} -> {GAUGE_LABEL[reg]}", body, \
         "high" if reg == "BEAR" or prev == "BEAR" else "default"
+
+
+# ---------------------------------------------------------------------------
+# 2.9.112 (owner, 5 Dec: "go for whichever you want, but should help"): the EVIDENCE score. The A/B/C/D grade
+# was built by judgement; this is built from what made money in the 8-year test (2019-26, true result days,
+# the PEAD exit rule, 0.25% costs). Chosen on 2019-2023, checked on 2024-2026 (not used to choose it):
+#   waiting PEAD entries   score 2+ : +0.13R a trade   0..1 : +0.01R   below 0 : -0.15R (negative in each year)
+#   day-2 entries          score 2+ : +0.31R           0..1 : +0.23R   below 0 : -0.08R
+#   result-day close       score 2+ : +0.21R           0..1 : +0.11R   below 0 : -0.09R
+# One account (8 trades in a bull market, 5 otherwise, regime sizing): the live set +15.6% a year (worst fall 24%,
+# 2024-26 +7.5%); board entries with evidence 0+ taken best first, waiting PEAD only at 2+ and last in line
+# +26.7% (19%; 2024-26 +22.2%); with the swap rule below +31.4% (17%; 2024-26 +27.6%).
+# ---------------------------------------------------------------------------
+EVIDENCE_A_MIN = 2              # an A grade, and a waiting PEAD entry that is traded, needs evidence +2 or more
+EVIDENCE_BOARD_MIN = 0          # day-2 and gap entries need evidence 0 or more
+SWAP_MIN_SESSIONS, SWAP_MAX_R = 10, 0.5   # at the trade limit: sell the weakest trade held 10+ sessions under +0.5R
+
+
+def industry_ranks(items: list[dict[str, Any]]) -> dict[str, float]:
+    """Industry percentile 0-100 (100 = strongest): median of 2 x 3-month + 6-month return of its liquid members,
+    ranked among industries with 3+ members (the 8-year test's industry RS)."""
+    by: dict[str, list[float]] = {}
+    for it in items:
+        px = (it.get("plus") or {}).get("price") or {}
+        r63, r126, ind = _num(px.get("ret_63d_pct")), _num(px.get("ret_126d_pct")), it.get("industry")
+        if ind and r63 is not None and r126 is not None and ((it.get("plus") or {}).get("liquidity") or {}).get("pass"):
+            by.setdefault(str(ind), []).append(2 * r63 + r126)
+    ms = sorted((sorted(v)[len(v) // 2], k) for k, v in by.items() if len(v) >= 3)
+    n = len(ms)
+    return {k: 100.0 * i / max(1, n - 1) for i, (_, k) in enumerate(ms)}
+
+
+def evidence_parts(dates: list[str], h, c, r: int, rs_rating: Any, industry_pct: Any) -> dict[str, Any] | None:
+    """The five checks at session r (the result-reaction day for a PEAD entry)."""
+    if r < 61 or c[r] is None or c[r - 1] is None or c[r - 61] is None:
+        return None
+    hs = [x for x in h[max(0, r - 251):r + 1] if x is not None]
+    cs = [x for x in c[:r + 1]]
+    checks = []
+    if hs:
+        below = (1 - c[r] / max(hs)) * 100
+        checks.append({"key": "near", "pts": 1 if below <= 10 else -1 if below > 25 else 0,
+                       "text": f"{below:.1f}% below the 52-week high" + (" (+1: within 10%)" if below <= 10 else " (-1: 25%+ below)" if below > 25 else "")})
+    if r >= 220 and None not in cs[r - 219:]:
+        s50, s150, s200 = sum(cs[r - 49:]) / 50, sum(cs[r - 149:]) / 150, sum(cs[r - 199:]) / 200
+        s200p = sum(cs[r - 219:r - 19]) / 200
+        st2 = cs[r] > s50 > s150 > s200 and s200 > s200p
+        checks.append({"key": "stage2", "pts": 1 if st2 else 0, "text": "Stage 2 uptrend (+1)" if st2 else "not in a Stage 2 uptrend"})
+    rs = _num(rs_rating)
+    if rs is not None:
+        checks.append({"key": "rs", "pts": 1 if rs >= 80 else -1 if rs < 50 else 0,
+                       "text": f"RS rating {rs:.0f}" + (" (+1: 80+)" if rs >= 80 else " (-1: under 50)" if rs < 50 else "")})
+    m60 = (c[r - 1] / c[r - 61] - 1) * 100
+    checks.append({"key": "m60", "pts": -1 if m60 < 0 else 0,
+                   "text": f"{m60:+.1f}% over the 60 sessions before" + (" (-1: falling)" if m60 < 0 else "")})
+    ip = _num(industry_pct)
+    if ip is not None:
+        checks.append({"key": "industry", "pts": -1 if ip < 33.4 else 0,
+                       "text": f"industry ranks {ip:.0f} of 100" + (" (-1: bottom third)" if ip < 33.4 else "")})
+    return {"score": sum(x["pts"] for x in checks), "known": len(checks), "of": 5, "asOf": dates[r], "checks": checks}
+
+
+def apply_evidence(items: list[dict[str, Any]], ev: dict[str, dict[str, Any]]) -> dict[str, int]:
+    """plus.evidence from the scan; the grade is capped by it (A needs +2, B needs 0+, otherwise C at best) and a
+    waiting PEAD plan below +2 is watch only (plan.evidenceBlock: no size, no alert). Returns counts."""
+    out = {"withEvidence": 0, "capped": 0, "blocked": 0}
+    for it in items:
+        plus = it.get("plus")
+        if not isinstance(plus, dict):
+            continue
+        e = (ev or {}).get(str(it.get("symbol") or "").upper())
+        if not e or str(e.get("asOf") or "") != str(it.get("reactionSession") or "")[:10]:
+            plus.pop("evidence", None)
+            continue
+        plus["evidence"] = e
+        out["withEvidence"] += 1
+        g, sc = plus.get("grade"), e["score"]
+        if isinstance(g, dict) and g.get("tier") in ("A", "B"):
+            cap = "A" if sc >= EVIDENCE_A_MIN else "B" if sc >= 0 else "C"
+            if "ABCD".index(g["tier"]) < "ABCD".index(cap):
+                g["evidenceCap"] = g["tier"]
+                g["tier"], g["label"] = cap, dict(RADAR_TIERS)[cap]
+                g.setdefault("cons", []).insert(0, f"evidence {sc:+d}: an A needs +{EVIDENCE_A_MIN}" if cap == "B"
+                                                else f"evidence {sc:+d}: what made money in 8 years is missing")
+                out["capped"] += 1
+        plan = plus.get("plan") or {}
+        if _num(plan.get("entry")) is not None and _num(plan.get("sl")) is not None:
+            plan["evidence"] = sc
+            plan["evidenceBlock"] = sc < EVIDENCE_A_MIN
+            out["blocked"] += sc < EVIDENCE_A_MIN
+    return out
+
+
+def swap_candidate(positions: list[dict[str, Any]], prices: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """The open trade to sell when a better signal needs its place: held SWAP_MIN_SESSIONS+ sessions and under
+    SWAP_MAX_R now (lowest R first). 8-year test: +31-33% a year vs +26% for holding (every setting from 8 to 12
+    sessions and 0 to +1R helped)."""
+    best = None
+    for p in positions or []:
+        e, s0 = _num(p.get("entryPrice")), _num(p.get("initialStop"))
+        held = _num(p.get("sessionsHeld"))
+        last = _num(((prices or {}).get(str(p.get("symbol") or "").upper()) or {}).get("price")) or _num(p.get("lastClose"))
+        if None in (e, s0, held, last) or e <= s0 or held < SWAP_MIN_SESSIONS:
+            continue
+        r = (last - e) / (e - s0)
+        if r < SWAP_MAX_R and (best is None or r < best["r"]):
+            best = {"symbol": p.get("symbol"), "held": int(held), "r": _r2(r), "price": _r2(last)}
+    return best
+
+
+def add_rule_exits(rows: list[dict[str, Any]], items: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """2.9.112: each closed PEAD trade with what the exit rule would have done from the same entry and stop (daily
+    closes from the stock's chart; nothing when the chart does not cover the entry). Returns the totals."""
+    by = {}
+    for it in items or []:
+        by.setdefault(str(it.get("symbol") or "").upper(), it)
+    you = rule = 0.0
+    n = 0
+    for r in rows or []:
+        it = by.get(str(r.get("symbol") or "").upper())
+        e, st = _num(r.get("entryPrice")), _num(r.get("stop"))
+        if not it or e is None or st is None or e <= st or "DARVAS" in str(r.get("setup") or "").upper():
+            continue
+        dates, closes = _chart_series(it.get("plus") or {})
+        if not dates or str(r.get("entryDate")) < dates[0]:
+            continue
+        sim = simulate_exit_rule(dates, closes, str(r.get("entryDate")), e, st)
+        if not sim:
+            continue
+        r["rule"] = {"r": _r2(sim["r"]), "how": sim.get("how"), "exitOn": sim.get("exitOn"), "open": bool(sim.get("open"))}
+        if _num(r.get("r")) is not None:
+            you += _num(r["r"])
+            rule += sim["r"]
+            n += 1
+    return {"trades": n, "youR": _r2(you), "ruleR": _r2(rule)} if n else None
+
+
+BOARD_REPLAY_KIND = {"d2": "PEAD_DAY1", "peg": "PEAD_DAY0", "dv4": "DV_4PCT"}   # which exit rule replays it
+
+
+def board_log_merge(log: dict[str, Any], board: dict[str, Any] | None) -> int:
+    """2.9.112: today's buy board as the live job saw it (live.json "board".log) -> master/board_log.json. Only the
+    entries that still qualified at 3:15 pm or later (a buy was possible) become rows, at that first price."""
+    if not board or not board.get("date") or not isinstance(board.get("log"), dict):
+        return 0
+    rows = log.setdefault("rows", [])
+    have = {(r.get("date"), r.get("symbol"), r.get("kind")) for r in rows}
+    n = 0
+    for e in board["log"].values():
+        key = (board["date"], e.get("symbol"), e.get("kind"))
+        if key in have or e.get("buyPrice") is None or e.get("buyStop") is None or e.get("kind") not in BOARD_REPLAY_KIND:
+            continue
+        rows.append({"date": board["date"], "symbol": e["symbol"], "kind": e["kind"], "entry": e["buyPrice"], "stop": e["buyStop"],
+                     "at": e.get("buyAt"), "first": e.get("first"), "evidence": e.get("evidence"), "alerted": e.get("alerted"),
+                     "held": e.get("held"), "regime": board.get("regime")})
+        have.add(key)
+        n += 1
+    return n
+
+
+def board_log_refresh(log: dict[str, Any], bars: dict[str, tuple]) -> dict[str, Any]:
+    """Replays the open rows with the matching exit rule and returns the page view."""
+    for r in log.get("rows") or []:
+        b = bars.get(r.get("symbol"))
+        if r.get("closed") or not b or r.get("asOf") == b[0][-1]:
+            continue
+        tmp = {"kind": BOARD_REPLAY_KIND[r["kind"]], "date": r["date"], "entry": r["entry"], "stop": r["stop"]}
+        _early_replay(tmp, b)
+        r.update({k: tmp.get(k) for k in ("r", "how", "exitOn", "halfOn", "last", "asOf", "closed") if k in tmp})
+    return board_log_view(log)
+
+
+def board_log_view(log: dict[str, Any]) -> dict[str, Any]:
+    rows = [r for r in log.get("rows") or [] if r.get("r") is not None]
+    def summ(g):
+        rs = [r["r"] for r in g]
+        return {"trades": len(g), "closed": sum(1 for r in g if r.get("closed")), "won": sum(1 for x in rs if x > 0),
+                "totalR": _r2(sum(rs)) if rs else None, "avgR": _r2(sum(rs) / len(rs)) if rs else None}
+    return {"since": (log.get("since") or min((r["date"] for r in log.get("rows") or []), default=None)),
+            "logged": len(log.get("rows") or []), "all": summ(rows),
+            "kinds": {k: summ([r for r in rows if r["kind"] == k]) for k in BOARD_REPLAY_KIND},
+            "rows": sorted(rows, key=lambda r: (r["date"], r["symbol"]), reverse=True)[:30],
+            "costPct": EARLY_COST_PCT}
+
+
+def board_evidence_base(dates: list[str], h, c, rs_rating: Any, industry_pct: Any) -> dict[str, Any] | None:
+    """For a live gap tomorrow: everything but the near-high check (done live with tomorrow's price)."""
+    n = len(c)
+    e = evidence_parts(dates, h, c, n - 1, rs_rating, industry_pct)
+    if not e:
+        return None
+    hs = [x for x in h[max(0, n - 252):] if x is not None]
+    base = sum(x["pts"] for x in e["checks"] if x["key"] != "near")
+    return {"base": base, "hi52": max(hs) if hs else None}
+
+
+def evidence_live(base: dict[str, Any] | None, price: Any) -> int | None:
+    p = _num(price)
+    if not base or p is None or not base.get("hi52"):
+        return None
+    below = (1 - p / base["hi52"]) * 100
+    return base["base"] + (1 if below <= 10 else -1 if below > 25 else 0)
 
 
 def d2_candidate(symbol: str, dates: list[str], o, h, l, c, v, reaction_day: str) -> dict[str, Any] | None:

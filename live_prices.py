@@ -68,6 +68,7 @@ def watch_list() -> dict[str, str]:
 
 
 _BOARD: dict = {}         # 2.9.109: today's buy board (live.json "board")
+_LIVE_PRICES: dict = {}   # 2.9.112: the latest prices, for the swap rule's R
 
 
 def snapshot(watch: dict[str, str], prices: dict[str, dict], now: datetime, sent: set[str] | None = None,
@@ -113,6 +114,20 @@ MAX_ABOVE_TRIGGER_PCT = 3.0    # do not buy more than 3% above the trigger
 MAX_RISK_PCT = 10.0            # pead_plus.MAX_RISK_PCT
 
 
+def limit_problem(page: dict, prices: dict | None = None) -> list[str]:
+    """2.9.112: at the trade limit, name the trade to swap out (held 10+ sessions, under +0.5R), if any."""
+    pos = page.get("positions") or []
+    lim = max_trades(page)
+    if len(pos) < lim:
+        return []
+    sw = pp.swap_candidate(pos, prices)
+    if sw:
+        return [f"{len(pos)} trades open (limit {lim}): to take it, sell {sw['symbol']} first "
+                f"(held {sw['held']} sessions, {sw['r']:+.1f}R; swap rule)"]
+    return [f"{len(pos)} trades already open (limit {lim}); none to swap (no trade held {pp.SWAP_MIN_SESSIONS}+ sessions "
+            f"under +{pp.SWAP_MAX_R:.1f}R)"]
+
+
 def max_trades(page: dict) -> int:
     """2.9.109: 8 open trades in a bull market, 5 otherwise (the market gauge); 5 without a gauge."""
     return int((page.get("market") or {}).get("maxTrades") or MAX_OPEN_TRADES)
@@ -146,10 +161,7 @@ def pretrade_problems(page: dict, it: dict, price: float | None, now: datetime |
     entry, sl = _f(plan.get("entry")), _f(plan.get("sl"))
     pos = page.get("positions") or []
     sector = plus.get("sectorKey") or it.get("sector")
-    out = []
-    lim = max_trades(page)
-    if len(pos) >= lim:
-        out.append(f"{len(pos)} trades already open (limit {lim})")
+    out = limit_problem(page)                                          # 2.9.112 with the swap rule
     same = [p_.get("symbol") for p_ in pos if sector and (p_.get("sector") == sector)]
     if same:
         out.append(f"already holding {', '.join(same)} in {sector}")
@@ -250,10 +262,7 @@ def darvas_list_message(page: dict, ohlc: dict[str, dict], index_key: str) -> tu
 def darvas_problems(page: dict, r: dict, price: float | None) -> list[str]:
     """2.9.88: which of the owner's rules a Darvas buy at this price would break."""
     pos = page.get("positions") or []
-    out = []
-    lim = max_trades(page)
-    if len(pos) >= lim:
-        out.append(f"{len(pos)} trades already open (limit {lim})")
+    out = limit_problem(page)                                          # 2.9.112 with the swap rule
     sector = r.get("sector")
     same = [p_.get("symbol") for p_ in pos if sector and p_.get("sector") == sector]
     if same:
@@ -334,7 +343,7 @@ def board_rows(page: dict, ohlc: dict[str, dict], prices: dict[str, dict], index
         q = ohlc.get(sym) or {}
         x = pp.d2_live(c, _f(q.get("price")) or _f((prices.get(sym) or {}).get("price")))
         if x:
-            rows.append({"symbol": sym, "kind": "d2", "sector": c.get("sector"), **x,
+            rows.append({"symbol": sym, "kind": "d2", "sector": c.get("sector"), **x, "evidence": c.get("evidence"),
                          "why": f"result day {c.get('reactPct'):+.1f}% on {_day(c.get('reactionDate'))}, {c.get('belowHighPct'):.1f}% under the "
                                 f"52-week high, holding above that day's close {inr(c['reactionClose'])}"})
     for st in bb.get("dv4") or []:
@@ -352,10 +361,14 @@ def board_rows(page: dict, ohlc: dict[str, dict], prices: dict[str, dict], index
         q = ohlc.get(sym) or {}
         prev = _f((prices.get(sym) or {}).get("prevClose")) or _f(q.get("prevClose"))
         x = pp.peg_live(q, prev, _f(v50.get(sym)))
+        ev_ = pp.evidence_live((bb.get("evBase") or {}).get(sym), (x or {}).get("price"))     # 2.9.112
+        if x and ev_ is not None and ev_ < pp.EVIDENCE_BOARD_MIN:
+            continue
         if x:
             rows.append({"symbol": sym, "kind": "peg", "sector": (it.get("plus") or {}).get("sectorKey") or it.get("sector"), **x,
+                         "evidence": ev_,
                          "why": f"result day: opened {x['gapPct']:+.1f}% on {x['rvol']:.1f}x its 50-day volume, holding the upper half"})
-    rows.sort(key=lambda r: (BOARD_ORDER[r["kind"]], r["riskPct"] or 99))
+    rows.sort(key=lambda r: (-(r.get("evidence") or 0), BOARD_ORDER[r["kind"]], r["riskPct"] or 99))   # 2.9.112: best evidence first
     out, seen = [], set()
     for r in rows:                                        # one row a stock: the stronger setup
         if r["symbol"] in seen:
@@ -374,9 +387,7 @@ def board_problems(page: dict, r: dict) -> list[str]:
     out = []
     if r.get("held"):
         out.append("already held")
-    lim = max_trades(page)
-    if len(pos) >= lim:
-        out.append(f"{len(pos)} trades already open (limit {lim})")
+    out += limit_problem(page, _LIVE_PRICES)                           # 2.9.112 with the swap rule
     same = [p_.get("symbol") for p_ in pos if r.get("sector") and p_.get("sector") == r.get("sector")]
     if same:
         out.append(f"already holding {', '.join(same)} in {r['sector']}")
@@ -404,7 +415,9 @@ def board_alerts(page: dict, rows: list[dict]) -> list[tuple[str, str, str, str]
             exit_ = (f"Exit (PEAD rule): the stop holds until a close at +1R {inr(r['oneR'])}, then cost; half below the 10 EMA, "
                      f"the rest below the 20 EMA; from +3R {inr(r['price'] + 3 * R)} the 20 / 50 EMA.")
         out.append((f"{r['symbol']}:{r['kind']}", f"BUY {r['symbol']}: {r['label']} ({inr(r['price'])})",
-                    f"{r['symbol']} {inr(r['price'])}: {r['why']}. Buy 3:15-3:25 pm only if it still qualifies then (limit order). "
+                    f"{r['symbol']} {inr(r['price'])}: {r['why']}"
+                    + (f"; evidence {r['evidence']:+d}" if r.get("evidence") is not None else "")
+                    + ". Buy 3:15-3:25 pm only if it still qualifies then (limit order). "
                     f"Stop {inr(r['stop'])} (risk {r['riskPct']:.1f}%, {inr(R)} a share).{size_note(page)} {exit_}"
                     + (" RULE CHECK: " + "; ".join(r["problems"]) + "." if r["problems"] else " Rule check: passes."), "high"))
     return out
@@ -526,14 +539,18 @@ def alerts_for(page: dict, prices: dict[str, dict]) -> list[tuple[str, str, str,
             names.get(c["key"], c["key"]) for c in ed.get("checks") or [] if c.get("ok")) + ")." if ed.get("checks") and ed.get("score") else
             (f" Edge 0/{of}." if ed.get("known") == of else ""))
         pl_ = plus.get("plan") or {}
-        if pl_.get("regimeBlock"):                                        # 2.9.109: none in a bear market
+        if pl_.get("regimeBlock") or pl_.get("evidenceBlock"):            # 2.9.109 bear market; 2.9.112 evidence under +2
             continue
+        ev_ = plus.get("evidence") or {}
+        if ev_.get("checks"):                                             # 2.9.112: the evidence replaces the edge text
+            edge_txt = f" Evidence {ev_['score']:+d} (" + ", ".join(c["text"] for c in ev_["checks"] if c.get("pts")) + ")."
         if pl_.get("rsHalf"):                                             # 2.9.103 (owner, 4 Dec)
             edge_txt += f" HALF SIZE: RS {round(pl_.get('rsRating'))} is under 50."
         rf_ = _f(pl_.get("regimeFactor"))
         if rf_ is not None:                                               # 2.9.109 (owner, 5 Dec)
             edge_txt += (" MIXED MARKET: half size" if rf_ < 1 else " Bull market: full size") + size_note(page, rf_)
-        out.append((f"{sym}:entry", f"{sym} at its trigger {inr(entry)} ({grade.get('tier')} {grade.get('score')}, edge {ed.get('score', '?')}/{of})",
+        out.append((f"{sym}:entry", f"{sym} at its trigger {inr(entry)} ({grade.get('tier')} {grade.get('score')}, "
+                    + (f"evidence {ev_['score']:+d})" if ev_.get("checks") else f"edge {ed.get('score', '?')}/{of})"),
                     f"{sym} {inr(price)} is above its trigger {inr(entry)}. Stop {inr(sl)} (risk {risk:.1f}%)"
                     + (", Stage 2" if stage.get("stage") == 2 else "") + "." + edge_txt + " Buy only 3:15-3:25 pm if it is still above, limit order."
                     + (" RULE CHECK: " + "; ".join(broken) + "." if broken else " Rule check: passes."),
@@ -690,13 +707,30 @@ def board_step(now: datetime, watch: dict[str, str], prices: dict[str, dict]) ->
         _BOARD["rows"] = []
         return []
     ohlc = p.upstox_ohlc([(s_, watch.get(s_)) for s_ in syms], extra_keys=(p.UPSTOX_NIFTY500_KEY,))
+    _LIVE_PRICES.clear(); _LIVE_PRICES.update(prices)
     rows = board_rows(_PAGE, ohlc, prices, p.UPSTOX_NIFTY500_KEY, today)
     _BOARD["rows"] = rows
     _BOARD["marketOk"] = _market_ok(_PAGE, ohlc, p.UPSTOX_NIFTY500_KEY)
     print(f"{now:%H:%M} IST: buy board {len(rows)} of {len(syms)}: " + ", ".join(f"{r['symbol']} {r['kind']}" for r in rows))
     if BOARD_ALERT[0] <= (now.hour, now.minute) <= BOARD_ALERT[1]:
+        board_log_step(_BOARD, rows, now, g.get("regime"))
         return board_alerts(_PAGE, rows)
     return []
+
+
+BOARD_BUY_FROM = (15, 15)     # 2.9.112: a check at 3:15 pm or later is the price a buy could get
+
+
+def board_log_step(board: dict, rows: list[dict], now: datetime, regime: str | None) -> None:
+    """2.9.112: what the board showed, for its live record (the engine turns it into master/board_log.json)."""
+    lg = board.setdefault("log", {})
+    hm = now.strftime("%H:%M")
+    for r in rows:
+        e = lg.setdefault(f"{r['symbol']}:{r['kind']}", {"symbol": r["symbol"], "kind": r["kind"], "first": hm,
+                                                         "firstPrice": r["price"], "evidence": r.get("evidence")})
+        e.update(last=hm, lastPrice=r["price"], held=bool(r.get("held")), alerted=regime != "BEAR" and not r.get("held"))
+        if (now.hour, now.minute) >= BOARD_BUY_FROM and e.get("buyPrice") is None:
+            e.update(buyAt=hm, buyPrice=r["price"], buyStop=r["stop"], problems=r.get("problems") or [])
 
 
 def intraday_log_day() -> bool:
