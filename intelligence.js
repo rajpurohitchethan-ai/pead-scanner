@@ -1190,7 +1190,7 @@
       ${pos.length ? `<div class="blotter">${acts.map(({ p, a }) => `<a class="bl-row" href="#t-${esc(p.symbol)}"><span class="bl-sym">${esc(p.symbol)}<small>${p.strategy === 'DARVAS' ? 'Darvas' : 'PEAD'} · ${num(p.sessionsHeld) ?? '—'} sessions</small></span>
         <span class="r n">${inr(p.last)}<small class="${cls(p.pnlPct)}">${pct(p.pnlPct)}${num(p.rNow) !== null ? ` · ${num(p.rNow).toFixed(2)}R` : ''}</small></span>
         <span class="bl-act"><b class="act ${a[1]}">${esc(a[0])}</b><small>${a[2]}</small>${p.nextResult?.warn ? `<small class="down">Results ${dt(p.nextResult.date)}: decide before</small>` : ''}</span></a>`).join('')}</div>
-      <p class="meta">The rule acts on the close: a line that says "if it closes here" is for 3:15-3:25 pm. Tap a trade for its levels.</p>` : '<p class="meta">No open trade.</p>'}</section>`;
+      ${riskLine(pos, true)}<p class="meta">The rule acts on the close: a line that says "if it closes here" is for 3:15-3:25 pm. Tap a trade for its levels.</p>` : '<p class="meta">No open trade.</p>'}</section>`;
     // 2 buys: the board (gap / day 2 / Darvas 4%), the Darvas pullbacks confirmed at 3:15, PEAD waiting entries at the trigger
     const b = lv.board && lv.board.date === today ? lv.board : null;
     const K = { peg: 'Power earnings gap', d2: 'PEAD day 2', dv4: 'Darvas 4% day' };
@@ -1294,7 +1294,7 @@
     const list = S.data.positions || [];
     if (!list.length) return journalBlock() + closedBlock() + `<div class="empty">No open trades. Tell Claude when you buy, and the trade is tracked here against the screener's plan.</div>`;
     return `<p class="note">Your open trades, checked every hour against the screener's plan: stop 1% under the result-day low until a close at +1R, then the stop moves to cost. After that, half is sold on a close below the 10 EMA and the rest on a close below the 20 EMA. From a close at +3R the trail widens: half below the 20 EMA, the rest below the 50 EMA (owner, 5 Dec: lets big winners run). Everything is judged on daily closing prices. Quantity stays on this device only.</p>
-      ${blotter(list)}${tradesRisk(list)}${heatBlock(list)}<div class="grid">${list.map(p => {
+      ${blotter(list)}${riskLine(list)}${tradesRisk(list)}${heatBlock(list)}<div class="grid">${list.map(p => {
         const st = POS[p.status] || [p.status, ''];
         let qty = null; try { qty = num(localStorage.getItem('qty:' + p.symbol)); } catch (e) { /* storage blocked */ }
         const money = v => v === null ? '—' : `${v >= 0 ? '+' : '−'}₹${Math.abs(Math.round(v)).toLocaleString('en-IN')}`;
@@ -1320,24 +1320,44 @@
         <p><input id="qty-in" class="n" placeholder="HCLTECH=114;GROWW=750" autocomplete="off"> <button type="button" data-act="qty-apply">Apply</button></p>
         <p class="meta" id="qty-msg"></p></details>${journalBlock()}${moneyBlock()}${closedBlock()}${globalBlock()}`;
   }
-  // 2.9.19: total rupee risk to the current stops over the trades with a quantity entered.
-  function tradesRisk(list) {
-    let risk = 0, used = 0, n = 0;
+  // 2.9.115 (owner, 7 Dec: "total risk on My trades"): what is lost if every stop hits, at a glance. The stop each trade
+  // has now: Darvas = its trail (or stop); PEAD before +1R = the stop; after +1R = the last line (the rest: cost or the
+  // 20 EMA). Rupees need the quantity saved on this device; the R total works without it.
+  const qtyOf = sym => { try { return num(localStorage.getItem('qty:' + sym)); } catch (e) { return null; } };
+  const stopNow = p => p.strategy === 'DARVAS' ? (num(p.trailStop) ?? num(p.swingStop) ?? num(p.initialStop))
+    : p.oneRHit ? (num(p.restStop) ?? num(p.entryPrice)) : (num(p.swingStop) ?? num(p.initialStop));
+  function riskNow(list) {
+    const o = { lose: 0, end: 0, used: 0, n: 0, rAt: 0, rN: 0, missing: [] };
     for (const p of list) {
-      let q = null; try { q = num(localStorage.getItem('qty:' + p.symbol)); } catch (e) { /* storage blocked */ }
-      const stop = num(p.swingStop) ?? num(p.initialStop);
-      if (!q || stop === null || num(p.last) === null) continue;
-      n += 1; used += q * num(p.last); risk += Math.max(0, num(p.last) - stop) * q;
+      const s = stopNow(p), l = num(p.last), e = num(p.entryPrice), s0 = num(p.initialStop), q = qtyOf(p.symbol);
+      if (s !== null && l !== null && e !== null && s0 !== null && e > s0) { o.rAt += Math.max(0, l - s) / (e - s0); o.rN += 1; }
+      if (!q) { o.missing.push(p.symbol); continue; }
+      if (s === null || l === null || e === null) continue;
+      o.n += 1; o.used += q * l; o.lose += Math.max(0, l - s) * q; o.end += (s - e) * q;
     }
-    if (!n) return '';
-    const cap = num(store.get('cap', 1000000));
-    const of = v => cap ? ` (${(v / cap * 100).toFixed(1)}% of ₹${Math.round(cap).toLocaleString('en-IN')} capital)` : '';
-    const rOff = (S.data.regime || {}).label === 'RISK-OFF';
-    const capPct = num(store.get('pcap', 15)) ?? 15, budget = cap * capPct / 100, usedPct = budget ? used / budget * 100 : 0;
-    const tone = usedPct > 100 ? 'bad' : usedPct > 80 ? 'watch' : 'go';
-    const bar = budget ? `<div class="capbar" role="img" aria-label="PEAD cap used ${usedPct.toFixed(0)}%"><i class="${tone}" style="width:${Math.min(100, usedPct).toFixed(1)}%"></i></div>
-      <p class="note ${usedPct > 100 ? 'warn-t' : ''}"><b>PEAD cap</b> ${usedPct.toFixed(0)}% used: ₹${Math.round(used).toLocaleString('en-IN')} deployed of ₹${Math.round(budget).toLocaleString('en-IN')} (${capPct}% of ₹${Math.round(cap).toLocaleString('en-IN')}).${usedPct > 100 ? ' Over the cap: no new PEAD trades until something exits, or raise the cap on purpose.' : ''} <span class="meta">Capital and cap are the Setups tab figures; change them there.</span></p>` : '';
-    return bar + `<p class="note"><b>Open risk to stops</b> ₹${Math.round(risk).toLocaleString('en-IN')}${of(risk)} · <b>deployed</b> ₹${Math.round(used).toLocaleString('en-IN')}${of(used)} over ${n} trade${n > 1 ? 's' : ''} with a quantity entered.${rOff ? ' <span class="tag warn">Market risk-off</span>' : ''} <span class="meta">From the current price to each stop; capital is the Setups tab figure.</span></p>`;
+    return o;
+  }
+  const rupee = v => `${v < 0 ? '−' : ''}₹${Math.abs(Math.round(v)).toLocaleString('en-IN')}`;
+  function riskLine(list, short) {
+    if (!list.length) return '';
+    const o = riskNow(list), cap = num(store.get('cap', 1000000)), of = v => cap ? ` (${(v / cap * 100).toFixed(1)}% of capital)` : '';
+    if (short) return o.n ? `<p class="meta risk-now">If every stop hits: <b class="down">−${rupee(o.lose).replace('−', '')}</b> from today's prices${of(o.lose)}${o.missing.length ? `; ${o.missing.length} without a quantity` : ''}.</p>`
+      : o.rN ? `<p class="meta risk-now">If every stop hits: <b>${o.rAt.toFixed(1)}R</b> from today's prices. Add quantities in My trades for rupees.</p>` : '';
+    return `<section class="card risk-card"><h3>If every stop hits</h3>
+      ${o.n ? `<div class="risk-big"><div><span>You lose from today's prices</span><b class="down n">${o.lose ? '−' + rupee(o.lose).replace('−', '') : '₹0'}</b><span class="meta">${cap ? (o.lose / cap * 100).toFixed(1) + '% of capital' : ''}</span></div>
+        <div><span>Against your buy prices that ends at</span><b class="n ${o.end >= 0 ? 'up' : 'down'}">${o.end >= 0 ? '+' : ''}${rupee(o.end)}</b><span class="meta">${o.end >= 0 ? 'profit locked by the stops' : 'loss'}</span></div></div>` : ''}
+      <p class="meta">${o.rN ? `In R: ${o.rAt.toFixed(1)}R from today's prices over ${o.rN} trade${o.rN === 1 ? '' : 's'} (1R = the risk each trade was bought with). ` : ''}Each trade's stop now: Darvas = its trail; PEAD = the stop, or after +1R the last line (cost or the 20 EMA).${o.missing.length ? ` No quantity yet for ${esc(o.missing.join(', '))}: type it in the trade's card below (kept on this device only).` : ''}${o.n ? ` Money in the trades: ${rupee(o.used)}${of(o.used)}.` : ''}</p></section>`;
+  }
+  // 2.9.19: total rupee risk to the current stops over the trades with a quantity entered.
+  // 2.9.115: the cap is per trade (sizing holds each buy to pcap % of capital, the 8-year one-account test 18%); the old
+  // bar compared ALL trades with one trade's cap and said "no new PEAD trades" at 2-3 normal trades. Now it names a
+  // trade that has grown above the cap.
+  function tradesRisk(list) {
+    const cap = num(store.get('cap', 1000000)), capPct = num(store.get('pcap', 15)) ?? 15;
+    if (!cap) return '';
+    const big = list.map(p => ({ p, q: qtyOf(p.symbol) })).filter(x => x.q && num(x.p.last) !== null && x.q * num(x.p.last) > cap * capPct / 100)
+      .map(x => `${esc(x.p.symbol)} ${(x.q * num(x.p.last) / cap * 100).toFixed(0)}%`);
+    return big.length ? `<p class="note warn-t">Above ${capPct}% of capital in one trade: ${big.join(', ')}. Sizing holds a new buy to ${capPct}% (set in Stocks → Results); a trade can grow past it as the price rises.</p>` : '';
   }
   // 2.9.15: filings, deals, selling pressure, global peers and headlines for
   // open trades. Display only; the exit rules above do not read any of it.
@@ -1681,7 +1701,13 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.114';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.115';   // must match the engine version (install check)
+  function savedBanner() {                                          // 2.9.115
+    const sv = S.saved;
+    if (!sv) return '';
+    const at = sv.at ? new Date(sv.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
+    return `<div class="install-bad saved-copy"><b>${sv.offline ? 'Offline.' : 'Getting the latest…'}</b> Showing the copy saved on this phone (updated ${esc(at)})${sv.offline ? '. It tries again when you come back to the page.' : '.'}</div>`;
+  }
   function installBanner() {
     const d = S.data || {}, ic = (d.health || {}).installCheck || {};
     const engine = ic.engine || (String(d.version || '').match(/(\d+\.\d+\.\d+)\s*$/) || [])[1];
@@ -1725,7 +1751,7 @@
     const sa = (d.health || {}).selfAudit || {};
     const fails = (sa.checks || []).filter(c => c.status === 'FAIL');
     const auditBanner = fails.length ? `<div class="install-bad"><b>Data check found ${fails.length} problem${fails.length > 1 ? 's' : ''}:</b> ${esc(fails.map(c => c.check).join('; '))}. Details in Records → Data health.</div>` : '';
-    $('season').innerHTML = installBanner() + auditBanner + (S.tab !== 'setups' ? '' : `<strong>${decl.length}</strong> results declared, <strong>${act}</strong> with an actionable setup, <strong>${soon}</strong> companies reporting in the next 7 days.`);
+    $('season').innerHTML = savedBanner() + (S.saved ? '' : installBanner()) + auditBanner + (S.tab !== 'setups' ? '' : `<strong>${decl.length}</strong> results declared, <strong>${act}</strong> with an actionable setup, <strong>${soon}</strong> companies reporting in the next 7 days.`);
     // 2.9.114: four tabs (Today, My trades, Stocks, Records); the old tab counts now label the sub-tabs
     const setC = (id, v) => { const el = $(id); if (el) el.textContent = v; };
     const lvT = S.liveRaw || {}, tdy = istDate();
@@ -1949,17 +1975,58 @@
     }).catch(() => {});
   }
   setInterval(() => { if (S.data && marketOpenIST() && !document.hidden) pullLive(false); }, 5 * 60000);
-  getJson('page.json').catch(() => getJson('intelligence.json'))
-    .then(d => {
-      S.data = d; render(); pullLive(true);
-      if (!d.moreFile) return;
-      // the illiquid rest arrives after the page is up; a mismatched file (another run) is ignored
-      getJson(d.moreFile).then(m => {
-        if (!m || m.generatedAt !== d.generatedAt || !Array.isArray(m.items)) return;
-        const y = window.scrollY;
-        S.data.items = S.data.items.concat(m.items); S.data.moreLoaded = true;
-        render(); window.scrollTo(0, y);
-      }).catch(() => {});
-    })
-    .catch(err => { $('view').innerHTML = `<div class="empty">Could not load the data (${esc(err.message)}). Pull down to refresh; the page shows data once the engine has published at least once.</div>`; });
+  // 2.9.115 (owner, 7 Dec: "faster opening"): the last page.json is kept on this phone (Cache Storage). It is drawn at
+  // once with a line saying it is the saved copy, while the fresh file downloads; then the fresh one replaces it. Offline,
+  // the saved copy stays up with an "offline" line. Nothing is worked out from the saved copy that the fresh one would not.
+  const DATA_CACHE = 'pead-data-v1';
+  let freshIn = false;
+  const savedPage = () => { try { return window.caches ? caches.open(DATA_CACHE).then(c => c.match('page.json')).then(r => r ? r.json() : null).catch(() => null) : Promise.resolve(null); } catch (e) { return Promise.resolve(null); } };
+  const freshPage = () => fetch('page.json?t=' + Math.floor(Date.now() / 60000), { cache: 'no-cache' }).then(r => {
+    if (!r.ok) throw new Error(r.status);
+    try { if (window.caches) { const c2 = r.clone(); caches.open(DATA_CACHE).then(c => c.put('page.json', c2)).catch(() => {}); } } catch (e) { /* storage blocked */ }
+    return r.json();
+  });
+  const savedP = savedPage().then(d => {
+    if (!d || freshIn || S.data || !Array.isArray(d.items)) return;
+    S.data = d; S.saved = { at: d.generatedAt, offline: false }; render(); pullLive(true);
+  });
+  let loading = false;
+  function loadFresh(first) {
+    if (loading) return; loading = true; S.loadedAt = Date.now();
+    freshPage().catch(e => first ? getJson('intelligence.json') : Promise.reject(e))
+      .then(d => {
+        loading = false; freshIn = true;
+        if (!first && S.data && !S.saved && d.generatedAt === S.data.generatedAt) return;   // same file: nothing to redraw
+        const had = !!S.data, y = window.scrollY;
+        S.data = d; S.saved = null;
+        if (S.liveRaw) applyLive(S.liveRaw);
+        render(); if (had) window.scrollTo(0, y);
+        pullLive(true);
+        if (!d.moreFile) return;
+        // the illiquid rest arrives after the page is up; a mismatched file (another run) is ignored
+        getJson(d.moreFile).then(m => {
+          if (!m || m.generatedAt !== d.generatedAt || !Array.isArray(m.items) || S.data !== d) return;
+          const y2 = window.scrollY;
+          S.data.items = S.data.items.concat(m.items); S.data.moreLoaded = true;
+          render(); window.scrollTo(0, y2);
+        }).catch(() => {});
+      })
+      .catch(err => { loading = false; return savedP.then(() => {          // wait for the saved copy before giving up
+        if (S.data && S.saved) { S.saved.offline = true; render(); return; }
+        if (S.data) return;                                                 // a failed refresh keeps what is shown
+        $('view').innerHTML = `<div class="empty">Could not load the data (${esc(err.message)}). Reload the page to try again; it shows data once the engine has published at least once.</div>`;
+      }); });
+  }
+  loadFresh(true);
+  // 2.9.115: an installed app has no pull-to-refresh and stays open in the background, so the data is fetched again when
+  // it comes back after 5+ minutes and every 15 minutes while on screen ('no-cache' revalidates: an unchanged file is
+  // not downloaded again).
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || !S.data) return;
+    if (Date.now() - (S.loadedAt || 0) > 5 * 60000) loadFresh(false);
+    if (marketOpenIST()) pullLive(false);
+  });
+  setInterval(() => { if (!document.hidden && S.data && Date.now() - (S.loadedAt || 0) > 15 * 60000) loadFresh(false); }, 60000);
+  // 2.9.115: installable as an app (manifest.webmanifest, sw.js); the service worker only helps offline
+  try { if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) { /* not supported */ }
 })();

@@ -6633,3 +6633,79 @@ console.log(JSON.stringify(out));
         self.assertIn("num(p.live?.price)", block)                        # live.price (live.last was never set)
         self.assertIn("pos.length < maxT", block)                         # the gauge's limit, not a fixed 5
         self.assertNotIn("pos.length < 5", block)
+
+
+class FastOpenRiskAppTests(unittest.TestCase):
+    """2.9.115 (owner, 7 Dec): faster opening (the saved copy first), "if every stop hits" on My trades and Today,
+    installable as an app. Display only."""
+
+    @staticmethod
+    def _src():
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        return root, (root / "intelligence.js").read_text(encoding="utf-8"), (root / "index.html").read_text(encoding="utf-8")
+
+    def test_app_files(self):
+        import json
+        root, js, html = self._src()
+        m = json.loads((root / "manifest.webmanifest").read_text(encoding="utf-8"))
+        self.assertEqual((m["display"], m["start_url"], m["scope"]), ("standalone", "./", "./"))
+        for ic in m["icons"]:
+            self.assertTrue((root / ic["src"]).exists(), ic["src"])
+        self.assertTrue(any(ic.get("purpose") == "maskable" for ic in m["icons"]))
+        self.assertIn('<link rel="manifest" href="manifest.webmanifest">', html)
+        self.assertIn('rel="apple-touch-icon" href="apple-touch-icon.png"', html)
+        self.assertTrue((root / "apple-touch-icon.png").exists())
+        sw = (root / "sw.js").read_text(encoding="utf-8")
+        self.assertIn("u.pathname.endsWith('.json')) return;", sw)          # data never served from the app cache
+        self.assertIn("e.respondWith(fetch(req)", sw)                         # network first
+        self.assertIn("navigator.serviceWorker.register('sw.js')", js)
+        self.assertEqual(html, (root / "intelligence.html").read_text(encoding="utf-8"))
+
+    def test_saved_copy_first_then_fresh(self):
+        _, js, _ = self._src()
+        self.assertIn("caches.open(DATA_CACHE).then(c => c.match('page.json'))", js)
+        self.assertIn("c.put('page.json', c2)", js)
+        self.assertIn("if (!d || freshIn || S.data || !Array.isArray(d.items)) return;", js)   # fresh data always wins
+        self.assertIn("S.data = d; S.saved = null;", js)
+        self.assertIn("(S.saved ? '' : installBanner())", js)
+        self.assertIn("document.addEventListener('visibilitychange'", js)       # an installed app refreshes on return
+        self.assertIn("if (!first && S.data && !S.saved && d.generatedAt === S.data.generatedAt) return;", js)
+        self.assertIn("Showing the copy saved on this phone", js)
+        self.assertIn(".catch(err => { loading = false; return savedP.then(() => {", js)   # offline waits for the saved copy
+
+    def test_stop_now_and_risk(self):
+        import json, shutil, subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        _, js, _ = self._src()
+        src = js[js.index("  const stopNow = p =>"):js.index("  const rupee = v =>")]
+        harness = """
+const num = v => (v === null || v === undefined || v === '' || Number.isNaN(Number(v))) ? null : Number(v);
+const Q = { A: 100, B: 10, C: 50 }; const qtyOf = s => Q[s] ?? null;
+""" + src + """
+const list = [
+  { symbol: 'A', strategy: 'DARVAS', entryPrice: 100, initialStop: 90, swingStop: 90, trailStop: 95, last: 110 },
+  { symbol: 'B', strategy: 'PEAD', entryPrice: 200, initialStop: 180, swingStop: 180, last: 190, oneRHit: false },
+  { symbol: 'C', strategy: 'PEAD', entryPrice: 50, initialStop: 45, swingStop: 45, restStop: 52, last: 60, oneRHit: true },
+  { symbol: 'D', strategy: 'PEAD', entryPrice: 10, initialStop: 9, swingStop: 9, last: 9.5 } ];
+console.log(JSON.stringify({ stops: list.map(stopNow), r: riskNow(list) }));
+"""
+        r = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = json.loads(r.stdout)
+        self.assertEqual(got["stops"], [95, 180, 52, 9])
+        o = got["r"]
+        self.assertAlmostEqual(o["lose"], 100 * 15 + 10 * 10 + 50 * 8)          # today's price down to each stop
+        self.assertAlmostEqual(o["end"], 100 * -5 + 10 * -20 + 50 * 2)          # stop minus buy price
+        self.assertEqual(o["missing"], ["D"])
+        self.assertAlmostEqual(o["rAt"], 15 / 10 + 10 / 20 + 8 / 5 + 0.5 / 1)
+
+    def test_cap_is_per_trade(self):
+        _, js, _ = self._src()
+        block = js[js.index("  function tradesRisk(list) {"):js.index("  // 2.9.15: filings, deals, selling pressure")]
+        self.assertNotIn("no new PEAD trades", block)                         # it compared ALL trades with one trade's cap
+        self.assertIn("x.q * num(x.p.last) > cap * capPct / 100", block)
+        self.assertIn("${riskLine(list)}", js)
+        self.assertIn("${riskLine(pos, true)}", js)
