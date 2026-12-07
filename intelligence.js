@@ -786,7 +786,7 @@
     const byRisk = cap && rk ? Math.floor(Math.floor(cap * rk / 100 / r) * frac) : 0;
     const capPct = num(store.get('pcap', 15)) ?? 15, byCap = cap ? Math.floor(cap * capPct / 100 / e) : 0;   // one trade never above the PEAD budget
     const qty = Math.min(byRisk, byCap);
-    const size = rf === 0 ? '<br><span class="meta"><span class="tag bad">Bear market: no new trades</span></span>' : pl.evidenceBlock ? `<br><span class="meta"><span class="tag warn">Watch only: evidence ${evNum(pl.evidence)}</span> a waiting entry is traded at +2 or more.</span>` : pl.handsBlock ? '<br><span class="meta"><span class="tag warn">Watch only: weak hands</span> since the result; a waiting entry is not traded with weak hands.</span>' : qty >= 1 ? `<br><span class="meta">Size: <b>${qty.toLocaleString('en-IN')} shares</b>${pl.stage === 'STARTER' ? ' (starter 1/3)' : ''}${pl.rsHalf ? ` (half size: RS ${Math.round(num(pl.rsRating))} under 50)` : ''}${rf < 1 ? ' (mixed market: half size)' : rf > 1 ? ' (bull market: 1.5x)' : ''} ≈ ${inr(qty * e, 0)}, risking ${inr(qty * r, 0)}${byCap < byRisk ? ` (held to ${capPct}% of capital)` : ` (${(rk * frac).toFixed(2).replace(/\.?0+$/, '')}% of capital)`}. Set capital and risk at the top of the page.</span>` : '';
+    const size = rf === 0 ? '<br><span class="meta"><span class="tag bad">Bear market: no new trades</span></span>' : pl.evidenceBlock ? `<br><span class="meta"><span class="tag warn">Watch only: evidence ${evNum(pl.evidence)}</span> a waiting entry is traded at +2 or more.</span>` : pl.handsBlock ? '<br><span class="meta"><span class="tag warn">Watch only: weak hands</span> since the result; a waiting entry is not traded with weak hands.</span>' : qty >= 1 ? `<br><span class="meta">Size: <b>${qty.toLocaleString('en-IN')} shares</b>${pl.stage === 'STARTER' ? ' (starter 1/3)' : ''}${pl.rsHalf ? ` (half size: RS ${Math.round(num(pl.rsRating))} under 50)` : ''}${rf < 1 ? ' (mixed market: half size)' : rf > 1 ? ' (bull market: 1.5x)' : ''} ≈ ${inr(qty * e, 0)}, risking ${inr(qty * r, 0)}${byCap < byRisk ? ` (held to ${capPct}% of capital)` : ` (${(rk * frac).toFixed(2).replace(/\.?0+$/, '')}% of capital)`}. Set capital and risk in Stocks → Results (the top of that tab).</span>` : '';
     return `<div class="radar-why radar-lv">Entry <b>${inr(e)}</b> · Stop <b>${inr(sl)}</b> <span class="meta">(${(r / e * 100).toFixed(1)}%)</span> · Target 1 <b>${inr(e + r)}</b> <span class="meta">+1R</span> · Target 2 <b>${inr(e + 2 * r)}</b> <span class="meta">+2R</span><br><span class="meta">TSL: the stop above until a close over Target 1; then cost ${inr(e)}. After that sell half on a close below the 10 EMA${e10 !== null ? ` (now ${inr(e10)})` : ''} and the rest below the 20 EMA${e20 !== null ? ` (now ${inr(e20)})` : ''}; from +3R (${inr(e + 3 * r)}) the 20 / 50 EMA.</span>${size}</div>`;
   }
   function radarRow(it) {
@@ -1059,7 +1059,7 @@
     const byRisk = Math.floor(cap * rk * f / 100 / (e - s)), byCap = Math.floor(cap * pcap / 100 / e), qty = Math.min(byRisk, byCap);
     return qty >= 1 ? { qty, capped: byCap < byRisk, riskRs: qty * (e - s), usedRs: qty * e } : null;
   }
-  const qtyTxt = (q, f) => q ? `<b>${q.qty.toLocaleString('en-IN')} shares</b> ≈ ${inr(q.usedRs, 0)}, risking ${inr(q.riskRs, 0)}${q.capped ? ` (held to ${riskSet().pcap}% of capital)` : ` (${(riskSet().rk * f).toFixed(2).replace(/\.?0+$/, '')}% of capital)`}` : '<span class="meta">Set capital and risk on the Results tab for a share count.</span>';
+  const qtyTxt = (q, f) => q ? `<b>${q.qty.toLocaleString('en-IN')} shares</b> ≈ ${inr(q.usedRs, 0)}, risking ${inr(q.riskRs, 0)}${q.capped ? ` (held to ${riskSet().pcap}% of capital)` : ` (${(riskSet().rk * f).toFixed(2).replace(/\.?0+$/, '')}% of capital)`}` : '<span class="meta">Set capital and risk in Stocks → Results for a share count.</span>';
   function gaugeCard(g) {
     if (!g) return `<section class="card gz"><h3>Market gauge</h3><p>The gauge appears after the next engine run.</p></section>`;
     const ix = g.index || {}, a50 = num(g.above50Pct), need = num(g.bullAbove50) ?? 55, { cap, rk } = riskSet();
@@ -1147,7 +1147,7 @@
       <tbody>${rowsT.map(r => `<tr><td>${r[0]}</td><td${col('BULL')}>${r[1]}</td><td${col('MIXED')}>${r[2]}</td><td${col('BEAR')}>${r[3]}</td></tr>`).join('')}</tbody></table></div>
       <p class="meta">Percentages are your risk setting (${rk}%) times 1.5, 0.75 or 0.5.</p>
       <h4 class="radar-sub">At 3:10 pm</h4><ol class="steps">
-        <li>Open this tab (or the phone alert): every row is a stock that qualifies on today's candle so far.</li>
+        <li>Open Today (or the phone alert): every buy row is a stock that qualifies on today's candle so far.</li>
         <li>3:15-3:25 pm: buy with a limit order near the shown price, only if the row is still here. Not above it by more than 1-2%.</li>
         <li>Place the stop at once. Tap "I bought" on the Telegram alert so the trade is tracked.</li>
         <li>Best first when there are more rows than room: the higher evidence, then the power earnings gap, day 2, the Darvas 4% day.</li>
@@ -1724,7 +1724,7 @@
     const soon = upcoming().filter(it => { const n = daysTo(it.resultDate); return n !== null && n >= 0 && n <= 7; }).length;
     const sa = (d.health || {}).selfAudit || {};
     const fails = (sa.checks || []).filter(c => c.status === 'FAIL');
-    const auditBanner = fails.length ? `<div class="install-bad"><b>Data check found ${fails.length} problem${fails.length > 1 ? 's' : ''}:</b> ${esc(fails.map(c => c.check).join('; '))}. Details in Data health.</div>` : '';
+    const auditBanner = fails.length ? `<div class="install-bad"><b>Data check found ${fails.length} problem${fails.length > 1 ? 's' : ''}:</b> ${esc(fails.map(c => c.check).join('; '))}. Details in Records → Data health.</div>` : '';
     $('season').innerHTML = installBanner() + auditBanner + (S.tab !== 'setups' ? '' : `<strong>${decl.length}</strong> results declared, <strong>${act}</strong> with an actionable setup, <strong>${soon}</strong> companies reporting in the next 7 days.`);
     // 2.9.114: four tabs (Today, My trades, Stocks, Records); the old tab counts now label the sub-tabs
     const setC = (id, v) => { const el = $(id); if (el) el.textContent = v; };
