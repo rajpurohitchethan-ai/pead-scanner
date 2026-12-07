@@ -868,7 +868,13 @@ def health_messages(now: datetime, page: dict, fails: int, last_error: str = "")
     """Pure: (key, title, body, prio) for the live job's own health."""
     out = []
     age = page_age_min(page, now)
-    if age is not None and age > PAGE_STALE_MIN and market_open(now):
+    # 2.9.113 (monitoring, 7 Dec): on a Monday or after a holiday the page is from the last evening's scan until the
+    # first morning scan lands (about 9:20); that sent a false "not updating" at 9:15. A page published before today's
+    # open is flagged only once the open is PAGE_STALE_MIN minutes old.
+    opened = now.replace(hour=9, minute=15, second=0, microsecond=0)
+    early = age is not None and (now - opened).total_seconds() / 60 <= PAGE_STALE_MIN \
+        and (now.timestamp() - age * 60) < opened.timestamp()
+    if age is not None and age > PAGE_STALE_MIN and market_open(now) and not early:
         out.append(("health:page", "PEAD page not updating",
                     f"The scan last published {age / 60:.1f} hours ago. Results, plans and stops on the page are old; "
                     "check the scan before trading on it.", "high"))

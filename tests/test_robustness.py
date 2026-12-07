@@ -6531,3 +6531,17 @@ class WeakHandsTests(unittest.TestCase):
         self.assertIn("'Not weak hands'", js)
         self.assertIn("plan.handsBlock", js)
         self.assertIn("pead_plus.apply_hands(items)", (root / "pead_v2.py").read_text())
+
+
+class MondayPageHealthTests(unittest.TestCase):
+    """Monitoring 7 Dec: Monday 9:15 'PEAD page not updating' was a false alarm (page from Saturday's evening scan)."""
+
+    def test_no_alarm_in_the_first_90_minutes_for_a_page_from_before_the_open(self):
+        import live_prices as lp
+        from datetime import datetime as _d
+        sat = {"generatedAt": "2026-12-05T15:48:37Z"}                       # Saturday 21:18 IST
+        self.assertEqual(lp.health_messages(_d(2026, 12, 7, 9, 15, tzinfo=lp.IST), sat, 0), [])
+        self.assertEqual(lp.health_messages(_d(2026, 12, 7, 10, 40, tzinfo=lp.IST), sat, 0), [])
+        self.assertEqual([k for k, *_ in lp.health_messages(_d(2026, 12, 7, 10, 50, tzinfo=lp.IST), sat, 0)], ["health:page"])
+        today = {"generatedAt": "2026-12-07T04:00:00Z"}                     # 09:30 IST, then nothing
+        self.assertEqual([k for k, *_ in lp.health_messages(_d(2026, 12, 7, 11, 5, tzinfo=lp.IST), today, 0)], ["health:page"])
