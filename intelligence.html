@@ -420,6 +420,37 @@ details.dv-day table{margin-top:8px}
 .gm .sectbl{min-width:430px}.gm .sectbl td:first-child b{white-space:nowrap}
 /* 2.9.111: phone fixes - the market line wraps instead of cutting off; trade symbols are not cut */
 @media (max-width:640px){.mkt #regime{white-space:normal;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}.bl-sym{text-overflow:clip;overflow-wrap:anywhere;font-size:14px}.bl-h,.bl-row{grid-template-columns:minmax(0,1.2fr) minmax(0,.9fr) minmax(0,1.5fr);gap:8px}}#today-board .dv-top .tag{margin-left:0}
+
+/* 2.9.114: four tabs, sub-tabs, one verdict a stock, the Today decision page */
+.tabs.top4{overflow:visible}
+.tabs.top4 .tab{flex:1 1 0;text-align:center;padding-left:4px;padding-right:4px}
+.subtabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:-4px 0 14px;padding:2px 0}
+.subtabs::-webkit-scrollbar{display:none}
+.stab{flex:none;font:inherit;font-size:13px;font-weight:600;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--sheet);color:var(--ink-2);cursor:pointer;white-space:nowrap}
+.stab[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.stab .c{font-family:var(--num);font-weight:500;opacity:.75;margin-left:2px}
+.stab:focus-visible,.tab:focus-visible{outline:2px solid var(--act);outline-offset:2px}
+.vpill{display:inline-block;font-size:12px;font-weight:700;line-height:1.35;padding:1px 8px;border-radius:6px;vertical-align:middle;white-space:nowrap}
+.vpill.v-buy{background:var(--gain);color:#fff}
+.vpill.v-watch{background:var(--watch-bg);color:var(--watch)}
+.vpill.v-avoid{background:var(--line-2);color:var(--ink-3)}
+.vpill.v-held{background:var(--act-bg);color:var(--act)}
+.radar-row .s .vpill{margin-left:6px}
+.radar-row .vreason{color:var(--ink-2);font-size:13px;line-height:1.35;white-space:normal;overflow:visible;text-overflow:clip}
+.radar-tags{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:0 0 8px}
+.radar-tags .gwas-row{font-size:12px}
+.vline{margin:4px 0 8px;font-size:13.5px;color:var(--ink-2)}
+.vline .vpill{margin-right:4px}
+td.scr-v{min-width:150px;max-width:210px;white-space:normal}
+td.scr-v span:not(.vpill){display:block;font-size:11.5px;color:var(--ink-3);margin-top:3px;line-height:1.3}
+h3.radar-sub .vpill{margin-right:4px}
+details.td>summary .vpill{margin-right:4px}
+.td-sec{margin:0 0 20px;max-width:780px}
+.td-sec>h3{font-size:16px;margin:0 0 8px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.td-sec>h3 .meta{font-weight:500;font-size:13px}
+.td-sec .dv-line{overflow-wrap:anywhere}
+.td-sec .dv-row .dv-line+.dv-line{margin-top:6px}
+.td-more{font-size:13px;color:var(--ink-3);margin:4px 0 24px;max-width:780px}
 </style>
 </head>
 <body>
@@ -431,19 +462,13 @@ details.dv-day table{margin-top:8px}
   <details class="mkt"><summary><span id="regime"></span></summary><div class="internals" id="internals"></div></details>
   <p class="season" id="season"></p>
 
-  <nav class="tabs" role="tablist" aria-label="Views">
-    <button class="tab" role="tab" data-tab="today" aria-selected="false">Today<span class="c" id="c-today"></span></button>
-    <button class="tab" role="tab" data-tab="screen" aria-selected="true">Screener</button>
-    <button class="tab" role="tab" data-tab="setups" aria-selected="false">Results<span class="c" id="c-setups"></span></button>
-    <button class="tab" role="tab" data-tab="radar" aria-selected="false">Radar<span class="c" id="c-radar"></span></button>
-    <button class="tab" role="tab" data-tab="trades" aria-selected="false">My trades<span class="c" id="c-trades"></span></button>
-    <button class="tab" role="tab" data-tab="darvas" aria-selected="false">Darvas<span class="c" id="c-darvas"></span></button>
-    <button class="tab" role="tab" data-tab="intraday" aria-selected="false">Intraday<span class="c" id="c-intraday"></span></button>
-    <button class="tab" role="tab" data-tab="watch" aria-selected="false">Upcoming<span class="c" id="c-watch"></span></button>
-    <button class="tab" role="tab" data-tab="sectors" aria-selected="false">Sectors<span class="c" id="c-sectors"></span></button>
-    <button class="tab" role="tab" data-tab="score" aria-selected="false">Scorecard</button>
-    <button class="tab" role="tab" data-tab="health" aria-selected="false">Health</button>
+  <nav class="tabs top4" role="tablist" aria-label="Views">
+    <button class="tab" role="tab" data-top="today" aria-selected="true">Today<span class="c" id="c-today"></span></button>
+    <button class="tab" role="tab" data-top="trades" aria-selected="false">My trades<span class="c" id="c-trades"></span></button>
+    <button class="tab" role="tab" data-top="stocks" aria-selected="false">Stocks</button>
+    <button class="tab" role="tab" data-top="records" aria-selected="false">Records</button>
   </nav>
+  <div class="subtabs" id="subtabs" role="group" aria-label="Views in this tab"></div>
 
   <div class="controls" id="controls">
     <input type="search" id="q" placeholder="Search symbol, company or sector" aria-label="Search">
@@ -480,6 +505,6 @@ details.dv-day table{margin-top:8px}
 
   <p class="foot" id="foot">A mechanical screen, not advice. Levels appear only when a rule-based setup exists; missing data shows as —, never as zero.</p>
 </main>
-<script src="intelligence.js?v=153"></script>
+<script src="intelligence.js?v=154"></script>
 </body>
 </html>

@@ -5550,7 +5550,7 @@ class IntradayOrbTests(unittest.TestCase):
         from pathlib import Path
         root = Path(__file__).resolve().parents[1]
         js, html = (root / "intelligence.js").read_text(encoding="utf-8"), (root / "index.html").read_text(encoding="utf-8")
-        self.assertIn('data-tab="intraday"', html)
+        self.assertIn("['intraday', 'Intraday']", js)                    # 2.9.114: a Records sub-tab
         self.assertIn("intraday: viewIntraday", js)
         self.assertIn("function viewIntraday()", js)
 
@@ -6301,7 +6301,7 @@ class GaugeBoardTests(unittest.TestCase):
         js = (root / "intelligence.js").read_text()
         self.assertIn("today: viewToday", js)
         html = (root / "index.html").read_text()
-        self.assertIn('data-tab="today"', html)
+        self.assertIn('data-top="today"', html)                         # 2.9.114: the four top tabs
         self.assertEqual(html, (root / "intelligence.html").read_text())
 
 
@@ -6375,10 +6375,12 @@ class PageAuditFixTests(unittest.TestCase):
     def test_tab_counts_not_cut_by_a_comment(self):
         import pead_plus as pp
         js = (__import__("pathlib").Path(pp.__file__).parent / "intelligence.js").read_text()
-        line = next(l for l in js.splitlines() if "$('c-radar').textContent" in l)
-        self.assertNotIn("//", line.split("$('c-radar').textContent")[0])     # a // before it hid every later count
-        for k in ("c-trades", "c-darvas", "c-watch", "c-sectors"):
-            self.assertIn(f"$('{k}').textContent", line)
+        # 2.9.114: the counts label the sub-tabs (S.cnt), one key a line, so a // comment cannot hide the rest
+        block = js[js.index("    S.cnt = {"):js.index("    };", js.index("    S.cnt = {"))]
+        for k in ("setups:", "radar:", "darvas:", "watch:", "sectors:", "intraday:"):
+            line = next(l for l in block.splitlines() if l.strip().startswith(k))
+            self.assertNotIn("//", line)
+        self.assertIn("setC('c-trades'", js)
 
     def test_quality_line_does_not_repeat_a_warning(self):
         import pead_plus as pp
@@ -6545,3 +6547,89 @@ class MondayPageHealthTests(unittest.TestCase):
         self.assertEqual([k for k, *_ in lp.health_messages(_d(2026, 12, 7, 10, 50, tzinfo=lp.IST), sat, 0)], ["health:page"])
         today = {"generatedAt": "2026-12-07T04:00:00Z"}                     # 09:30 IST, then nothing
         self.assertEqual([k for k, *_ in lp.health_messages(_d(2026, 12, 7, 11, 5, tzinfo=lp.IST), today, 0)], ["health:page"])
+
+
+class FourTabsVerdictTests(unittest.TestCase):
+    """2.9.114 (owner, 7 Dec: "the webpage has so many confusions, so many things"): four tabs (Today, My trades,
+    Stocks, Records), every older view kept as a sub-tab, and one verdict a stock with the phone alert's rules."""
+
+    @staticmethod
+    def _src():
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        return root, (root / "intelligence.js").read_text(encoding="utf-8"), (root / "index.html").read_text(encoding="utf-8")
+
+    def test_four_tabs_and_every_old_view_kept(self):
+        import re
+        root, js, html = self._src()
+        self.assertEqual(re.findall(r'data-top="(\w+)"', html), ["today", "trades", "stocks", "records"])
+        self.assertNotIn('data-tab="', html)
+        self.assertIn('id="subtabs"', html)
+        self.assertEqual(html, (root / "intelligence.html").read_text(encoding="utf-8"))
+        view_map = js[js.index("$('view').innerHTML = {"):]
+        view_map = view_map[:view_map.index("}")]
+        for k in ("today", "record", "screen", "setups", "radar", "trades", "darvas", "intraday", "watch", "sectors", "score", "health"):
+            self.assertIn(f"{k}: view", view_map)
+        subs = js[js.index("const SUBS = {"):js.index("const TOP_OF")]
+        for k in ("screen", "radar", "setups", "darvas", "record", "score", "intraday", "watch", "sectors", "health"):
+            self.assertIn(f"['{k}',", subs)
+        self.assertIn("if (TOP_OF[hashTab]) S.tab = hashTab;", js)        # #today, #darvas, #intraday links from alerts
+        self.assertIn("a[href^=\"#t-\"]", js)                          # a trade on Today opens My trades
+
+    def test_buy_uses_the_alert_rules(self):
+        import re
+        import live_prices as lp
+        _, js, _ = self._src()
+        sig = set(re.findall(r"'(\w+)'", js[js.index("const BUY_SIG = new Set(["):js.index("]);", js.index("const BUY_SIG"))]))
+        self.assertEqual(sig, set(lp.ENTRY_SIGNALS))
+        body = js[js.index("  function verdict(it) {"):js.index("  const vPill")]
+        self.assertIn("above > 3", body)
+        self.assertEqual(lp.MAX_ABOVE_TRIGGER_PCT, 3.0)
+        self.assertIn("risk > 10", body)
+        self.assertEqual(lp.MAX_RISK_PCT, 10.0)
+        self.assertIn("g.tier === 'B' && px(it).stage?.stage === 2", body)  # A, or B in Stage 2 (the alert's test)
+
+    def test_verdict_cases(self):
+        import json, shutil, subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        _, js, _ = self._src()
+        src = js[js.index("  const BUY_SIG = new Set("):js.index("  const vPill")]
+        sig_map = js[js.index("  const SIGNAL = {"):js.index("  const sig = it =>")]
+        harness = """
+const num = v => (v === null || v === undefined || v === '' || Number.isNaN(Number(v))) ? null : Number(v);
+const inr = v => 'Rs' + v; const dt = v => String(v); const evNum = x => `${x > 0 ? '+' : ''}${x}`;
+const P = it => it.plus || {}; const px = it => P(it).price || {}; const liquidOk = it => P(it).liquidity?.pass !== false;
+const HELD = new Set(['HELD']); const heldPos = it => HELD.has(it.symbol) ? { entryDate: '2026-12-01' } : null;
+""" + sig_map + """
+const sig = it => SIGNAL[it.plus?.plan?.signal || it.entrySignal] || ['?', 'pending'];
+""" + src + """
+const mk = (o) => ({ symbol: o.sym || 'X', priceContext: { lastClose: o.last ?? 102 },
+  plus: { liquidity: { pass: true }, price: { stage: { stage: o.stage ?? 2 }, base_broken: !!o.broken },
+          evidence: o.ev === null ? undefined : { score: o.ev ?? 2 }, grade: { tier: o.tier || 'A', score: 80, cons: ['c1'] },
+          plan: Object.assign({ signal: o.signal || 'ENTRY_BREAKOUT', entry: 100, sl: 95 }, o.plan || {}) } });
+const cases = {
+  buy: mk({}), under: mk({ last: 98 }), past: mk({ last: 104 }), risk: mk({ plan: { sl: 80 } }),
+  ev1: mk({ ev: 1, plan: { evidenceBlock: true } }), evneg: mk({ ev: -1 }), late: mk({ signal: 'ENTRY_TRIGGERED' }),
+  hands: mk({ plan: { handsBlock: true } }), bear: mk({ plan: { regimeBlock: true } }), bNoStage2: mk({ tier: 'B', stage: 1 }),
+  bStage2: mk({ tier: 'B' }), d: mk({ tier: 'D' }), broken: mk({ broken: true }), held: mk({ sym: 'HELD' }), watchBase: mk({ signal: 'WATCH', plan: { entry: null, sl: null } }),
+};
+const out = {}; for (const [k, it] of Object.entries(cases)) out[k] = verdict(it).slice(0, 1).concat(verdict(it)[2]);
+console.log(JSON.stringify(out));
+"""
+        r = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = json.loads(r.stdout)
+        want = {"buy": ["Buy", "buy"], "under": ["Watch", "under"], "past": ["Watch", "past"], "risk": ["Watch", "risk"],
+                "ev1": ["Avoid", "ev"], "evneg": ["Avoid", "ev"], "late": ["Avoid", "late"], "hands": ["Avoid", "hands"],
+                "bear": ["Avoid", "bear"], "bNoStage2": ["Watch", "grade"], "bStage2": ["Buy", "buy"], "d": ["Avoid", "d"],
+                "broken": ["Avoid", "broken"], "held": ["Held", "held"], "watchBase": ["Watch", "wait"]}
+        self.assertEqual(got, want)
+
+    def test_page_fixes_in_the_rule_check(self):
+        _, js, _ = self._src()
+        block = js[js.index("  function pretradeBlock(it) {"):js.index("  function card(it) {")]
+        self.assertIn("num(p.live?.price)", block)                        # live.price (live.last was never set)
+        self.assertIn("pos.length < maxT", block)                         # the gauge's limit, not a fixed 5
+        self.assertNotIn("pos.length < 5", block)

@@ -391,13 +391,13 @@
   function pretradeBlock(it) {
     const p = P(it), plan = p.plan || {};
     if (num(plan.entry) === null || heldPos(it)) return '';
-    const price = num(p.live?.last) ?? num(it.priceContext?.lastClose), entry = num(plan.entry), sl = num(plan.sl);
-    const pos = S.data.positions || [], sector = p.sectorKey || it.sector, g = p.grade || {};
+    const price = num(p.live?.price) ?? num(it.priceContext?.lastClose), entry = num(plan.entry), sl = num(plan.sl);   // 2.9.114: live.price (was .last, never set)
+    const pos = S.data.positions || [], sector = p.sectorKey || it.sector, g = p.grade || {}, maxT = num(S.data.market?.maxTrades) ?? 5;
     const t = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' })), hm = t.getHours() * 60 + t.getMinutes();
     const same = pos.filter(x => sector && x.sector === sector).map(x => x.symbol);
     const above = price !== null && entry ? (price / entry - 1) * 100 : null, risk = price !== null && sl !== null && price > sl ? (price - sl) / price * 100 : null;
     const checks = [
-      [pos.length < 5, `Open trades: ${pos.length} of 5`],
+      [pos.length < maxT, `Open trades: ${pos.length} of ${maxT}${pos.length >= maxT && swapPick() ? ` (swap rule: sell ${swapPick().symbol} first)` : ''}`],   // 2.9.114: the gauge's limit
       [!same.length, same.length ? `Already holding ${same.join(', ')} in ${sector}` : 'No other trade in this sector'],
       [['A', 'B'].includes(g.tier), `Grade ${g.tier || '?'}${['A', 'B'].includes(g.tier) ? '' : ' (A or B only)'}`],
       [p.liquidity?.pass === true, p.liquidity?.pass === true ? 'Liquid enough' : 'Not liquid enough'],
@@ -457,6 +457,7 @@
     return `<article class="card ${rail} ${liq.pass === false ? 'dim' : ''}">
       <div class="head"><div><h2 class="sym">${esc(it.symbol)}</h2><div class="co">${esc(it.name)}</div></div>
         <div class="score"><div class="v">${num(it.convictionScore) ?? '—'}</div><div class="l">conviction</div></div></div>
+      ${it.resultsReleased === false ? '' : (v => `<p class="vline">${vPill(v)} ${esc(v[1])}</p>`)(verdict(it))}
       <div class="tags">${(P(it).themes || []).map(t => `<span class="tag theme">${esc(t)}</span>`).join('')}${tags.join('')}</div>
       <div class="meta">Result ${dt(it.resultDate)}${it.reactionSession ? `, reaction ${it.reactionWindowStart && it.reactionWindowStart !== it.reactionSession ? dt(it.reactionWindowStart) + '–' : ''}${dt(it.reactionSession)}` : ''}${it.reactionWindowStart && it.reactionWindowStart !== it.reactionSession ? ' (filed in market hours)' : ''}${num(pc.lastClose) !== null ? `, ${p.live && num(p.live.price) !== null ? 'prev close' : 'last close'} ${inr(pc.lastClose)}${oldClose(it)}` : ''}</div>
       ${survLine(p.surveillance)}
@@ -542,6 +543,44 @@
   const TIER = { A: ['Best: take on the trigger', 'go'], B: ['Good: wait for the trigger', 'act'],
     C: ['Watch only', 'watch'], D: ['Weak: skip for now', 'pending'] };
   const grade = it => P(it).grade || { score: 0, tier: 'D', pros: [], cons: [] };
+  // 2.9.114 (owner, 7 Dec: "the webpage has so many confusions"): one verdict a stock, Buy / Watch / Avoid, with one
+  // reason; the grade, evidence, hands and stage stay in the card. Watch = can still become a buy; Avoid = not a buy
+  // under the rules (it may still be rising: a missed entry is Avoid too). Buy = the phone's entry alert (live_prices): a live
+  // entry signal, grade A (or B in Stage 2), at or up to 3% above the trigger, risk to the stop 10% or less, and not
+  // blocked by the market, the evidence or weak hands. Display only: no grade, plan, alert or rule changes.
+  const BUY_SIG = new Set(['ENTRY_EARLY', 'ENTRY_PULLBACK', 'ENTRY_BREAKOUT', 'NEAR_ENTRY', 'PULLBACK_ZONE']);
+  const V_CLASS = { Buy: 'v-buy', Watch: 'v-watch', Avoid: 'v-avoid', Held: 'v-held' };
+  const V_RANK = { Buy: 4, Held: 3, Watch: 2, Avoid: 1 };
+  const lc1 = t => t ? String(t).charAt(0).toLowerCase() + String(t).slice(1) : '';
+  // [verdict, reason, code]; code 'under' = passes everything but the price is still under the trigger
+  function verdict(it) {
+    const p = P(it), pl = p.plan || {}, g = p.grade || null, s = pl.signal || it.entrySignal, hp = heldPos(it);
+    if (hp) return ['Held', `in your trades since ${dt(hp.entryDate)}`, 'held'];
+    const ev = p.evidence ? num(p.evidence.score) : null, e = num(pl.entry), sl = num(pl.sl);
+    if (pl.regimeBlock) return ['Avoid', 'bear market: no new trades', 'bear'];
+    if (px(it).base_broken) return ['Avoid', 'closed below the result-day low: the setup is broken', 'broken'];
+    if (!liquidOk(it)) return ['Avoid', 'not liquid enough to trade', 'liq'];
+    if (SIGNAL[s] && SIGNAL[s][1] === 'no') return ['Avoid', lc1(SIGNAL[s][0]), 'no'];
+    if (p.surveillance && p.surveillance.level === 'BLOCK') return ['Avoid', 'exchange surveillance', 'surv'];
+    if (ev !== null && ev < 0) return ['Avoid', `evidence ${evNum(ev)}: what made money in 8 years is missing`, 'ev'];
+    if (pl.handsBlock) return ['Avoid', 'weak hands since the result', 'hands'];
+    if (g && g.tier === 'D') return ['Avoid', `weak setup${(g.cons || [])[0] ? ': ' + g.cons[0] : ''}`, 'd'];
+    // evidence is fixed on the reaction day, so under +2 this result never becomes a buy (2024-26: those made nothing)
+    if (pl.evidenceBlock || (ev !== null && ev < 2)) return ['Avoid', `evidence ${evNum(ev)}: a buy needs +2`, 'ev'];
+    if (s === 'ENTRY_TRIGGERED') return ['Avoid', `missed: its entry was ${pl.triggeredOn ? dt(pl.triggeredOn) : 'earlier'}, buying now is late`, 'late'];
+    if (e === null || sl === null || !BUY_SIG.has(s)) return ['Watch', lc1(sig(it)[0]), 'wait'];
+    if (!g || !(g.tier === 'A' || (g.tier === 'B' && px(it).stage?.stage === 2)))
+      return ['Watch', g && g.tier === 'B' ? 'grade B without a Stage 2 trend' : (g && (g.cons || [])[0]) || 'not graded yet', 'grade'];
+    const price = num(p.live?.price) ?? num(it.priceContext?.lastClose);
+    if (price === null) return ['Watch', 'no price yet', 'price'];
+    if (p.liquidity?.pass !== true) return ['Watch', 'liquidity not checked yet', 'liq'];
+    const above = (price / e - 1) * 100, risk = price > sl ? (price - sl) / price * 100 : null;
+    if (above < 0) return ['Watch', `${(-above).toFixed(1)}% under its trigger ${inr(e)}`, 'under'];
+    if (above > 3) return ['Watch', `${above.toFixed(1)}% past its trigger: wait for a pullback`, 'past'];
+    if (risk === null || risk > 10) return ['Watch', `risk ${risk === null ? '—' : risk.toFixed(1) + '%'} to the stop (max 10%)`, 'risk'];
+    return ['Buy', `at its trigger ${inr(e)}; stop ${inr(sl)}, risk ${risk.toFixed(1)}%`, 'buy'];
+  }
+  const vPill = v => `<span class="vpill ${V_CLASS[v[0]] || ''}">${v[0]}</span>`;
   // 2.9.49: Screener (owner request: "one page, easy to access, like a stock screener"). One sortable
   // table of every liquid declared result with quick filters. Display only: same data as the Radar.
   // 2.9.110 (owner, 5 Dec): the grade answers "a buy today, at today's price?", so a stock that ran past its buy
@@ -594,6 +633,7 @@
   const scrLast = it => num(P(it).live?.price) ?? num(it.priceContext?.lastClose);
   const SCR_COLS = [
     ['sym', 'Stock', it => it.symbol, 'text'],
+    ['verdict', 'Verdict', it => V_RANK[verdict(it)[0]] * 1000 + (num(grade(it).score) ?? 0)],     // 2.9.114
     ['grade', 'Grade', it => { const g = grade(it); return g.score === undefined || g.score === null ? null : ('DCBA'.indexOf(g.tier) + 1) * 1000 + g.score; }],   // 2.9.111: tier first (a C 84 is not above a B 80)
     ['edge', 'Evidence', it => P(it).evidence ? P(it).evidence.score : null],      // 2.9.112
     ['rs', 'RS', it => num(P(it).rsRating)],
@@ -613,7 +653,7 @@
   ];
   function scrState() {
     if (!S.scr) { let f = {}; try { f = JSON.parse(store.get('scr', '{"alive":true}')) || {}; } catch (e) { f = { alive: true }; }
-      S.scr = { f, sort: store.get('scrSort', 'grade'), dir: store.get('scrDir', 'desc'), shown: 60,
+      S.scr = { f, sort: store.get('scrSort', 'verdict'), dir: store.get('scrDir', 'desc'), shown: 60,
                 sec: store.get('scrSec', ''), ind: store.get('scrInd', '') }; }
     return S.scr;
   }
@@ -651,6 +691,7 @@
       const pl = P(it).plan || {}, g = grade(it), h = P(it).hands, sg = px(it).stage, last = scrLast(it), e = num(pl.entry), sl = num(pl.sl), s = sig(it);
       switch (k) {
         case 'sym': return `<td class="scr-sym"><b>${esc(it.symbol)}</b>${heldPos(it) ? ' <span class="tag go">held</span>' : ''}<span>${esc(st.sec ? indOf(it) : secOf(it))}</span></td>`;
+        case 'verdict': { const v = verdict(it); return `<td class="scr-v">${vPill(v)}<span>${esc(v[1])}</span></td>`; }
         case 'grade': return `<td><span class="gpill g${g.tier}">${g.tier} ${g.score}</span>${gradeWas(it, last, false)}</td>`;
         case 'edge': return `<td>${P(it).evidence ? evTag(P(it).evidence).trim() : '—'}</td>`;
         case 'rs': { const r = num(P(it).rsRating); return `<td class="n">${r === null ? '—' : `<b class="${r >= 80 ? 'up' : r < 40 ? 'down' : ''}">${r}</b>`}</td>`; }
@@ -684,15 +725,22 @@
     const all = radarAll().filter(matches);
     const held = all.filter(it => heldPos(it)), rest = all.filter(it => !heldPos(it));
     if (!all.length) return `<div class="empty">Nothing on the radar yet. A stock lands here once its reaction session has traded and the setup is still alive (base intact, earnings good enough, liquid).</div>`;
-    const byTier = t => rest.filter(it => grade(it).tier === t).sort((x, y) => grade(y).score - grade(x).score);
-    const sect = t => { const l = byTier(t); return l.length ? `<h3 class="radar-sub"><span class="tag ${TIER[t][1]}">${t}</span> ${esc(TIER[t][0])} <span class="meta">(${l.length})</span></h3><div class="ledger">${l.map(radarRow).join('')}</div>` : ''; };
-    const nA = byTier('A').length;
-    return copyBar(rest, 'radar') + `<p class="note">Ranked best to worst for taking only a few trades: how ready the setup is, earnings quality, risk from today's price to the stop, the reaction and where the result day closed, distance from the 52-week high, climax volume, run-up before the result, volume since, strength against its sector index, sector favour and red flags. ${nA ? `<b>${nA} in the top group.</b>` : '<b>Nothing in the top group right now: waiting is fine.</b>'} Tap a row for the full card. A ranking to help you choose, not a rule.</p>
-      <p class="note">Weak hands since the result also makes a waiting entry watch only and keeps a stock out of A (8 years: weak-hands entries made about a third of the others; strong hands was no better than mixed).</p>
-      <p class="note">Since 5 Dec the grade also needs <b>evidence</b>: an A needs evidence +2 or more (near the 52-week high, Stage 2, RS 80+; minus points for 25%+ below the high, RS under 50, a falling 60 days, a bottom-third industry). A waiting entry under +2 is watch only: in 2024-26 those made nothing, and those under 0 lost money every year.</p>
-      <p class="note">The grade is about buying <b>today, at today's price</b>. A stock that ran more than 3% past its trigger drops to C ("wait for a pullback") even while it keeps winning; "was A" under the name shows the grade it had when its entry triggered and the move since.</p>
-      ${['A', 'B', 'C', 'D'].map(sect).join('')}
-      ${held.length ? `<h3 class="radar-sub">Already in your trades <span class="meta">(${held.length})</span></h3><div class="ledger">${held.map(radarRow).join('')}</div>` : ''}
+    // 2.9.114: grouped by the one verdict (Buy / Watch / Avoid); inside a group the best grade first
+    const tierRank = it => 'DCBA'.indexOf(grade(it).tier);
+    const toBuy = it => { const e = num(P(it).plan?.entry), l = scrLast(it); if (e === null || !l) return 999; return l < e ? (e / l - 1) * 100 : l > e * 1.03 ? (l / (e * 1.03) - 1) * 100 : 0; };
+    const by = v => rest.filter(it => verdict(it)[0] === v).sort((x, y) => (v === 'Watch' ? toBuy(x) - toBuy(y) : 0)   // Watch: closest to a buy first
+      || tierRank(y) - tierRank(x) || grade(y).score - grade(x).score);
+    const buy = by('Buy'), watch = by('Watch'), avoid = by('Avoid');
+    const led = l => `<div class="ledger">${l.map(radarRow).join('')}</div>`;
+    return copyBar(rest, 'radar') + `<details class="about"><summary>How the verdict works</summary>
+      <p><b>Buy</b>: the same test as the phone alert. A live entry signal, grade A (or B in a Stage 2 trend), price at or up to 3% above the trigger, risk to the stop 10% or less, and nothing blocking it (bear market, evidence under +2, weak hands). Buy only 3:15-3:25 pm if it is still above the trigger. <b>Watch</b>: can still become a buy; the line under the name says what is missing (usually the price: under the trigger, or run too far past it). <b>Avoid</b>: not a buy under your rules: evidence under +2 (fixed on the result day), the entry already missed, weak hands, a D grade or a broken base. Some Avoid stocks keep rising; the rules pass on them because, over 8 years, that kind made little or lost. Tap a stock for its grade, evidence, levels and chart.</p>
+      <p>The grade (inside each stock) ranks best to worst for taking only a few trades: how ready the setup is, earnings quality, risk from today's price to the stop, the reaction and where the result day closed, distance from the 52-week high, climax volume, run-up before the result, volume since, strength against its sector index, sector favour and red flags. Tap a row for the full card. A ranking to help you choose, not a rule.</p><p>Weak hands since the result also makes a waiting entry watch only and keeps a stock out of A (8 years: weak-hands entries made about a third of the others; strong hands was no better than mixed).</p><p>Since 5 Dec the grade also needs <b>evidence</b>: an A needs evidence +2 or more (near the 52-week high, Stage 2, RS 80+; minus points for 25%+ below the high, RS under 50, a falling 60 days, a bottom-third industry). A waiting entry under +2 is watch only: in 2024-26 those made nothing, and those under 0 lost money every year.</p><p>The grade is about buying <b>today, at today's price</b>. A stock that ran more than 3% past its trigger drops to C ("wait for a pullback") even while it keeps winning; "was A" under the name shows the grade it had when its entry triggered and the move since.</p></details>
+      <h3 class="radar-sub">${vPill(['Buy'])} at the trigger now <span class="meta">(${buy.length})</span></h3>
+      ${buy.length ? led(buy) : '<p class="meta">None right now. The phone alert comes the moment one gets there.</p>'}
+      <h3 class="radar-sub">${vPill(['Watch'])} can still become a buy <span class="meta">(${watch.length})</span></h3>
+      ${watch.length ? led(watch) : '<p class="meta">None.</p>'}
+      ${avoid.length ? `<details class="td"><summary>${vPill(['Avoid'])} ${avoid.length} not a buy under your rules</summary>${led(avoid)}</details>` : ''}
+      ${held.length ? `<h3 class="radar-sub">${vPill(['Held'])} already in your trades <span class="meta">(${held.length})</span></h3>${led(held)}` : ''}
       ${epPaper()}${earlyPaper(['PEAD_DAY0', 'PEAD_DAY1'])}`;
   }
   // 2.9.103 (owner, 4 Dec: "the gap-up result-day entry on paper only"): Qullamaggie / Stockbee's Episodic Pivot
@@ -738,7 +786,7 @@
     const byRisk = cap && rk ? Math.floor(Math.floor(cap * rk / 100 / r) * frac) : 0;
     const capPct = num(store.get('pcap', 15)) ?? 15, byCap = cap ? Math.floor(cap * capPct / 100 / e) : 0;   // one trade never above the PEAD budget
     const qty = Math.min(byRisk, byCap);
-    const size = rf === 0 ? '<br><span class="meta"><span class="tag bad">Bear market: no new trades</span></span>' : pl.evidenceBlock ? `<br><span class="meta"><span class="tag warn">Watch only: evidence ${evNum(pl.evidence)}</span> a waiting entry is traded at +2 or more.</span>` : pl.handsBlock ? '<br><span class="meta"><span class="tag warn">Watch only: weak hands</span> since the result; a waiting entry is not traded with weak hands.</span>' : qty >= 1 ? `<br><span class="meta">Size: <b>${qty.toLocaleString('en-IN')} shares</b>${pl.stage === 'STARTER' ? ' (starter 1/3)' : ''}${pl.rsHalf ? ` (half size: RS ${Math.round(num(pl.rsRating))} under 50)` : ''}${rf < 1 ? ' (mixed market: half size)' : rf > 1 ? ' (bull market: 1.5x)' : ''} ≈ ${inr(qty * e, 0)}, risking ${inr(qty * r, 0)}${byCap < byRisk ? ` (held to ${capPct}% of capital)` : ` (${rk}% of capital)`}. Set capital and risk at the top of the page.</span>` : '';
+    const size = rf === 0 ? '<br><span class="meta"><span class="tag bad">Bear market: no new trades</span></span>' : pl.evidenceBlock ? `<br><span class="meta"><span class="tag warn">Watch only: evidence ${evNum(pl.evidence)}</span> a waiting entry is traded at +2 or more.</span>` : pl.handsBlock ? '<br><span class="meta"><span class="tag warn">Watch only: weak hands</span> since the result; a waiting entry is not traded with weak hands.</span>' : qty >= 1 ? `<br><span class="meta">Size: <b>${qty.toLocaleString('en-IN')} shares</b>${pl.stage === 'STARTER' ? ' (starter 1/3)' : ''}${pl.rsHalf ? ` (half size: RS ${Math.round(num(pl.rsRating))} under 50)` : ''}${rf < 1 ? ' (mixed market: half size)' : rf > 1 ? ' (bull market: 1.5x)' : ''} ≈ ${inr(qty * e, 0)}, risking ${inr(qty * r, 0)}${byCap < byRisk ? ` (held to ${capPct}% of capital)` : ` (${(rk * frac).toFixed(2).replace(/\.?0+$/, '')}% of capital)`}. Set capital and risk at the top of the page.</span>` : '';
     return `<div class="radar-why radar-lv">Entry <b>${inr(e)}</b> · Stop <b>${inr(sl)}</b> <span class="meta">(${(r / e * 100).toFixed(1)}%)</span> · Target 1 <b>${inr(e + r)}</b> <span class="meta">+1R</span> · Target 2 <b>${inr(e + 2 * r)}</b> <span class="meta">+2R</span><br><span class="meta">TSL: the stop above until a close over Target 1; then cost ${inr(e)}. After that sell half on a close below the 10 EMA${e10 !== null ? ` (now ${inr(e10)})` : ''} and the rest below the 20 EMA${e20 !== null ? ` (now ${inr(e20)})` : ''}; from +3R (${inr(e + 3 * r)}) the 20 / 50 EMA.</span>${size}</div>`;
   }
   function radarRow(it) {
@@ -749,16 +797,17 @@
         // 2.9.23: in a stock you hold, the levels are your fill's, not the theoretical trigger's.
         const trig = hp ? num(hp.oneR) : num(pl.entry), toTrig = last !== null && trig ? (trig / last - 1) * 100 : null;
         const open = S.open.has(it.eventId);
+        const v = verdict(it);
         return `<div class="row radar-row" role="button" tabindex="0" aria-expanded="${open}" data-id="${esc(it.eventId)}">
-          <div><div class="s">${esc(it.symbol)} <span class="gpill g${grade(it).tier}" title="Radar grade: a buy today, at today's price?">${grade(it).tier} ${grade(it).score}</span></div>${P(it).gradeAtEntry ? `<div class="gwas-row">${gradeWas(it, last, true)}</div>` : ''}<div class="nm"><span class="tag ${s[1]}">${esc(s[0])}</span>${(P(it).themes || []).map(t => ` <span class="tag theme">${esc(t)}</span>`).join('')}${stageTag(px(it).stage)}${handsTag(P(it).hands)}${P(it).evidence ? evTag(P(it).evidence) : edgeTag(P(it).edge)}${hp ? ' <span class="tag go">You hold</span>' : ''}${pl.stage === 'STARTER' ? ' <span class="tag watch">Starter 1/3</span>' : ''}${pl.rsHalf ? ` <span class="tag warn" title="RS rating under 50: half size (owner 4 Dec; logged entries RS 50+ +0.96R a trade, under 50 +0.14R)">Half size · RS ${Math.round(num(pl.rsRating))}</span>` : ''}${bigEnough(it) ? '' : ` <span class="tag pending">${num(it.marketCapCr) !== null ? `₹${Math.round(num(it.marketCapCr)).toLocaleString('en-IN')} Cr` : 'Mcap unknown'}</span>`}</div></div>
+          <div><div class="s">${esc(it.symbol)} ${vPill(v)}</div><div class="nm vreason">${esc(hp ? `you hold it: ${lc1(tradeAction(hp)[0])}` : v[1])}</div></div>
           <div><div class="k">Reaction</div><div class="v ${cls(pc.resultDayPct)}">${pct(pc.resultDayPct)}${num(pc.relativeVolume) !== null ? ` <span class="meta">${num(pc.relativeVolume).toFixed(1)}x vol</span>` : ''}</div></div>
           <div><div class="k">${live?.price ? 'Live' : 'Last close'}</div><div class="v">${inr(last)}${oldClose(it)}</div></div>
           <div class="opt"><div class="k">Base (result-day low)</div><div class="v">${inr(low)}${toBase !== null ? ` <span class="meta">${pct(toBase)}</span>` : ''}</div></div>
           <div><div class="k">${hp ? 'Your +1R' : trig ? 'Trigger' : 'Risk'}</div><div class="v">${trig ? `${inr(trig)}${toTrig !== null ? ` <span class="meta">${toTrig > 0 ? pct(toTrig) + ' away' : 'above'}</span>` : ''}` : (num(pl.riskPct) !== null ? `${num(pl.riskPct).toFixed(1)}%` : '—')}</div></div>
           <div class="chev" aria-hidden="true">›</div></div>
-          ${(grade(it).pros.length || grade(it).cons.length) && !hp ? `<div class="radar-why grade-why">${grade(it).pros.length ? `<span class="up">+ ${esc(grade(it).pros.join(', '))}</span>` : ''}${grade(it).cons.length ? `${grade(it).pros.length ? '<br>' : ''}<span class="down">− ${esc(grade(it).cons.join(', '))}</span>` : ''}</div>` : ''}
-          ${hp ? '' : radarLevels(it)}
-          <div class="radar-why">${P(it).rsSector && num(P(it).rsSector.rs1m) !== null ? `<span class="${cls(P(it).rsSector.rs1m)}">RS 1M ${num(P(it).rsSector.rs1m) > 0 ? '+' : ''}${num(P(it).rsSector.rs1m).toFixed(1)} pp vs ${esc(P(it).rsSector.index)}</span>. ` : ''}${hp ? `<b>You hold</b> since ${dt(hp.entryDate)} at ${inr(hp.entryPrice)}: stop ${inr(num(hp.swingStop) ?? num(hp.initialStop))}, +1R ${inr(hp.oneR)}${num(hp.rNow) !== null ? ` (now ${num(hp.rNow).toFixed(2)}R)` : ''}.` : ''}${hp && pl.signal === 'ENTRY_TRIGGERED' ? '' : (hp ? ' Screener: ' : '') + esc(pl.why || '')}</div>${open ? `<div class="row-detail">${card(it)}</div>` : ''}`;
+          ${open ? `<div class="row-detail"><div class="radar-tags"><span class="gpill g${grade(it).tier}" title="Radar grade: a buy today, at today's price?">${grade(it).tier} ${grade(it).score}</span>${P(it).gradeAtEntry ? `<span class="gwas-row">${gradeWas(it, last, true)}</span>` : ''} <span class="tag ${s[1]}">${esc(s[0])}</span>${(P(it).themes || []).map(t => ` <span class="tag theme">${esc(t)}</span>`).join('')}${stageTag(px(it).stage)}${handsTag(P(it).hands)}${P(it).evidence ? evTag(P(it).evidence) : edgeTag(P(it).edge)}${hp ? ' <span class="tag go">You hold</span>' : ''}${pl.stage === 'STARTER' ? ' <span class="tag watch">Starter 1/3</span>' : ''}${pl.rsHalf ? ` <span class="tag warn" title="RS rating under 50: half size (owner 4 Dec; logged entries RS 50+ +0.96R a trade, under 50 +0.14R)">Half size · RS ${Math.round(num(pl.rsRating))}</span>` : ''}${bigEnough(it) ? '' : ` <span class="tag pending">${num(it.marketCapCr) !== null ? `₹${Math.round(num(it.marketCapCr)).toLocaleString('en-IN')} Cr` : 'Mcap unknown'}</span>`}</div>
+          ${(grade(it).pros.length || grade(it).cons.length) && !hp ? `<div class="radar-why grade-why">${grade(it).pros.length ? `<span class="up">+ ${esc(grade(it).pros.join(', '))}</span>` : ''}${grade(it).cons.length ? `${grade(it).pros.length ? '<br>' : ''}<span class="down">− ${esc(grade(it).cons.join(', '))}</span>` : ''}</div>` : ''}${hp ? '' : radarLevels(it)}
+          <div class="radar-why">${P(it).rsSector && num(P(it).rsSector.rs1m) !== null ? `<span class="${cls(P(it).rsSector.rs1m)}">RS 1M ${num(P(it).rsSector.rs1m) > 0 ? '+' : ''}${num(P(it).rsSector.rs1m).toFixed(1)} pp vs ${esc(P(it).rsSector.index)}</span>. ` : ''}${hp ? `<b>You hold</b> since ${dt(hp.entryDate)} at ${inr(hp.entryPrice)}: stop ${inr(num(hp.swingStop) ?? num(hp.initialStop))}, +1R ${inr(hp.oneR)}${num(hp.rNow) !== null ? ` (now ${num(hp.rNow).toFixed(2)}R)` : ''}.` : ''}${hp && pl.signal === 'ENTRY_TRIGGERED' ? '' : (hp ? ' Screener: ' : '') + esc(pl.why || '')}</div>${card(it)}</div>` : ''}`;
   }
   // 2.9.12: My trades. Entry/stop come from master/positions.json (public repo:
   // symbol, date, price only); quantity is kept in this browser only.
@@ -997,6 +1046,11 @@
   }
   // ---------- 2.9.109 Today: the market gauge, today's buys and the playbook (owner, 5 Dec: "yes to all") ----------
   const GZ = { BULL: ['Bull', 'on'], MIXED: ['Mixed', 'mixed'], BEAR: ['Bear', 'off'] };
+  // 2.9.114 (owner, 7 Dec: "4 tabs"): Today, My trades, Stocks, Records. Every older view is a sub-tab; nothing removed.
+  const SUBS = { stocks: [['screen', 'Screener'], ['radar', 'Radar'], ['setups', 'Results'], ['darvas', 'Darvas']],
+    records: [['record', 'Market & rules'], ['score', 'Scorecard'], ['intraday', 'Intraday'], ['watch', 'Upcoming'], ['sectors', 'Sectors'], ['health', 'Data health']] };
+  const TOP_OF = { today: 'today', trades: 'trades' };
+  Object.entries(SUBS).forEach(([top, l]) => l.forEach(([k]) => { TOP_OF[k] = top; }));
   const istHM = () => { const n = new Date(Date.now() + 330 * 60000); return n.getUTCHours() * 60 + n.getUTCMinutes(); };
   const riskSet = () => ({ cap: num(store.get('cap', 1000000)), rk: num(store.get('risk', 1)), pcap: num(store.get('pcap', 15)) ?? 15 });
   function boardQty(price, stop, factor) {
@@ -1104,9 +1158,96 @@
         <p class="note">2019-2026 daily bars of every Rs 1,000 Cr+ stock, true BSE result dates, 0.25% costs a trade. Power earnings gap: +0.78R a trade, 60% won, positive in every year. Day-2 close near the 52-week high: +0.68R, every year positive. Darvas 4% day: +0.30R in bull markets, +0.48R in mixed ones. The waiting PEAD entries: +0.52R in bull markets but only +0.06R in mixed ones, hence half size there.</p>
         <p class="note">One account with this sizing and these limits (8 trades in a bull market, 5 otherwise), 2019-2026: the set as it was on 5 Dec made about 15.6% a year (worst fall 24%; 2024-26 about 7.5% a year); with the evidence rules (day 2 and gap at 0+, taken best first; waiting PEAD entries only at +2 and last) about 26.7% (worst fall 19%; 2024-26 about 22%); with the swap rule as well about 31% (worst fall 17%; 2024-26 about 28%). Every swap setting from 8 to 12 sessions and from 0 to +1R helped. The evidence rules were chosen on 2019-23 and checked on 2024-26; the account test uses all eight years. A backtest is not a promise: stocks that no longer trade are missing from the data, which flatters every result, and most of the profit comes from the best tenth of trades, so cutting winners early costs more than it looks. Expect less live; the record above shows how much.</p></details></section>`;
   }
-  function viewToday() {
+  // 2.9.114: the gauge, the board's detail, its live record and the playbook live under Records → Market & rules
+  function viewRecord() {
     const g = S.data.market || null;
     return gaugeCard(g) + boardCard(g) + boardRecord() + playbookCard(g);
+  }
+  // 2.9.114 (owner, 7 Dec: "so many confusions, so many things"): Today is the decision page. The market in one line,
+  // what each trade needs, what to buy at 3:15-3:25 pm with the stop and shares, and what to watch next. Nothing new
+  // is worked out here: every line comes from the same data as the other tabs and the phone alerts.
+  function swapPick() {                     // pead_plus.swap_candidate: held 10+ sessions, under +0.5R, lowest R first
+    let best = null;
+    for (const p of S.data.positions || []) {
+      const e = num(p.entryPrice), s0 = num(p.initialStop), h = num(p.sessionsHeld), l = num(p.last) ?? num(p.lastClose);
+      if (e === null || s0 === null || h === null || l === null || !(e > s0) || h < 10) continue;
+      const r = (l - e) / (e - s0);
+      if (r < 0.5 && (!best || r < best.r)) best = { symbol: p.symbol, held: h, r };
+    }
+    return best;
+  }
+  const goLink = (tab, label) => `<a href="#${tab}" data-go="${tab}">${label}</a>`;
+  function viewToday() {
+    const d = S.data, g = d.market || null, lv = S.liveRaw || {}, today = istDate(), hm = istHM();
+    const pos = d.positions || [], bear = !!g && g.regime === 'BEAR', f = num(g && g.riskFactor) ?? 1;
+    const maxT = num(g && g.maxTrades) ?? 5, full = pos.length >= maxT, sw = full ? swapPick() : null;
+    const wk = new Date(Date.now() + 330 * 60000).getUTCDay(), tradingDay = wk >= 1 && wk <= 5;
+    // 1 what each open trade needs (the market line is at the top of every tab) (tradeAction, the same line as My trades)
+    const order = { bad: 0, warn: 1, good: 2, '': 3 };
+    const acts = pos.map(p => ({ p, a: tradeAction(p) })).sort((x, y) => order[x.a[1]] - order[y.a[1]]);
+    const todo = acts.filter(x => x.a[1] === 'bad' || x.a[1] === 'warn' || /sell|exit|stop to cost/i.test(x.a[0])).length;
+    const trades = `<section class="td-sec"><h3>Your trades <span class="meta">${pos.length ? (todo ? `${todo} need${todo === 1 ? 's' : ''} a look` : 'nothing to do: hold') : ''}</span></h3>
+      ${pos.length ? `<div class="blotter">${acts.map(({ p, a }) => `<a class="bl-row" href="#t-${esc(p.symbol)}"><span class="bl-sym">${esc(p.symbol)}<small>${p.strategy === 'DARVAS' ? 'Darvas' : 'PEAD'} · ${num(p.sessionsHeld) ?? '—'} sessions</small></span>
+        <span class="r n">${inr(p.last)}<small class="${cls(p.pnlPct)}">${pct(p.pnlPct)}${num(p.rNow) !== null ? ` · ${num(p.rNow).toFixed(2)}R` : ''}</small></span>
+        <span class="bl-act"><b class="act ${a[1]}">${esc(a[0])}</b><small>${a[2]}</small>${p.nextResult?.warn ? `<small class="down">Results ${dt(p.nextResult.date)}: decide before</small>` : ''}</span></a>`).join('')}</div>
+      <p class="meta">The rule acts on the close: a line that says "if it closes here" is for 3:15-3:25 pm. Tap a trade for its levels.</p>` : '<p class="meta">No open trade.</p>'}</section>`;
+    // 2 buys: the board (gap / day 2 / Darvas 4%), the Darvas pullbacks confirmed at 3:15, PEAD waiting entries at the trigger
+    const b = lv.board && lv.board.date === today ? lv.board : null;
+    const K = { peg: 'Power earnings gap', d2: 'PEAD day 2', dv4: 'Darvas 4% day' };
+    const notLimit = x => !/\(limit \d+\)/.test(x);
+    const secOfSym = sym => { const r = ((d.darvas || {}).rows || []).find(x => x.symbol === sym); const it = (d.items || []).find(x => x.symbol === sym); return (it && (P(it).sectorKey || it.sector)) || (r && r.sector) || null; };
+    const sameSec = (sym, sec0) => { const sec = sec0 || secOfSym(sym), same = pos.filter(p => sec && p.sector === sec && p.symbol !== sym).map(p => p.symbol); return same.length ? [`already holding ${same.join(', ')} in ${sec}`] : []; };
+    const buys = [];
+    for (const r of (b && b.rows) || []) buys.push({ sym: r.symbol, kind: K[r.kind] || r.label, price: num(r.price), stop: num(r.stop), f, ev: r.evidence, held: !!r.held || pos.some(p => p.symbol === r.symbol),
+      exit: r.kind === 'dv4' ? `half at +2R ${inr(r.halfTarget)}, then the 10 EMA trail` : `stop to cost at +1R ${inr(r.oneR)}`, probs: (r.problems || []).filter(notLimit).filter(x => x !== 'already held' && !/^already holding /.test(x)).concat(sameSec(r.symbol, r.sector)) });
+    const ds = lv.darvasSetups && lv.darvasSetups.date === today ? lv.darvasSetups.setups || {} : {};
+    for (const [sym, v] of Object.entries(ds)) if (!buys.some(x => x.sym === sym)) buys.push({ sym, kind: 'Darvas pullback', price: num(v.price), stop: num(v.stop), f, held: pos.some(p => p.symbol === sym),
+      exit: `half at +2R ${inr(v.halfTarget)}, then the 10 EMA trail`, probs: sameSec(sym) });
+    for (const it of radarAll()) {
+      const v = verdict(it); if (v[0] !== 'Buy') continue;
+      const pl = P(it).plan || {};
+      buys.push({ sym: it.symbol, kind: 'PEAD at its trigger', price: scrLast(it), stop: num(pl.sl), f: (num(pl.regimeFactor) ?? 1) * (num(pl.sizeFraction) ?? 1), ev: P(it).evidence ? P(it).evidence.score : null,
+        exit: `stop to cost at +1R ${inr(num(pl.entry) + (num(pl.entry) - num(pl.sl)))}`, probs: sameSec(it.symbol), note: `trigger ${inr(pl.entry)}; buy only if still above at 3:15-3:25 pm` });
+    }
+    const open = buys.filter(x => !x.held), done = buys.filter(x => x.held);
+    const closed = hm > 930 || !tradingDay;
+    const buyRow = x => { const q = bear ? null : boardQty(x.price, x.stop, x.f), risk = x.price && x.stop && x.price > x.stop ? (x.price - x.stop) / x.price * 100 : null;
+      return `<div class="dv-row${x.probs.length ? '' : ' dv-ok'}"><div class="dv-top"><b class="dv-name">${esc(x.sym)}</b><span class="tag">${esc(x.kind)}</span>${x.ev !== null && x.ev !== undefined ? ` <span class="tag ${x.ev >= 2 ? 'good' : x.ev < 0 ? 'bad' : ''}">Evidence ${evNum(x.ev)}</span>` : ''}<span class="dv-px n">${inr(x.price)}</span></div>
+        <div class="dv-line">${closed ? 'Was a buy' : 'Buy 3:15-3:25 pm'} near <b class="n">${inr(x.price)}</b> · stop <b class="n">${inr(x.stop)}</b>${risk !== null ? ` <span class="meta">(risk ${risk.toFixed(1)}%)</span>` : ''}</div>
+        <div class="dv-line">${bear ? '<span class="tag bad">Bear market: no new trades</span>' : qtyTxt(q, x.f)}</div>
+        <div class="dv-sub">${x.note ? esc(x.note) + '. ' : ''}Exit: ${x.exit}.</div>
+        ${x.probs.length ? `<div class="dv-sub">${x.probs.map(t => `<span class="tag warn">${esc(t)}</span>`).join(' ')}</div>` : ''}</div>`; };
+    const limitNote = !bear && full && open.length ? `<p class="note warn-t">${pos.length} of ${maxT} trades open. ${sw ? `To take a buy, sell <b>${esc(sw.symbol)}</b> first (held ${sw.held} sessions, ${sw.r >= 0 ? '+' : ''}${sw.r.toFixed(1)}R; the swap rule).` : 'No trade fits the swap rule (held 10+ sessions and under +0.5R), so no new buy.'}</p>` : '';
+    let status;
+    if (!tradingDay) status = 'Market closed today.';
+    else if (closed) status = open.length ? 'The market has closed; these were today\'s buys.' : 'The market has closed. No buy qualified today.';
+    else if (hm < 870) status = 'The board checks today\'s candles from 2:30 pm; phone alerts come from 3:08 pm with the stop and size. Buy only 3:15-3:25 pm, at the close.';
+    else status = open.length ? `Checked ${b ? esc(b.at) + ' IST' : 'today'}; it re-checks every 5 minutes until 3:27. Buy only if the row is still here at 3:15-3:25 pm (limit order), then place the stop.` : `Nothing qualifies right now${b ? ` (checked ${b.checked} stocks at ${esc(b.at)} IST)` : ''}. It re-checks every 5 minutes until 3:27.`;
+    const buySec = `<section class="td-sec"><h3>${closed ? 'Today\'s buys' : 'Buy today, 3:15-3:25 pm'} <span class="meta">${open.length || ''}</span></h3>
+      ${bear && open.length ? '<p class="note warn-t">Bear market: these are shown for the record only. No new trades.</p>' : limitNote}
+      ${open.length ? `<div class="dv-list">${open.map(buyRow).join('')}</div>` : ''}
+      <p class="meta">${status}</p>
+      ${done.length ? `<p class="meta">Bought today: ${done.map(x => `<b>${esc(x.sym)}</b> (${esc(x.kind)})`).join(', ')}.</p>` : ''}</section>`;
+    // 3 what could qualify next: the day-2 list, the Darvas zones, the 4% day watch list, PEAD waiting entries under the trigger
+    const bb = d.buyBoard || null, dv = d.darvas || null, nextIsToday = !!bb && String(bb.asOf) < today && !closed;
+    const when = nextIsToday ? 'today' : 'the next session';
+    const lines = [];
+    for (const c of (bb && bb.d2) || []) if (!pos.some(p => p.symbol === c.symbol)) lines.push(`<div class="dv-line"><b>${esc(c.symbol)}</b> <span class="tag go">PEAD day 2</span> buy ${when} 3:15-3:25 pm if it holds at or above <b class="n">${inr(c.reactionClose)}</b>; stop about <b class="n">${inr(c.stopAtClose)}</b></div>`);
+    const zones = ((dv && dv.rows) || []).filter(r => r.watch && !heldPos(r) && !(r.noEntry || []).length && r.next && r.next.ok).map(r => {
+      const z = r.next, c = num(r.close), inside = c >= z.low && c <= z.high, gap = c > z.high ? (c / z.high - 1) * 100 : c < z.low ? (z.low / c - 1) * 100 : 0;
+      return { r, z, inside, gap, txt: inside ? 'closed inside the zone' : c > z.high ? `needs a ${gap.toFixed(1)}% dip` : `${gap.toFixed(1)}% under the zone` };
+    }).sort((x, y) => x.gap - y.gap);
+    const dvOff = dv && dv.market && dv.market.ok === false;
+    zones.slice(0, 5).forEach(({ r, z, txt }) => lines.push(`<div class="dv-line"><b>${esc(r.symbol)}</b> <span class="tag">Darvas pullback</span> buy zone <b class="n">${inr(z.low)}–${inr(z.high)}</b>, low must dip to ${inr(z.touch)}; stop about ${inr(z.stop)} <span class="meta">(${esc(txt)})</span></div>`));
+    const near = radarAll().filter(it => !heldPos(it) && verdict(it)[2] === 'under').map(it => ({ it, gap: (num(P(it).plan.entry) / scrLast(it) - 1) * 100 })).filter(x => x.gap <= 5).sort((x, y) => x.gap - y.gap);
+    near.slice(0, 5).forEach(({ it, gap }) => lines.push(`<div class="dv-line"><b>${esc(it.symbol)}</b> <span class="tag">PEAD waiting</span> buy above its trigger <b class="n">${inr(P(it).plan.entry)}</b> (${gap.toFixed(1)}% away); stop ${inr(P(it).plan.sl)} <span class="meta">(grade ${grade(it).tier}, evidence ${evNum(P(it).evidence ? P(it).evidence.score : 0)})</span></div>`));
+    const dv4 = (bb && bb.dv4) || [];
+    const watchSec = `<section class="td-sec"><h3>Watch for ${when} <span class="meta">${lines.length || ''}</span></h3>
+      ${bear ? '<p class="note warn-t">Bear market: nothing to buy until the gauge turns.</p>' : ''}
+      ${lines.length ? `<div class="dv-list"><div class="dv-row">${lines.join('')}</div></div>` : '<p class="meta">No stock is close to a buy.</p>'}
+      <p class="meta">${dv4.length ? `Also ${dv4.length} Stage 2 stocks for the Darvas 4% day: any that closes 4%+ up on higher volume above its 20-day high is a buy${dvOff ? ' once NIFTY 500 is back above its 50 EMA' : ''}; the board finds it from 2:30 pm. ` : ''}${zones.length > 5 ? `${zones.length - 5} more Darvas zones in ${goLink('darvas', 'Stocks → Darvas')}. ` : ''}${near.length > 5 ? `${near.length - 5} more near their trigger in ${goLink('radar', 'Stocks → Radar')}. ` : ''}${!((bb && bb.d2) || []).length ? 'Day-2 and gap buys need fresh results; the next results season starts in mid-January.' : ''}</p></section>`;
+    const more = `<p class="td-more">Details: ${goLink('record', 'Market gauge and the rules')} · ${goLink('record', 'The board\'s live record')} · ${goLink('radar', 'All PEAD setups')} · ${goLink('darvas', 'Darvas')}</p>`;
+    return trades + buySec + watchSec + more;
   }
   function viewIntraday() {
     const lv = S.liveRaw || {}, today = istDate(), t = lv.intraday || null, rec = lv.intradayRecord || null;
@@ -1540,7 +1681,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.113';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.114';   // must match the engine version (install check)
   function installBanner() {
     const d = S.data || {}, ic = (d.health || {}).installCheck || {};
     const engine = ic.engine || (String(d.version || '').match(/(\d+\.\d+\.\d+)\s*$/) || [])[1];
@@ -1576,7 +1717,7 @@
       const f = num(g.riskFactor) ?? 0, rk = num(store.get('risk', 1)) ?? 1;
       $('regime').innerHTML = `<span class="dot ${GZ[g.regime][1]}"></span><b>${GZ[g.regime][0]} market</b>: ${g.regime === 'BEAR' ? 'no new trades' : `risk ${(rk * f).toFixed(2).replace(/\.?0+$/, '')}% a trade, up to ${g.maxTrades} trades`}. ${num(g.above50Pct) !== null ? `${num(g.above50Pct).toFixed(0)}% of stocks above their 50-day (bull at ${g.bullAbove50 ?? 55}%).` : ''}`;
       if (r.label) internals.unshift(`Older regime read: ${r.label.toLowerCase()}. ${r.note || ''}`);
-      $('internals').innerHTML = internals.map(t => `<span>${esc(t)}</span>`).join('') + '<span><a href="#today" data-go="today">Gauge details and today\'s buys</a></span>';
+      $('internals').innerHTML = internals.map(t => `<span>${esc(t)}</span>`).join('') + '<span><a href="#record" data-go="record">Gauge details and the rules</a></span>';
     } else
     $('regime').innerHTML = r.label ? `<span class="dot ${tone}"></span><b>Market ${esc(r.label.toLowerCase())}</b>. ${esc(r.note)}${num(r.ret20dPct) !== null ? ` ${esc(r.index || 'Index')} ${pct(r.ret20dPct)} over 20 days.` : ''}` : `<span class="dot"></span>${esc(r.note && r.note !== 'Index history unavailable' ? r.note : 'Market regime appears after the next data refresh.')}`;
     const decl = declared(), act = decl.filter(it => sig(it)[1] === 'go').length;
@@ -1584,9 +1725,25 @@
     const sa = (d.health || {}).selfAudit || {};
     const fails = (sa.checks || []).filter(c => c.status === 'FAIL');
     const auditBanner = fails.length ? `<div class="install-bad"><b>Data check found ${fails.length} problem${fails.length > 1 ? 's' : ''}:</b> ${esc(fails.map(c => c.check).join('; '))}. Details in Data health.</div>` : '';
-    $('season').innerHTML = installBanner() + auditBanner + `<strong>${decl.length}</strong> results declared, <strong>${act}</strong> with an actionable setup, <strong>${soon}</strong> companies reporting in the next 7 days.`;
-    $('c-today').textContent = (() => { const b = (S.liveRaw || {}).board; return b && b.date === istDate() && (b.rows || []).length ? String(b.rows.length) : ''; })();   // 2.9.109
-    $('c-setups').textContent = S.liquid ? decl.filter(liquidOk).length : decl.length; /* 2.9.111 */ $('c-radar').textContent = (() => { const r = radarAll().filter(it => !heldPos(it)); const a = r.filter(it => (P(it).grade || {}).tier === 'A').length; return a ? `${a} best · ${r.length}` : `${r.length}`; })(); $('c-trades').textContent = (d.positions || []).length; $('c-darvas').textContent = (() => { const r = (d.darvas || {}).rows || []; const t = r.filter(x => x.entry !== null && x.entry !== undefined).length; return r.length ? (t ? `${t} buy · ${r.length}` : `${r.length}`) : ''; })(); $('c-watch').textContent = upcoming().filter(it => { const n = daysTo(it.resultDate); return (n === null || n >= 0) && (!S.liquid || liquidOk(it)); }).length; $('c-sectors').textContent = (d.sectors || []).length; $('c-intraday').textContent = (() => { const t = (S.liveRaw || {}).intraday; return t && t.date === istDate() && (t.picks || []).length ? String(t.picks.length) : ''; })();   // 2.9.98
+    $('season').innerHTML = installBanner() + auditBanner + (S.tab !== 'setups' ? '' : `<strong>${decl.length}</strong> results declared, <strong>${act}</strong> with an actionable setup, <strong>${soon}</strong> companies reporting in the next 7 days.`);
+    // 2.9.114: four tabs (Today, My trades, Stocks, Records); the old tab counts now label the sub-tabs
+    const setC = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+    const lvT = S.liveRaw || {}, tdy = istDate();
+    const nBuy = ((lvT.board && lvT.board.date === tdy ? lvT.board.rows || [] : []).filter(r => !r.held).length)
+      + Object.keys(lvT.darvasSetups && lvT.darvasSetups.date === tdy ? lvT.darvasSetups.setups || {} : {}).length
+      + radarAll().filter(it => verdict(it)[0] === 'Buy').length;
+    const hmT = istHM(), wkT = new Date(Date.now() + 330 * 60000).getUTCDay();
+    setC('c-today', nBuy && wkT >= 1 && wkT <= 5 && hmT <= 930 ? `${nBuy} buy` : '');      // while the market is open
+    setC('c-trades', (d.positions || []).length || '');
+    const rAll = radarAll().filter(it => !heldPos(it)), rBuy = rAll.filter(it => verdict(it)[0] === 'Buy').length;
+    S.cnt = {
+      setups: S.liquid ? decl.filter(liquidOk).length : decl.length,
+      radar: rBuy ? `${rBuy} buy · ${rAll.length}` : `${rAll.length}`,
+      darvas: (() => { const r = (d.darvas || {}).rows || []; const t = r.filter(x => x.entry !== null && x.entry !== undefined).length; return r.length ? (t ? `${t} buy · ${r.length}` : `${r.length}`) : ''; })(),
+      watch: upcoming().filter(it => { const n = daysTo(it.resultDate); return (n === null || n >= 0) && (!S.liquid || liquidOk(it)); }).length,
+      sectors: (d.sectors || []).length,
+      intraday: (() => { const t = lvT.intraday; return t && t.date === tdy && (t.picks || []).length ? String(t.picks.length) : ''; })(),
+    };
   }
 
   function chips() {
@@ -1625,22 +1782,36 @@
     $('liquid').parentElement.style.display = S.tab === 'sectors' ? 'none' : '';
     $('sort').style.display = S.tab === 'setups' ? '' : 'none';
     $('dir').style.display = S.tab === 'setups' ? '' : 'none';
-    document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', String(t.dataset.tab === S.tab)));
-    const active = document.querySelector('.tab[aria-selected="true"]');
-    // 2.9.48: scrollIntoView also scrolled the PAGE back up to the tab bar on every render (opening a stock
-    // jumped to the top). Move the tab strip sideways only.
-    const strip = active && active.parentElement;
-    if (strip && strip.scrollTo) strip.scrollTo({ left: Math.max(0, active.offsetLeft - strip.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2) });
+    // 2.9.114: four top tabs; Stocks and Records have sub-tabs (the old tabs, nothing removed)
+    const top = TOP_OF[S.tab] || 'today', subs = SUBS[top];
+    document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', String(t.dataset.top === top)));
+    const sb = $('subtabs');
+    sb.innerHTML = subs ? subs.map(([k, l]) => `<button type="button" class="stab" data-sub="${k}" aria-pressed="${k === S.tab}">${l}${(S.cnt || {})[k] ? ` <span class="c">${(S.cnt || {})[k]}</span>` : ''}</button>`).join('') : '';
+    sb.style.display = subs ? '' : 'none';
+    // 2.9.48: move the strip sideways only (scrollIntoView also scrolled the page)
+    const active = sb.querySelector('[aria-pressed="true"]');
+    if (active && sb.scrollTo) sb.scrollTo({ left: Math.max(0, active.offsetLeft - sb.offsetLeft - (sb.clientWidth - active.offsetWidth) / 2) });
     const fresh = S.lastTab !== S.tab; S.lastTab = S.tab;
     $('view').classList.toggle('enter', fresh);
-    $('view').innerHTML = { today: viewToday, screen: viewScreen, setups: viewSetups, radar: viewRadar, trades: viewTrades, darvas: viewDarvas, intraday: viewIntraday, watch: viewWatch, sectors: viewSectors, score: viewScore, health: viewHealth }[S.tab]();
+    $('view').innerHTML = { today: viewToday, record: viewRecord, screen: viewScreen, setups: viewSetups, radar: viewRadar, trades: viewTrades, darvas: viewDarvas, intraday: viewIntraday, watch: viewWatch, sectors: viewSectors, score: viewScore, health: viewHealth }[S.tab]();
     foldNotes($('view'));
     if (S.hashTarget) { const el = document.getElementById(S.hashTarget); if (el) { el.scrollIntoView({ block: 'start' }); S.hashTarget = null; } }
   }
 
   // ---------- events ----------
-  document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => { S.tab = t.dataset.tab; S.bucket = 'ALL'; S.setupsShown = 60; store.set('tab', S.tab); render(); }));
-  $('internals').addEventListener('click', e => { const a = e.target.closest('[data-go]'); if (a) { e.preventDefault(); S.tab = a.dataset.go; store.set('tab', S.tab); render(); window.scrollTo(0, 0); } });   // 2.9.109
+  // 2.9.114: go(tab) opens any inner view; a top tab reopens the sub-tab last used under it
+  function go(tab, keepScroll) {
+    if (!TOP_OF[tab]) tab = 'today';
+    S.tab = tab; S.bucket = 'ALL'; S.setupsShown = 60;
+    store.set('tab', tab); if (SUBS[TOP_OF[tab]]) store.set('sub:' + TOP_OF[tab], tab);
+    render(); if (!keepScroll) window.scrollTo(0, 0);
+  }
+  document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+    const top = t.dataset.top, subs = SUBS[top], last = subs ? store.get('sub:' + top, subs[0][0]) : top;
+    go(subs && !subs.some(x => x[0] === last) ? subs[0][0] : last, true);
+  }));
+  $('subtabs').addEventListener('click', e => { const b = e.target.closest('[data-sub]'); if (b) go(b.dataset.sub, true); });
+  $('internals').addEventListener('click', e => { const a = e.target.closest('[data-go]'); if (a) { e.preventDefault(); go(a.dataset.go); } });   // 2.9.109
   $('q').addEventListener('input', e => { S.q = e.target.value.trim(); render(); });
   $('liquid').addEventListener('change', e => { S.liquid = e.target.checked; store.set('liquid', S.liquid); render(); });
   $('sort').addEventListener('change', e => { S.sort = e.target.value; store.set('sort', S.sort); render(); });
@@ -1649,6 +1820,9 @@
   $('chips').addEventListener('click', e => { const b = e.target.closest('[data-bucket]'); if (b) { S.bucket = b.dataset.bucket; render(); } });
   ['cap', 'risk', 'pcap'].forEach(id => $(id).addEventListener('change', e => { store.set(id, num(e.target.value)); render(); }));
   $('view').addEventListener('click', e => {
+    const dg = e.target.closest('[data-go]'); if (dg) { e.preventDefault(); go(dg.dataset.go); return; }      // 2.9.114
+    const tl = e.target.closest('a[href^="#t-"]');                       // 2.9.114: a trade on Today opens it in My trades
+    if (tl && S.tab !== 'trades') { e.preventDefault(); S.hashTarget = tl.getAttribute('href').slice(1); go('trades'); return; }
     if (e.target.closest('[data-act="show-illiquid"]')) { S.liquid = false; $('liquid').checked = false; render(); return; }
     if (e.target.closest('[data-act="issues-only"]')) { S.issuesOnly = !S.issuesOnly; render(); return; }
     if (e.target.closest('[data-act="more-setups"]')) { const y = window.scrollY; S.setupsShown = (S.setupsShown || 60) + 60; render(); window.scrollTo(0, y); return; }
@@ -1712,12 +1886,13 @@
   $('theme').addEventListener('click', () => { const cur = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); const next = cur === 'dark' ? 'light' : 'dark'; store.set('theme', next); applyTheme(next); });
 
   // ---------- boot ----------
-  S.tab = store.get('tab', 'screen'); if (!store.get('seenScreen', false)) { S.tab = 'screen'; store.set('seenScreen', true); }
-  // 2.9.74: links from alerts: #t-SYMBOL opens that trade, #s-SYMBOL finds the stock in the screener.
-  if (!store.get('seenToday', false)) { S.tab = 'today'; store.set('seenToday', true); }   // 2.9.109: the new first tab
-  if (location.hash === '#today') S.tab = 'today';
-  if (location.hash === '#darvas') S.tab = 'darvas';
-  if (location.hash === '#intraday') S.tab = 'intraday';                // 2.9.98: the 9:20 alert's link
+  S.tab = store.get('tab', 'today');
+  if (!store.get('seen4tabs', false)) { S.tab = 'today'; store.set('seen4tabs', true); }   // 2.9.114: Today opens first once
+  if (!TOP_OF[S.tab]) S.tab = 'today';
+  // 2.9.74: links from alerts: #t-SYMBOL opens that trade, #s-SYMBOL finds the stock in the screener; #today,
+  // #darvas (the 3 pm alert), #intraday (the 9:20 alert's link) and any other view name open that view.
+  const hashTab = (location.hash || '').slice(1);
+  if (TOP_OF[hashTab]) S.tab = hashTab;
   const hashLink = (location.hash || '').match(/^#([ts])-([A-Za-z0-9&-]+)$/);
   if (hashLink) {
     S.tab = hashLink[1] === 't' ? 'trades' : 'screen';
@@ -1770,7 +1945,7 @@
     getJson('live.json').then(lv => {
       S.liveRaw = lv || {};                                          // 2.9.96: the Darvas 3 pm list and confirmations
       const ch = applyLive(lv);
-      if (ch || (S.tab === 'darvas' && (lv.darvasList || lv.darvasSetups)) || (S.tab === 'intraday' && lv.intraday) || (S.tab === 'today' && lv.board) || (first && (lv.intraday || lv.board))) { const y = window.scrollY; render(); if (!first) window.scrollTo(0, y); }
+      if (ch || (S.tab === 'darvas' && (lv.darvasList || lv.darvasSetups)) || (S.tab === 'intraday' && lv.intraday) || (S.tab === 'today' && (lv.board || lv.darvasSetups)) || (first && (lv.intraday || lv.board))) { const y = window.scrollY; render(); if (!first) window.scrollTo(0, y); }
     }).catch(() => {});
   }
   setInterval(() => { if (S.data && marketOpenIST() && !document.hidden) pullLive(false); }, 5 * 60000);
