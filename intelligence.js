@@ -1237,22 +1237,31 @@
     // sorted by how close it is. Near entry = the day-2 list, a Darvas zone the close is in or within 2% of, a PEAD
     // waiting entry within 3% under its trigger. Watching = the rest up to 8% away. Same data and levels as before.
     const nearL = [], watchL = [];
-    for (const c of (bb && bb.d2) || []) if (!pos.some(p => p.symbol === c.symbol)) nearL.push({ g: 0, h: wRow(c.symbol, 'PEAD day 2', `Hold at or above <b class="n">${inr(c.reactionClose)}</b> at 3:15-3:25 pm`, `Stop about <b class="n">${inr(c.stopAtClose)}</b>`, `buy ${when} if it holds`) });
+    for (const c of (bb && bb.d2) || []) if (!pos.some(p => p.symbol === c.symbol)) nearL.push({ k: 'PEAD', g: 0, h: wRow(c.symbol, 'PEAD day 2', `Hold at or above <b class="n">${inr(c.reactionClose)}</b> at 3:15-3:25 pm`, `Stop about <b class="n">${inr(c.stopAtClose)}</b>`, `buy ${when} if it holds`) });
     const zones = ((dv && dv.rows) || []).filter(r => r.watch && !heldPos(r) && !(r.noEntry || []).length && r.next && r.next.ok).map(r => {
       const z = r.next, c = num(r.close), inside = c >= z.low && c <= z.high, gap = c > z.high ? (c / z.high - 1) * 100 : c < z.low ? (z.low / c - 1) * 100 : 0;
       return { r, z, inside, gap, txt: inside ? 'closed inside the zone' : c > z.high ? `needs a ${gap.toFixed(1)}% dip into the zone` : `${gap.toFixed(1)}% under the zone` };
     });
     const dvOff = dv && dv.market && dv.market.ok === false;
-    zones.forEach(({ r, z, gap, txt }) => (gap <= 2 ? nearL : watchL).push({ g: gap, h: wRow(r.symbol, 'Darvas pullback', `Zone <b class="n">${inr(z.low)}–${inr(z.high)}</b>`, `Dip to <b class="n">${inr(z.touch)}</b>`, `Stop <b class="n">${inr(z.stop)}</b>`, `yesterday ${esc(txt)}`) }));
+    zones.forEach(({ r, z, gap, txt }) => (gap <= 2 ? nearL : watchL).push({ k: 'Darvas', g: gap, h: wRow(r.symbol, 'Darvas pullback', `Zone <b class="n">${inr(z.low)}–${inr(z.high)}</b>`, `Dip to <b class="n">${inr(z.touch)}</b>`, `Stop <b class="n">${inr(z.stop)}</b>`, `yesterday ${esc(txt)}`) }));
     radarAll().filter(it => !heldPos(it) && verdict(it)[2] === 'under').forEach(it => {
       const gap = (num(P(it).plan.entry) / scrLast(it) - 1) * 100;
       if (gap > 8) return;
-      (gap <= 3 ? nearL : watchL).push({ g: gap, h: wRow(it.symbol, 'PEAD waiting', `Buy above <b class="n">${inr(P(it).plan.entry)}</b>`, `Stop <b class="n">${inr(P(it).plan.sl)}</b>`, `${gap.toFixed(1)}% under the trigger · grade ${grade(it).tier}, evidence ${evNum(P(it).evidence ? P(it).evidence.score : 0)}`) });
+      (gap <= 3 ? nearL : watchL).push({ k: 'PEAD', g: gap, h: wRow(it.symbol, 'PEAD waiting', `Buy above <b class="n">${inr(P(it).plan.entry)}</b>`, `Stop <b class="n">${inr(P(it).plan.sl)}</b>`, `${gap.toFixed(1)}% under the trigger · grade ${grade(it).tier}, evidence ${evNum(P(it).evidence ? P(it).evidence.score : 0)}`) });
+    });
+    // 2.9.119 (owner, 8 Dec: "not just Darvas, PEAD too ... it's in a buy zone"): a PEAD setup that ran past its buy zone
+    // (the trigger to +3%) becomes a buy again if it pulls back into it; within 3% of the zone = near, up to 8% = watching
+    radarAll().filter(it => !heldPos(it) && verdict(it)[0] === 'Watch' && BUY_SIG.has(P(it).plan?.signal)).forEach(it => {
+      const pl = P(it).plan, e = num(pl.entry), sl = num(pl.sl), l = scrLast(it);
+      if (e === null || sl === null || !l || l <= e * 1.03) return;
+      const gap = (l / (e * 1.03) - 1) * 100;
+      if (gap > 8) return;
+      (gap <= 3 ? nearL : watchL).push({ k: 'PEAD', g: gap, h: wRow(it.symbol, 'PEAD pullback', `Buy zone <b class="n">${inr(e)}–${inr(e * 1.03)}</b>`, `Stop <b class="n">${inr(sl)}</b>`, `${gap.toFixed(1)}% above the zone; it can turn into a buy if it pulls back into it · evidence ${evNum(P(it).evidence ? P(it).evidence.score : 0)}`) });
     });
     nearL.sort((x, y) => x.g - y.g); watchL.sort((x, y) => x.g - y.g);
-    const CAP = 8, dv4 = (bb && bb.dv4) || [];
+    const CAP = 5, dv4 = (bb && bb.dv4) || [];
     const grp = (n, cls, title, list, empty) => `<div class="bl-grp"><h4><span class="vpill ${cls}">${n}</span> ${title} <span class="meta">${list.length || ''}</span></h4>
-      ${list.length ? `<div class="dv-list wlist">${list.slice(0, CAP).map(x => x.h).join('')}</div>${list.length > CAP ? `<p class="meta">${list.length - CAP} more in ${goLink('radar', 'Stocks → Radar')} and ${goLink('darvas', 'Darvas')}.</p>` : ''}` : `<p class="meta">${empty}</p>`}</div>`;
+      ${list.length ? ['PEAD', 'Darvas'].map(k => { const l = list.filter(x => x.k === k); return `<div class="bl-kind">${k} <span class="meta">${l.length || ''}</span></div>` + (l.length ? `<div class="dv-list wlist">${l.slice(0, CAP).map(x => x.h).join('')}</div>${l.length > CAP ? `<p class="meta">${l.length - CAP} more in ${k === 'PEAD' ? goLink('radar', 'Stocks → Radar') : goLink('darvas', 'Stocks → Darvas')}.</p>` : ''}` : `<p class="meta">No ${k} stock here now.</p>`); }).join('') : `<p class="meta">${empty}</p>`}</div>`;
     const nearSec = grp(2, 'v-watch', `Near entry, ${when}`, nearL, 'Nothing within 2-3% of a buy.');
     const watchSec2 = grp(3, 'v-held', 'Watching', watchL, 'Nothing else within 8%.') + `<p class="meta">${dv4.length ? `Plus ${dv4.length} Stage 2 stocks for the Darvas 4% day: any that closes 4%+ up on higher volume above its 20-day high becomes ready to buy${dvOff ? ' once NIFTY 500 is back above its 50 EMA' : ''}; the board checks from 2:30 pm. ` : ''}${!((bb && bb.d2) || []).length ? 'Day-2 and gap buys need fresh results; the next results season starts in mid-January.' : ''}</p>`;
     const buyList = `<section class="td-sec buylist"><h3>Buy list</h3>${bear ? '<p class="note warn-t">Bear market: no new trades until the gauge turns. The list is for watching only.</p>' : ''}${buySec}${nearSec}${watchSec2}</section>`;
@@ -1720,7 +1729,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.118';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.119';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';

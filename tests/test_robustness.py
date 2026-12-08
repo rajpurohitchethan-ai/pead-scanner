@@ -6768,3 +6768,15 @@ class BuyListTests(unittest.TestCase):
         self.assertIn("(gap <= 2 ? nearL : watchL)", js)                       # Darvas: in the zone or within 2%
         self.assertIn("(gap <= 3 ? nearL : watchL)", js)                       # PEAD: within 3% under the trigger
         self.assertIn("return pxbar + (todo ? trades + buyList : buyList + trades) + more;", js)
+
+
+class BuyListPeadTests(unittest.TestCase):
+    """2.9.119 (owner, 8 Dec: "not just Darvas, PEAD too"): PEAD setups that ran past the buy zone are on the Buy list,
+    and each group shows PEAD and Darvas separately so PEAD is never pushed off by Darvas rows."""
+
+    def test_pead_in_buy_list(self):
+        from pathlib import Path
+        js = (Path(__file__).resolve().parents[1] / "intelligence.js").read_text(encoding="utf-8")
+        self.assertIn("wRow(it.symbol, 'PEAD pullback', `Buy zone", js)
+        self.assertIn("if (e === null || sl === null || !l || l <= e * 1.03) return;", js)
+        self.assertIn("['PEAD', 'Darvas'].map(k =>", js)
