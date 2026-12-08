@@ -796,3 +796,11 @@ Engine 2.9.59 (owner request, 23 Nov 2026): Upstox live prices
 - Test 6 (same file; sell at the close of the day the gauge drops; 2019-2026 had 53 Bull->Mixed and 34 drops to Bear): do nothing (now) +33.5% / worst fall 19% / 2024-26 +31.6%; Bull->Mixed sell weakest down to 5: +34.5% / 19% / +29.9%; Bull->Mixed sell trades under +0.5R: +35.2% / 18% / +27.2%; to Bear sell under +0.5R: +33.4% / 17% / +30.6%; to Bear sell trades in loss: +34.2% / 18% / +29.7%; to Bear sell everything: +33.3% / 16% / +28.1%; both drops sell under +0.5R: +34.6% / 16% / +25.4%. No option better in both periods; all CAGRs inside the seed range; selling costs 1.5-6% a year in 2024-26 for 1-3 points less worst fall. Kept: do nothing (stops and the swap rule manage open trades).
 - Tests: BuyWindowUiTests.
 - Owner decision, 8 Dec 2026 10:15: keep both rules as they are (stop to cost and trail start at +1R; no forced selling when the gauge drops). No further rule changes; 2.9.116 runs live.
+
+2.9.117 (owner, 8 Dec 2026: mobile polish from outside feedback; no logic change)
+- The app bar scrolls away and only the four-tab bar stays pinned at the top (it was hidden under a taller sticky app bar, its underline peeking out); the empty market box is hidden.
+- Ticker in Your trades / My trades stays on one line (ellipsis, 13px on phones) instead of breaking mid-word.
+- Hold is plain text on every trade; colour is kept for Sell / Sell half / Stop to cost.
+- Watch for today: one row a stock with dividers; the levels on their own line (Zone / Dip / Stop, or Hold at / Stop, or Above / Stop), the state in grey under it.
+- Grade cell note in the Screener wraps instead of running off.
+- Tests: MobilePolishTests.

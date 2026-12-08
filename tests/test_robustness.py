@@ -6738,3 +6738,18 @@ class BuyWindowUiTests(unittest.TestCase):
         self.assertIn("hd.className = 'hdot ' + (st === 'FAIL' ? 'bad' : '');", js)  # only a failure turns it red
         self.assertIn("Separate paper test, not your swing rules.", js)
         self.assertEqual(html, (root / "intelligence.html").read_text(encoding="utf-8"))
+
+
+class MobilePolishTests(unittest.TestCase):
+    """2.9.117 (owner, 8 Dec): mobile polish, no logic change."""
+
+    def test_polish(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        js = (root / "intelligence.js").read_text(encoding="utf-8"); html = (root / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(js.count("act ${/^Hold/.test(a[0]) ? '' : a[1]}"), 2)   # Hold is plain on Today and My trades
+        self.assertIn(".appbar{position:static", html)                            # only the tab bar stays pinned
+        self.assertIn(".tabs.top4{position:sticky;top:0", html)
+        self.assertIn(".bl-sym{white-space:nowrap;text-overflow:ellipsis", html)   # DYNAMATECH no longer breaks mid-word
+        self.assertIn('class="wrow"', js)                                         # Watch list: one row a stock
+        self.assertEqual(html, (root / "intelligence.html").read_text(encoding="utf-8"))

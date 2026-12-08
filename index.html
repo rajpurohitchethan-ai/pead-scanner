@@ -426,7 +426,7 @@ details.dv-day table{margin-top:8px}
 /* 2.9.112: the closed-trades table scrolls sideways on a phone instead of breaking the names */
 .gm .sectbl{min-width:430px}.gm .sectbl td:first-child b{white-space:nowrap}
 /* 2.9.111: phone fixes - the market line wraps instead of cutting off; trade symbols are not cut */
-@media (max-width:640px){.mkt #regime{white-space:normal;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}.bl-sym{text-overflow:clip;overflow-wrap:anywhere;font-size:14px}.bl-h,.bl-row{grid-template-columns:minmax(0,1.2fr) minmax(0,.9fr) minmax(0,1.5fr);gap:8px}}#today-board .dv-top .tag{margin-left:0}
+@media (max-width:640px){.mkt #regime{white-space:normal;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}.bl-sym{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:13px;letter-spacing:-.01em}.bl-h,.bl-row{grid-template-columns:minmax(0,1.2fr) minmax(0,.9fr) minmax(0,1.5fr);gap:8px}}#today-board .dv-top .tag{margin-left:0}
 
 /* 2.9.114: four tabs, sub-tabs, one verdict a stock, the Today decision page */
 .tabs.top4{overflow:visible}
@@ -475,6 +475,21 @@ details.td>summary .vpill{margin-right:4px}
 .pxbar button{font:inherit;font-size:13px;font-weight:600;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--paper);color:var(--ink);cursor:pointer}
 .pxbar button[disabled]{opacity:.6}
 .paper-note{border-left:3px solid #D08A1E;padding:8px 12px;background:var(--watch-bg);border-radius:6px;font-size:13.5px;margin:0 0 14px}
+/* 2.9.117: mobile polish. The app bar scrolls away; only the tab bar stays pinned, at the very top */
+.appbar{position:static;backdrop-filter:none;-webkit-backdrop-filter:none;background:none}
+.tabs.top4{position:sticky;top:0;z-index:21}
+@media (max-width:640px){.tabs.top4{top:0}}
+.subtabs{position:relative;z-index:1}
+.mkt:has(#regime:empty){display:none}
+.bl-sym small{white-space:normal}
+.scr td .gwas{white-space:normal;min-width:84px}
+.wlist{display:flex;flex-direction:column}
+.wrow{padding:10px 12px;border-top:1px solid var(--line-2)}
+.wrow:first-child{border-top:0}
+.wtop{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.wlev{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13.5px;color:var(--ink-2)}
+.wlev b{color:var(--ink)}
+.wrow .meta{font-size:12.5px;margin-top:2px}
 </style>
 </head>
 <body>
@@ -529,6 +544,6 @@ details.td>summary .vpill{margin-right:4px}
 
   <p class="foot" id="foot">A mechanical screen, not advice. Levels appear only when a rule-based setup exists; missing data shows as —, never as zero.</p>
 </main>
-<script src="intelligence.js?v=157"></script>
+<script src="intelligence.js?v=158"></script>
 </body>
 </html>
