@@ -823,3 +823,5 @@ Engine 2.9.59 (owner request, 23 Nov 2026): Upstox live prices
 2.9.122 (owner, 8 Dec 16:48: "if DXY goes down good for metals, Shanti Gold moves with gold ... some news good for some stocks, you are not identifying them") - engine data only, no rule change
 - refresh_drivers (after discovery, never stops the run): daily closes of pead_plus.DRIVERS (gold, silver, copper, aluminium, Brent, natural gas, dollar index, USD/INR, US 10Y, cotton, sugar) from Yahoo; 10 years once, then 15 days each run merged by date -> master/drivers.json. page.json "drivers": {moves (last close, 1-day and 5-day move), links (master/driver_links.json, measured, see 2.9.123)}.
 - Tests: DriversTests.
+
+2.9.123 (owner, 8 Dec) - page only: Today ends with "Global moves to watch" (a driver that moved 1%+ since the last close, with its measured stocks: "tends to help" / "tends to hurt", each with its move today and "not moved yet" when it has not followed); Stocks -> Global lists every driver and its stocks. Links come from master/driver_links.json (measured in the lab; until then the page says they are being measured). Tests: DriversPageTests.

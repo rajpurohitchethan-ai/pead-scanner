@@ -6901,3 +6901,15 @@ class DriversTests(unittest.TestCase):
             with mock.patch.object(pv, "DRIVERS_PATH", path), mock.patch.object(pv, "yf", None):
                 self.assertEqual(pv.refresh_drivers(), {})                       # no yfinance: nothing written, no error
             self.assertFalse(path.exists())
+
+
+class DriversPageTests(unittest.TestCase):
+    """2.9.123: global drivers on Today and Stocks -> Global, measured links only."""
+
+    def test_page(self):
+        from pathlib import Path
+        js = (Path(__file__).resolve().parents[1] / "intelligence.js").read_text(encoding="utf-8")
+        self.assertIn("['drivers', 'Global']", js)
+        self.assertIn("drivers: viewDrivers", js)
+        self.assertIn("${newsGrp}${driverGroup()}", js)
+        self.assertIn("Measured, not assumed, and not a buy signal.", js)

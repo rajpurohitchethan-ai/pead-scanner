@@ -1047,7 +1047,7 @@
   // ---------- 2.9.109 Today: the market gauge, today's buys and the playbook (owner, 5 Dec: "yes to all") ----------
   const GZ = { BULL: ['Bull', 'on'], MIXED: ['Mixed', 'mixed'], BEAR: ['Bear', 'off'] };
   // 2.9.114 (owner, 7 Dec: "4 tabs"): Today, My trades, Stocks, Records. Every older view is a sub-tab; nothing removed.
-  const SUBS = { stocks: [['screen', 'Screener'], ['radar', 'Radar'], ['setups', 'Results'], ['darvas', 'Darvas'], ['news', 'News']],
+  const SUBS = { stocks: [['screen', 'Screener'], ['radar', 'Radar'], ['setups', 'Results'], ['darvas', 'Darvas'], ['news', 'News'], ['drivers', 'Global']],
     records: [['record', 'Market & rules'], ['score', 'Scorecard'], ['intraday', 'Intraday'], ['watch', 'Upcoming'], ['sectors', 'Sectors'], ['health', 'Data health']] };
   const TOP_OF = { today: 'today', trades: 'trades' };
   Object.entries(SUBS).forEach(([top, l]) => l.forEach(([k]) => { TOP_OF[k] = top; }));
@@ -1204,6 +1204,34 @@
     rows.forEach(c => { const k = String(c.at || '').slice(0, 10); (byDay[k] = byDay[k] || []).push(c); });
     return note + top + `<details class="td"><summary>All business news, last 7 days (${rows.length})</summary>` + Object.keys(byDay).sort().reverse().map(k => `<h3 class="radar-sub">${dt(k)} <span class="meta">(${byDay[k].length})</span></h3><div class="dv-list wlist">${byDay[k].map(catRow).join('')}</div>`).join('') + '</details>';
   }
+  // 2.9.123 (owner, 8 Dec: "if DXY goes down good for metals; Shanti Gold moves with gold"): global drivers and the
+  // stocks MEASURED to move with them (2019-23, checked on 2024-26; market move removed). Information, not a signal.
+  const DRV_BIG = 1.0;            // a driver move of 1%+ since the Indian close is worth a look (US 10Y: 0.1 point = 1% of the yield ~ use the % too)
+  function driverRows() {
+    const dv = S.data.drivers || {}, links = dv.links || {};
+    return (dv.moves || []).map(m => ({ ...m, linked: (links[m.ticker] || []).filter(z => Math.abs(z.c_test ?? 0) >= 0.1 || z.c_train !== null) }));
+  }
+  const drvStock = (z, m) => { const ch = dayChg(z.sym), exp = m.chgPct !== null ? Math.sign(m.chgPct) * Math.sign(z.beta) : 0;
+    const moved = ch === null ? null : Math.sign(ch) === exp && Math.abs(ch) >= 1;
+    return `<span class="drv-st"><b>${esc(z.sym)}</b> ${ch !== null ? `<span class="n ${cls(ch)}">${pct(ch)}</span>` : ''}${moved === false && exp ? ' <span class="tag warn">not moved yet</span>' : ''}</span>`; };
+  function driverCard(m, short) {
+    const l = m.linked.slice(0, short ? 6 : 20);
+    const up = l.filter(z => Math.sign(z.beta) * Math.sign(m.chgPct || 0) > 0), dn = l.filter(z => Math.sign(z.beta) * Math.sign(m.chgPct || 0) < 0);
+    return `<div class="wrow"><div class="wtop"><b>${esc(m.name)}</b><span class="n ${cls(m.chgPct)}">${pct(m.chgPct)}</span><span class="meta">5 days ${pct(m.chg5Pct)} · ${dt(m.date)}</span></div>
+      ${up.length ? `<div class="wlev"><span class="meta">Tends to help:</span> ${up.map(z => drvStock(z, m)).join('')}</div>` : ''}
+      ${dn.length ? `<div class="wlev"><span class="meta">Tends to hurt:</span> ${dn.map(z => drvStock(z, m)).join('')}</div>` : ''}
+      ${!l.length ? `<div class="meta">${Object.keys((S.data.drivers || {}).links || {}).length ? 'No NSE stock moves reliably with it.' : 'Its linked stocks are being measured.'}</div>` : ''}</div>`;
+  }
+  function viewDrivers() {
+    const rows = driverRows();
+    const note = '<p class="paper-note"><b>Measured, not assumed, and not a buy signal.</b> Each stock here moved with the driver after taking out the whole market\'s move, in both 2019-21 and 2021-23, and the link is checked on 2024-26. The driver move is since the last Indian close (global markets trade overnight), so most of it shows up in the stock at the open.</p>';
+    if (!rows.length) return note + '<div class="empty">The driver prices arrive with the next engine run.</div>';
+    return note + `<div class="dv-list wlist">${rows.sort((a, b) => Math.abs(b.chgPct || 0) - Math.abs(a.chgPct || 0)).map(m => driverCard(m, false)).join('')}</div>`;
+  }
+  function driverGroup() {
+    const big = driverRows().filter(m => m.linked.length && Math.abs(m.chgPct || 0) >= DRV_BIG).sort((a, b) => Math.abs(b.chgPct) - Math.abs(a.chgPct));
+    return `<div class="bl-grp"><h4><span class="vpill v-held">G</span> Global moves to watch <span class="meta">${big.length || ''}</span></h4>${big.length ? `<div class="dv-list wlist">${big.slice(0, 4).map(m => driverCard(m, true)).join('')}</div>` : `<p class="meta">No global driver moved ${DRV_BIG}%+ since the last close.</p>`}<p class="meta">Gold, silver, copper, aluminium, crude, gas, dollar, rupee, US yields, cotton, sugar. ${goLink('drivers', 'All drivers and their stocks')}.</p></div>`;
+  }
   function zoneGroup() {
     const z = (S.liveRaw || {}).watchZones;
     if (!z || !z.length) return `<div class="bl-grp"><h4><span class="vpill v-held">★</span> Your watchlist</h4><p class="meta">Add your own zones in Telegram: <b>/watch PARAGMILK 290 300 support</b>. The phone alert comes when the price is in the zone; /unwatch and /watchlist manage it.</p></div>`;
@@ -1302,7 +1330,7 @@
     const watchSec2 = grp(3, 'v-held', 'Watching', watchL, 'Nothing else within 8%.') + `<p class="meta">${dv4.length ? `Plus ${dv4.length} Stage 2 stocks for the Darvas 4% day: any that closes 4%+ up on higher volume above its 20-day high becomes ready to buy${dvOff ? ' once NIFTY 500 is back above its 50 EMA' : ''}; the board checks from 2:30 pm. ` : ''}${!((bb && bb.d2) || []).length ? 'Day-2 and gap buys need fresh results; the next results season starts in mid-January.' : ''}</p>`;
     const cats = reactingNews();
     const newsGrp = `<div class="bl-grp"><h4><span class="vpill v-held">N</span> News the market is acting on <span class="meta">${cats.length || ''}</span></h4>${cats.length ? `<div class="dv-list wlist">${cats.slice(0, 6).map(catRow).join('')}</div>` : `<p class="meta">No stock with fresh news is up ${REACT_PCT}%+ on ${REACT_VOL}x volume right now.</p>`}<p class="meta">Business news from the last two days where the stock is up ${REACT_PCT}%+ today on ${REACT_VOL}x+ its usual volume. Information, not a buy signal. ${goLink('news', 'All news')}.</p></div>`;
-    const buyList = `<section class="td-sec buylist"><h3>Buy list</h3>${bear ? '<p class="note warn-t">Bear market: no new trades until the gauge turns. The list is for watching only.</p>' : ''}${buySec}${nearSec}${watchSec2}${zoneGroup()}${newsGrp}</section>`;
+    const buyList = `<section class="td-sec buylist"><h3>Buy list</h3>${bear ? '<p class="note warn-t">Bear market: no new trades until the gauge turns. The list is for watching only.</p>' : ''}${buySec}${nearSec}${watchSec2}${zoneGroup()}${newsGrp}${driverGroup()}</section>`;
     const more = `<p class="td-more">Details: ${goLink('record', 'Market gauge and the rules')} · ${goLink('record', 'The board\'s live record')} · ${goLink('radar', 'All PEAD setups')} · ${goLink('darvas', 'Darvas')}</p>`;
     // 2.9.116 (owner, 8 Dec): when the live prices are from, with a refresh button; amber when older than 6 minutes
     // in the 3:05-3:25 pm buy window (they come every 5 minutes, so 6 avoids a false alarm just before each one)
@@ -1767,7 +1795,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.122';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.123';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';
@@ -1892,7 +1920,7 @@
     if (active && sb.scrollTo) sb.scrollTo({ left: Math.max(0, active.offsetLeft - sb.offsetLeft - (sb.clientWidth - active.offsetWidth) / 2) });
     const fresh = S.lastTab !== S.tab; S.lastTab = S.tab;
     $('view').classList.toggle('enter', fresh);
-    $('view').innerHTML = { today: viewToday, record: viewRecord, news: viewNews, screen: viewScreen, setups: viewSetups, radar: viewRadar, trades: viewTrades, darvas: viewDarvas, intraday: viewIntraday, watch: viewWatch, sectors: viewSectors, score: viewScore, health: viewHealth }[S.tab]();
+    $('view').innerHTML = { today: viewToday, record: viewRecord, news: viewNews, drivers: viewDrivers, screen: viewScreen, setups: viewSetups, radar: viewRadar, trades: viewTrades, darvas: viewDarvas, intraday: viewIntraday, watch: viewWatch, sectors: viewSectors, score: viewScore, health: viewHealth }[S.tab]();
     foldNotes($('view'));
     if (S.hashTarget) { const el = document.getElementById(S.hashTarget); if (el) { el.scrollIntoView({ block: 'start' }); S.hashTarget = null; } }
   }
