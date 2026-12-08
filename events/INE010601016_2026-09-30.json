@@ -2,7 +2,7 @@
   "schemaVersion": "pead-event-v2.1",
   "eventId": "INE010601016|2026-09-30",
   "createdAt": "2026-10-22T13:51:54Z",
-  "updatedAt": "2026-12-08T12:10:24Z",
+  "updatedAt": "2026-12-08T12:48:51Z",
   "security": {
     "symbol": "ENTERO",
     "nseSymbol": "ENTERO",
@@ -22,7 +22,7 @@
     "end": "2026-09-30",
     "quarter": "Q2 FY27"
   },
-  "state": "PEAD_SCORED",
+  "state": "ENTRY_WATCH",
   "stateHistory": [
     {
       "state": "DISCOVERED",
@@ -63,6 +63,11 @@
       "state": "PEAD_SCORED",
       "at": "2026-11-05T17:08:36Z",
       "reason": "core PEAD signals scored"
+    },
+    {
+      "state": "ENTRY_WATCH",
+      "at": "2026-12-08T12:48:51Z",
+      "reason": "PEAD entry state: ENTRY_PULLBACK"
     }
   ],
   "fields": {
@@ -121,27 +126,27 @@
       "note": "replayed from saved price data"
     },
     "distance_52w_high_pct": {
-      "value": -14.75,
+      "value": -14.28,
       "source": "NSE_PRICE",
-      "fetchedAt": "2026-12-08T10:41:49Z",
+      "fetchedAt": "2026-12-08T12:44:34Z",
       "status": "OK",
       "rank": 105,
       "rawRef": null,
       "note": "replayed from saved price data"
     },
     "last_price": {
-      "value": 1803.0,
+      "value": 1812.9,
       "source": "NSE_PRICE",
-      "fetchedAt": "2026-12-08T10:41:49Z",
+      "fetchedAt": "2026-12-08T12:44:34Z",
       "status": "OK",
       "rank": 105,
       "rawRef": null,
       "note": "replayed from saved price data"
     },
     "avg_turnover_20d_cr": {
-      "value": 35.27,
+      "value": 35.2817,
       "source": "NSE_PRICE",
-      "fetchedAt": "2026-12-08T10:41:49Z",
+      "fetchedAt": "2026-12-08T12:44:34Z",
       "status": "OK",
       "rank": 105,
       "rawRef": null,
@@ -665,10 +670,10 @@
     "valuationReality": "FAIR",
     "verdict": "HIGH-CONVICTION PEAD CANDIDATE",
     "highConviction": true,
-    "entryWatch": false,
-    "entrySignal": "WATCH",
-    "entryTriggerPrice": null,
-    "entryDistancePct": null,
+    "entryWatch": true,
+    "entrySignal": "ENTRY_PULLBACK",
+    "entryTriggerPrice": 1790.9,
+    "entryDistancePct": -1.21,
     "plus": {
       "growth": {
         "label": "STEADY",
@@ -694,7 +699,11 @@
           "Consistent: this quarter's growth matches the year so far."
         ]
       },
-      "relativeStrength": null,
+      "relativeStrength": {
+        "indexReturnPct": 6.67,
+        "relativePct": 2.21,
+        "indexAsOf": "2026-12-08"
+      },
       "hands": {
         "sessions": 22,
         "checks": [
@@ -720,7 +729,7 @@
             "key": "nearHigh",
             "label": "Near its post-result high",
             "status": "bad",
-            "note": "14.7% below its highest close since the result (needs within 5%)."
+            "note": "14.3% below its highest close since the result (needs within 5%)."
           },
           {
             "key": "closes",
@@ -737,12 +746,12 @@
           {
             "key": "rs",
             "label": "Beats the index",
-            "status": "na",
-            "note": "Index data not current."
+            "status": "ok",
+            "note": "+2.2 pp against the NIFTY 500 since the result."
           }
         ],
-        "passed": 2,
-        "known": 6,
+        "passed": 3,
+        "known": 7,
         "label": "WEAK"
       },
       "live": null,
@@ -755,18 +764,19 @@
         "why": "Strong Q1 that held, confirmed again in Q2."
       },
       "plan": {
-        "signal": "WATCH",
-        "why": "Base intact; no entry pattern yet (early, pullback or breakout).",
-        "entry": null,
-        "sl": null,
-        "riskPct": null,
-        "tslSwing": null,
-        "tslPosition": null,
-        "rNow": null,
-        "style": null,
+        "signal": "ENTRY_PULLBACK",
+        "why": "Concall done: full position allowed. Pullback to the 10/21 EMA held and price closed above the previous session high.",
+        "entry": 1790.9,
+        "sl": 1651.91,
+        "riskPct": 8.41,
+        "tslSwing": 1651.91,
+        "tslPosition": 1651.91,
+        "rNow": 0.16,
+        "style": "PULLBACK",
         "stage": "FULL",
         "sizeFraction": 1.0,
-        "redFlags": []
+        "redFlags": [],
+        "distancePct": -1.21
       },
       "liquidity": {
         "pass": true,
@@ -799,11 +809,11 @@
       "sector": {
         "sector": "Consumer Services",
         "stocks": 232,
-        "momentum63dMedian": -7.14,
-        "relativeToMarket": 0.01,
-        "declared": 84,
-        "strongResults": 38,
-        "avgReaction": -1.07,
+        "momentum63dMedian": -7.31,
+        "relativeToMarket": -0.05,
+        "declared": 85,
+        "strongResults": 39,
+        "avgReaction": -1.04,
         "tailwind": "NEUTRAL"
       },
       "identity": {
@@ -815,29 +825,29 @@
         "bseGroup": "B"
       },
       "price": {
-        "ema10": 1817.13,
-        "ema21": 1824.46,
-        "ema63": 1733.41,
-        "ema20": 1825.49,
-        "ema50": 1765.2,
+        "ema10": 1818.93,
+        "ema21": 1825.36,
+        "ema63": 1733.72,
+        "ema20": 1826.43,
+        "ema50": 1765.59,
         "stage": {
           "stage": 2,
           "label": "Stage 2",
           "note": "Price above the 50-day, above the 150-day, above a rising 200-day average: an established uptrend.",
-          "sma50": 1748.24,
-          "sma150": 1484.11,
-          "sma200": 1399.48,
+          "sma50": 1748.44,
+          "sma150": 1484.17,
+          "sma200": 1399.53,
           "sma200Rising": true
         },
         "prev_close": 1773.2,
         "prev_ema10": 1820.26,
         "prev_ema21": 1826.61,
-        "ret_5d_pct": -1.86,
+        "ret_5d_pct": -1.32,
         "d5_from": "2026-12-01",
         "d21_from": "2026-11-06",
-        "ret_21d_pct": -5.13,
-        "ret_63d_pct": -1.35,
-        "ret_126d_pct": 61.11,
+        "ret_21d_pct": -4.6,
+        "ret_63d_pct": -0.8,
+        "ret_126d_pct": 62.0,
         "high_52w": 2114.9,
         "low_52w": 949.2,
         "last_session": "2026-12-08",
@@ -854,14 +864,14 @@
         "gap_held": true,
         "close_in_range_pct": 41.42,
         "sessions_since_reaction": 22,
-        "return_since_result_pct": 8.29,
+        "return_since_result_pct": 8.88,
         "pre_result_session": "2026-11-04",
         "post_result_high": 2137.6,
         "post_result_low": 1668.6,
         "prev_session_high": 1882.7,
         "day_before_high": 1790.9,
         "reclaimed_prev_high": true,
-        "drawdown_from_post_high_pct": -15.65,
+        "drawdown_from_post_high_pct": -15.19,
         "base_broken": false,
         "fwd_5d_pct": 18.38,
         "fwd_20d_pct": 6.22,
@@ -878,7 +888,7 @@
         "nh52_prior": true,
         "rsi_weekly": {
           "timeframe": "weekly",
-          "rsi": 58.48,
+          "rsi": 58.81,
           "divergence": "BEARISH",
           "note": "price made a higher high (2,137.60 on 2026-11 vs 1,920.00 on 2026-09) but RSI made a lower high (67 vs 78): momentum is fading",
           "asOf": "2026-12-08"
@@ -889,7 +899,7 @@
           "accumulationDays": 7,
           "sessions": 25,
           "upDownVolume": 1.17,
-          "lastCloseInRangePct": 34.46,
+          "lastCloseInRangePct": 42.6,
           "lastDownOnVolume": false,
           "lastRvol": 1.28,
           "asOf": "2026-12-08"
@@ -899,13 +909,13 @@
       "surveillance": null,
       "edge": {
         "score": 2,
-        "known": 5,
+        "known": 6,
         "of": 6,
         "checks": [
           {
             "key": "rs",
             "ok": false,
-            "text": "1 month -5.1% vs NIFTY 500 +4.4%"
+            "text": "1 month -4.6% vs NIFTY 500 +3.5%"
           },
           {
             "key": "vol",
@@ -914,8 +924,8 @@
           },
           {
             "key": "risk",
-            "ok": null,
-            "text": "no entry and stop yet"
+            "ok": false,
+            "text": "risk 7.8% to the stop (edge at 6% or less)"
           },
           {
             "key": "stage2",
@@ -930,7 +940,7 @@
           {
             "key": "nearHigh",
             "ok": false,
-            "text": "15.7% below the 52-week high (edge within 10%)"
+            "text": "15.2% below the 52-week high (edge within 10%)"
           }
         ]
       },
@@ -943,7 +953,20 @@
         "checkedOn": "2026-11-16",
         "source": "NSE_ANNOUNCEMENTS"
       },
-      "tradeLog": null,
+      "tradeLog": {
+        "full": {
+          "date": "2026-12-08",
+          "entry": 1790.9,
+          "sl": 1651.91,
+          "signal": "ENTRY_PULLBACK",
+          "minSeen": 1812.9,
+          "maxSeen": 1812.9,
+          "last": 1812.9,
+          "returnPct": 1.23,
+          "hands": "WEAK",
+          "edge": 0
+        }
+      },
       "links": {
         "screener": "https://www.screener.in/company/ENTERO/",
         "tradingview": "https://www.tradingview.com/chart/?symbol=NSE%3AENTERO",
@@ -1015,29 +1038,29 @@
   ],
   "plus": {
     "price": {
-      "ema10": 1817.13,
-      "ema21": 1824.46,
-      "ema63": 1733.41,
-      "ema20": 1825.49,
-      "ema50": 1765.2,
+      "ema10": 1818.93,
+      "ema21": 1825.36,
+      "ema63": 1733.72,
+      "ema20": 1826.43,
+      "ema50": 1765.59,
       "stage": {
         "stage": 2,
         "label": "Stage 2",
         "note": "Price above the 50-day, above the 150-day, above a rising 200-day average: an established uptrend.",
-        "sma50": 1748.24,
-        "sma150": 1484.11,
-        "sma200": 1399.48,
+        "sma50": 1748.44,
+        "sma150": 1484.17,
+        "sma200": 1399.53,
         "sma200Rising": true
       },
       "prev_close": 1773.2,
       "prev_ema10": 1820.26,
       "prev_ema21": 1826.61,
-      "ret_5d_pct": -1.86,
+      "ret_5d_pct": -1.32,
       "d5_from": "2026-12-01",
       "d21_from": "2026-11-06",
-      "ret_21d_pct": -5.13,
-      "ret_63d_pct": -1.35,
-      "ret_126d_pct": 61.11,
+      "ret_21d_pct": -4.6,
+      "ret_63d_pct": -0.8,
+      "ret_126d_pct": 62.0,
       "high_52w": 2114.9,
       "low_52w": 949.2,
       "last_session": "2026-12-08",
@@ -1054,14 +1077,14 @@
       "gap_held": true,
       "close_in_range_pct": 41.42,
       "sessions_since_reaction": 22,
-      "return_since_result_pct": 8.29,
+      "return_since_result_pct": 8.88,
       "pre_result_session": "2026-11-04",
       "post_result_high": 2137.6,
       "post_result_low": 1668.6,
       "prev_session_high": 1882.7,
       "day_before_high": 1790.9,
       "reclaimed_prev_high": true,
-      "drawdown_from_post_high_pct": -15.65,
+      "drawdown_from_post_high_pct": -15.19,
       "base_broken": false,
       "fwd_5d_pct": 18.38,
       "fwd_20d_pct": 6.22,
@@ -1091,7 +1114,7 @@
             "key": "nearHigh",
             "label": "Near its post-result high",
             "status": "bad",
-            "note": "14.7% below its highest close since the result (needs within 5%)."
+            "note": "14.3% below its highest close since the result (needs within 5%)."
           },
           {
             "key": "closes",
@@ -1122,7 +1145,7 @@
       "nh52_prior": true,
       "rsi_weekly": {
         "timeframe": "weekly",
-        "rsi": 58.48,
+        "rsi": 58.81,
         "divergence": "BEARISH",
         "note": "price made a higher high (2,137.60 on 2026-11 vs 1,920.00 on 2026-09) but RSI made a lower high (67 vs 78): momentum is fading",
         "asOf": "2026-12-08"
@@ -1133,7 +1156,7 @@
         "accumulationDays": 7,
         "sessions": 25,
         "upDownVolume": 1.17,
-        "lastCloseInRangePct": 34.46,
+        "lastCloseInRangePct": 42.6,
         "lastDownOnVolume": false,
         "lastRvol": 1.28,
         "asOf": "2026-12-08"
@@ -1217,7 +1240,7 @@
         1800.1,
         1768.6,
         1773.2,
-        1803.0
+        1812.9
       ],
       "ema21": [
         1329.43,
@@ -1294,7 +1317,7 @@
         1838.28,
         1831.95,
         1826.61,
-        1824.46
+        1825.36
       ],
       "reactionIndex": 52,
       "volume": [
@@ -1372,7 +1395,7 @@
         175116,
         165100,
         124640,
-        236538
+        236539
       ],
       "days": [
         0,
@@ -1453,19 +1476,32 @@
       ]
     },
     "priceSource": "NSE_PRICE",
-    "computedAt": "2026-12-08T10:41:49Z",
+    "computedAt": "2026-12-08T12:44:34Z",
     "replayedFromRaw": true,
     "plusVersion": "2.9.48",
     "corporateActions": null,
     "eodRev": "2.9.107",
     "eod": {
-      "appended": 32,
+      "appended": 12,
       "filled": 0
     },
-    "eodTried": "2026-12-08p+2026-11-08",
-    "eodProv": true
+    "eodTried": "2026-12-08+2026-11-08",
+    "eodProv": false
   },
-  "tradeLog": {},
+  "tradeLog": {
+    "full": {
+      "date": "2026-12-08",
+      "entry": 1790.9,
+      "sl": 1651.91,
+      "signal": "ENTRY_PULLBACK",
+      "minSeen": 1812.9,
+      "maxSeen": 1812.9,
+      "last": 1812.9,
+      "returnPct": 1.23,
+      "hands": "WEAK",
+      "edge": 0
+    }
+  },
   "nseResultListing": {
     "fetchedAt": "2026-12-02T11:41:41Z",
     "v": 2,
@@ -1606,7 +1642,7 @@
       "xbrlUrl": null,
       "headline": "Unaudited Financial Results of the Company for the quarter and half year ended September 30, 2026 Entero Healthcare Solutions Ltd - 544122 - Unaudited Financial Results Of The Company For The Quarter And Half Year Ended September 30, 2026",
       "rawRef": "raw/bse/DISCOVERY/result_announcements-fb01dc38923dc3bf.json",
-      "seenAt": "2026-12-08T12:08:48Z"
+      "seenAt": "2026-12-08T12:41:38Z"
     },
     {
       "source": "NSE_INTEGRATED_FILING",
@@ -1618,7 +1654,7 @@
       "xbrlUrl": "https://nsearchives.nseindia.com/corporate/xbrl/INTEGRATED_FILING_INDAS_1753250_04112026100651_WEB.xml",
       "headline": "Integrated Filing - Financials Standalone Original",
       "rawRef": "raw/nse/INE010601016_2026-09-30/integrated_filings-fc57bc47dbb1e275.json",
-      "seenAt": "2026-12-08T12:08:48Z"
+      "seenAt": "2026-12-08T12:41:38Z"
     },
     {
       "source": "NSE_INTEGRATED_FILING",
@@ -1630,7 +1666,7 @@
       "xbrlUrl": "https://nsearchives.nseindia.in/corporate/xbrl/INTEGRATED_FILING_INDAS_1753250_04112026100651_WEB.xml",
       "headline": "Integrated Filing - Financials Standalone Original",
       "rawRef": "raw/nse/INE010601016_2026-09-30/integrated_filings-705fc919a37788b9.json",
-      "seenAt": "2026-12-08T12:08:48Z"
+      "seenAt": "2026-12-08T12:41:38Z"
     },
     {
       "source": "NSE_INTEGRATED_FILING",
@@ -1642,7 +1678,7 @@
       "xbrlUrl": "https://nsearchives.nseindia.com/corporate/xbrl/INTEGRATED_FILING_INDAS_1753249_04112026100640_WEB.xml",
       "headline": "Integrated Filing - Financials Consolidated Original",
       "rawRef": "raw/nse/INE010601016_2026-09-30/integrated_filings-fc57bc47dbb1e275.json",
-      "seenAt": "2026-12-08T12:08:48Z"
+      "seenAt": "2026-12-08T12:41:38Z"
     },
     {
       "source": "NSE_INTEGRATED_FILING",
@@ -1654,7 +1690,7 @@
       "xbrlUrl": "https://nsearchives.nseindia.in/corporate/xbrl/INTEGRATED_FILING_INDAS_1753249_04112026100640_WEB.xml",
       "headline": "Integrated Filing - Financials Consolidated Original",
       "rawRef": "raw/nse/INE010601016_2026-09-30/integrated_filings-705fc919a37788b9.json",
-      "seenAt": "2026-12-08T12:08:48Z"
+      "seenAt": "2026-12-08T12:41:38Z"
     }
   ],
   "financialSnapshots": {
@@ -1702,7 +1738,7 @@
     }
   },
   "financialIntegrity": {
-    "checkedAt": "2026-12-08T12:08:48Z",
+    "checkedAt": "2026-12-08T12:41:39Z",
     "snapshotsConsidered": 1,
     "status": "VERIFIED",
     "issues": [],
@@ -1735,14 +1771,6 @@
   "fieldHistory": {
     "distance_52w_high_pct": [
       {
-        "value": -14.42,
-        "source": "NSE_PRICE",
-        "fetchedAt": "2026-12-03T10:42:46Z",
-        "status": "OK",
-        "note": "replayed from saved price data",
-        "replacedAt": "2026-12-03T12:32:01Z"
-      },
-      {
         "value": -16.54,
         "source": "BSE_PRICE",
         "fetchedAt": "2026-12-04T10:23:53Z",
@@ -1773,17 +1801,17 @@
         "status": "OK",
         "note": "replayed from saved price data",
         "replacedAt": "2026-12-08T10:41:49Z"
+      },
+      {
+        "value": -14.75,
+        "source": "NSE_PRICE",
+        "fetchedAt": "2026-12-08T10:41:49Z",
+        "status": "OK",
+        "note": "replayed from saved price data",
+        "replacedAt": "2026-12-08T12:44:34Z"
       }
     ],
     "last_price": [
-      {
-        "value": 1810.0,
-        "source": "NSE_PRICE",
-        "fetchedAt": "2026-12-03T10:42:46Z",
-        "status": "OK",
-        "note": "replayed from saved price data",
-        "replacedAt": "2026-12-03T12:32:01Z"
-      },
       {
         "value": 1765.0,
         "source": "BSE_PRICE",
@@ -1815,17 +1843,17 @@
         "status": "OK",
         "note": "replayed from saved price data",
         "replacedAt": "2026-12-08T10:41:49Z"
+      },
+      {
+        "value": 1803.0,
+        "source": "NSE_PRICE",
+        "fetchedAt": "2026-12-08T10:41:49Z",
+        "status": "OK",
+        "note": "replayed from saved price data",
+        "replacedAt": "2026-12-08T12:44:34Z"
       }
     ],
     "avg_turnover_20d_cr": [
-      {
-        "value": 58.4789,
-        "source": "NSE_PRICE",
-        "fetchedAt": "2026-12-03T10:42:46Z",
-        "status": "OK",
-        "note": "replayed from saved price data",
-        "replacedAt": "2026-12-03T12:32:01Z"
-      },
       {
         "value": 3.7898,
         "source": "BSE_PRICE",
@@ -1857,6 +1885,14 @@
         "status": "OK",
         "note": "replayed from saved price data",
         "replacedAt": "2026-12-08T10:41:49Z"
+      },
+      {
+        "value": 35.27,
+        "source": "NSE_PRICE",
+        "fetchedAt": "2026-12-08T10:41:49Z",
+        "status": "OK",
+        "note": "replayed from saved price data",
+        "replacedAt": "2026-12-08T12:44:34Z"
       }
     ],
     "pre_result_5d_pct": [
