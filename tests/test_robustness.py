@@ -6884,3 +6884,20 @@ class ReactingNewsTests(unittest.TestCase):
         self.assertIn("ch >= REACT_PCT && (vx === null || vx >= REACT_VOL)", js)
         self.assertIn("const cats = reactingNews();", js)                      # Today shows the reacting ones only
         self.assertIn("<details class=\"td\"><summary>All business news, last 7 days", js)
+
+
+class DriversTests(unittest.TestCase):
+    """2.9.122: global drivers (gold, silver, copper, crude, DXY, rupee...) kept daily; links are measured."""
+
+    def test_driver_moves_and_refresh(self):
+        import json, tempfile
+        from pathlib import Path
+        from unittest import mock
+        import pead_plus as pp, pead_v2 as pv
+        mv = pp.driver_moves({"GC=F": [["2026-12-01", 100], ["2026-12-02", 102]], "SI=F": [["2026-12-02", 1]]}, dict(pp.DRIVERS))
+        self.assertEqual([(m["name"], m["chgPct"]) for m in mv], [("Gold", 2.0)])    # one close only: left out
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "drivers.json"
+            with mock.patch.object(pv, "DRIVERS_PATH", path), mock.patch.object(pv, "yf", None):
+                self.assertEqual(pv.refresh_drivers(), {})                       # no yfinance: nothing written, no error
+            self.assertFalse(path.exists())

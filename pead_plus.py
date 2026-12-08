@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.121"
+MODULE_VERSION = "2.9.122"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -5223,3 +5223,30 @@ def catalyst_view(rows: list[dict[str, Any]], isin_sym: dict[str, str], limit: i
         if sym:
             out.append({"symbol": sym, "at": r.get("at"), "kind": r.get("kind"), "text": r.get("text"), "url": r.get("url")})
     return out[:limit]
+
+
+
+# ---------------------------------------------------------------------------
+# 2.9.122 (owner, 8 Dec: "if DXY goes down it is good for metals; Shanti Gold moves with gold ... you are not
+# identifying them"): global drivers. Their daily history is kept (master/drivers.json); which NSE stocks move with
+# which driver is MEASURED from the data (master/driver_links.json), not assumed.
+DRIVERS = (
+    ("GC=F", "Gold"), ("SI=F", "Silver"), ("HG=F", "Copper"), ("ALI=F", "Aluminium"), ("BZ=F", "Brent crude"),
+    ("NG=F", "Natural gas"), ("DX-Y.NYB", "Dollar index"), ("USDINR=X", "USD/INR"), ("^TNX", "US 10Y yield"),
+    ("CT=F", "Cotton"), ("SB=F", "Sugar"),
+)
+
+
+def driver_moves(hist: dict[str, list], names: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """Latest close and the move vs the close before (and over 5 sessions) for each driver with 2+ closes."""
+    out = []
+    for t, rows in (hist or {}).items():
+        rows = [r for r in rows or [] if r and r[1] is not None]
+        if len(rows) < 2:
+            continue
+        last, prev = rows[-1], rows[-2]
+        five = rows[-6] if len(rows) >= 6 else rows[0]
+        out.append({"ticker": t, "name": (names or {}).get(t, t), "date": last[0], "close": last[1],
+                    "chgPct": round((last[1] / prev[1] - 1) * 100, 2) if prev[1] else None,
+                    "chg5Pct": round((last[1] / five[1] - 1) * 100, 2) if five[1] else None})
+    return out

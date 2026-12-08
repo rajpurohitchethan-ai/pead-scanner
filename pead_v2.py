@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.121"
+ENGINE_VERSION = "2.9.122"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -8747,6 +8747,48 @@ DARVAS_REV = "2.9.112"  # a new rev re-runs the scan on the same close (2.9.89: 
 EARLY_PATH = MASTER_DIR / "early_log.json"
 BOARD_LOG_PATH = MASTER_DIR / "board_log.json"          # 2.9.112 the buy board's live record
 CATALYST_PATH = MASTER_DIR / "catalysts.json"            # 2.9.120 business news from the exchange, last 7 days
+DRIVERS_PATH = MASTER_DIR / "drivers.json"               # 2.9.122 global drivers' daily closes (10 years)
+DRIVER_LINKS_PATH = MASTER_DIR / "driver_links.json"     # 2.9.122 measured stock <-> driver links
+
+
+def refresh_drivers() -> dict[str, Any]:
+    """2.9.122: daily closes of the global drivers. 10 years once (and when a driver is missing), then the last 15
+    days each run, merged by date. Never stops the run; a failure keeps the old file."""
+    try:
+        doc = json.loads(DRIVERS_PATH.read_text(encoding="utf-8")) if DRIVERS_PATH.exists() else {}
+    except (OSError, ValueError):
+        doc = {}
+    hist = {t: {d: c for d, c in rows} for t, rows in (doc.get("hist") or {}).items()}
+    tickers = [t for t, _ in pead_plus.DRIVERS]
+    if yf is None:
+        return doc
+    try:
+        missing = [t for t in tickers if len(hist.get(t) or {}) < 500]
+        for group, period in ((missing, "10y"), ([t for t in tickers if t not in missing], "15d")):
+            if not group:
+                continue
+            frame = yf.download(group, period=period, interval="1d", auto_adjust=False, progress=False,
+                                threads=False, timeout=YAHOO_TIMEOUT_SEC * 3, group_by="ticker")
+            if frame is None or getattr(frame, "empty", True):
+                continue
+            for t in group:
+                try:
+                    sub = frame[t] if (pd is not None and isinstance(frame.columns, pd.MultiIndex)) else frame
+                    for idx, v in sub["Close"].dropna().items():
+                        hist.setdefault(t, {})[idx.date().isoformat()] = round(float(v), 4)
+                except Exception:
+                    continue
+    except Exception as exc:
+        print(f"Drivers: not refreshed ({type(exc).__name__})", flush=True)
+        return doc
+    out = {"updatedAt": iso_now(), "names": dict(pead_plus.DRIVERS),
+           "hist": {t: sorted([d, c] for d, c in rows.items()) for t, rows in hist.items()}}
+    try:
+        DRIVERS_PATH.write_text(json.dumps(out, separators=(",", ":")) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+    print("Drivers: " + ", ".join(f"{t} {len(r)}" for t, r in out["hist"].items()), flush=True)
+    return out
 
 
 def catalyst_scan(store: "EventStore", ctx: "SourceContext") -> dict[str, Any]:
@@ -9875,6 +9917,9 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
         "market": (darvas or {}).get("gauge"),                         # 2.9.109 market gauge
         "buyBoard": (darvas or {}).get("buyBoard"),                    # 2.9.109 tomorrow's buy board (live job checks it)
         "boardLog": (darvas or {}).get("boardLog"),                    # 2.9.112 the board's live record
+        "drivers": {"moves": pead_plus.driver_moves(((_eod_read(DRIVERS_PATH) or {}).get("hist") or {}) if DRIVERS_PATH.exists() else {},
+                                                    dict(pead_plus.DRIVERS)),
+                    "links": ((_eod_read(DRIVER_LINKS_PATH) or {}).get("links") or {}) if DRIVER_LINKS_PATH.exists() else {}},   # 2.9.122
         "catalysts": pead_plus.catalyst_view(
             ((_eod_read(CATALYST_PATH) or {}).get("rows") or []) if CATALYST_PATH.exists() else [],
             {str(it.get("eventId") or "").split("|")[0].upper(): it.get("symbol") for it in items if it.get("symbol")}),   # 2.9.120
@@ -10292,6 +10337,10 @@ def run(*, skip_network: bool = False, force_publish: bool = False, approved_sig
         finally:
             RUN_GUARD.deadline = None
         print(f"Discovery done at {RUN_GUARD.elapsed() / 60:.1f} min", flush=True)
+        try:                                                              # 2.9.122 global drivers
+            refresh_drivers()
+        except Exception as exc:
+            print(f"Drivers: skipped ({type(exc).__name__})", flush=True)
         try:                                                              # 2.9.120 business news for the page
             RUN_GUARD.deadline = RUN_GUARD.elapsed() + 120          # a phase limit is in run-elapsed seconds
             catalyst_scan(store, ctx)
