@@ -1047,7 +1047,7 @@
   // ---------- 2.9.109 Today: the market gauge, today's buys and the playbook (owner, 5 Dec: "yes to all") ----------
   const GZ = { BULL: ['Bull', 'on'], MIXED: ['Mixed', 'mixed'], BEAR: ['Bear', 'off'] };
   // 2.9.114 (owner, 7 Dec: "4 tabs"): Today, My trades, Stocks, Records. Every older view is a sub-tab; nothing removed.
-  const SUBS = { stocks: [['screen', 'Screener'], ['radar', 'Radar'], ['setups', 'Results'], ['darvas', 'Darvas']],
+  const SUBS = { stocks: [['screen', 'Screener'], ['radar', 'Radar'], ['setups', 'Results'], ['darvas', 'Darvas'], ['news', 'News']],
     records: [['record', 'Market & rules'], ['score', 'Scorecard'], ['intraday', 'Intraday'], ['watch', 'Upcoming'], ['sectors', 'Sectors'], ['health', 'Data health']] };
   const TOP_OF = { today: 'today', trades: 'trades' };
   Object.entries(SUBS).forEach(([top, l]) => l.forEach(([k]) => { TOP_OF[k] = top; }));
@@ -1176,6 +1176,30 @@
     }
     return best;
   }
+  // 2.9.120 (owner, 8 Dec: "he goes through all the news"): exchange news that is a business catalyst, and the owner's
+  // own watchlist zones (Telegram /watch). Both are information for judgement, not rule signals.
+  const CAT_LABEL = { GUIDANCE: 'Guidance / investor meet', ORDER: 'Order', EXPANSION: 'Expansion', DEAL: 'Deal', RATING: 'Rating up', CAPITAL: 'Capital' };
+  const dayChg = sym => { const q = ((S.liveRaw || {}).prices || {})[sym]; return q && num(q[0]) && num(q[1]) ? (q[0] / q[1] - 1) * 100 : null; };
+  const catRow = c => { const ch = dayChg(c.symbol), t = c.at ? new Date(/[+Z]/.test(String(c.at).slice(10)) ? c.at : c.at + '+05:30') : null;
+    return `<div class="wrow"><div class="wtop"><b>${esc(c.symbol)}</b><span class="tag">${esc(CAT_LABEL[c.kind] || c.kind)}</span>${ch !== null ? `<span class="n ${cls(ch)}" style="margin-left:auto">${pct(ch)} today</span>` : ''}</div>
+      <div class="wlev"><span>${esc(c.text)}</span></div>
+      <div class="meta">${t ? t.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : ''}${c.url ? ` · <a href="${esc(c.url)}" target="_blank" rel="noopener">Read the filing</a>` : ''}</div></div>`; };
+  function viewNews() {
+    const rows = S.data.catalysts || [];
+    const note = '<p class="paper-note"><b>News is information, not a buy signal.</b> Business announcements from the exchange (orders, guidance and investor meets, expansion, deals, rating upgrades, buybacks and fund raises) for the stocks on this page, last 7 days. Over 8 years, buying every big non-result up-day blindly lost money in 2024-26, so use this with your own judgement, then add a zone with /watch in Telegram.</p>';
+    if (!rows.length) return note + '<div class="empty">No business news read yet. The engine reads the exchange every run; this fills during market days.</div>';
+    const byDay = {};
+    rows.forEach(c => { const k = String(c.at || '').slice(0, 10); (byDay[k] = byDay[k] || []).push(c); });
+    return note + Object.keys(byDay).sort().reverse().map(k => `<h3 class="radar-sub">${dt(k)} <span class="meta">(${byDay[k].length})</span></h3><div class="dv-list wlist">${byDay[k].map(catRow).join('')}</div>`).join('');
+  }
+  function zoneGroup() {
+    const z = (S.liveRaw || {}).watchZones;
+    if (!z || !z.length) return `<div class="bl-grp"><h4><span class="vpill v-held">★</span> Your watchlist</h4><p class="meta">Add your own zones in Telegram: <b>/watch PARAGMILK 290 300 support</b>. The phone alert comes when the price is in the zone; /unwatch and /watchlist manage it.</p></div>`;
+    const rows = z.map(r => { const px = num(r.price), inside = px !== null && px >= r.low && px <= r.high, gap = px === null ? null : px > r.high ? (px / r.high - 1) * 100 : px < r.low ? (px / r.low - 1) * 100 : 0;
+      return { g: gap === null ? 999 : Math.abs(gap), h: `<div class="wrow"><div class="wtop"><b>${esc(r.symbol)}</b>${inside ? '<span class="vpill v-buy">In your zone</span>' : ''}<span class="n" style="margin-left:auto">${px !== null ? inr(px) : '—'}</span></div>
+        <div class="wlev"><span>Zone <b class="n">${inr(r.low)}–${inr(r.high)}</b></span>${gap ? `<span>${gap > 0 ? `${gap.toFixed(1)}% above` : `${(-gap).toFixed(1)}% below`}</span>` : ''}</div>${r.note ? `<div class="meta">${esc(r.note)}</div>` : ''}</div>` }; }).sort((a, b) => a.g - b.g);
+    return `<div class="bl-grp"><h4><span class="vpill v-held">★</span> Your watchlist <span class="meta">${rows.length}</span></h4><div class="dv-list wlist">${rows.map(x => x.h).join('')}</div><p class="meta">Your own picks, not rule signals. Manage with /watch, /unwatch, /watchlist in Telegram.</p></div>`;
+  }
   const goLink = (tab, label) => `<a href="#${tab}" data-go="${tab}">${label}</a>`;
   function viewToday() {
     const d = S.data, g = d.market || null, lv = S.liveRaw || {}, today = istDate(), hm = istHM();
@@ -1264,7 +1288,9 @@
       ${list.length ? ['PEAD', 'Darvas'].map(k => { const l = list.filter(x => x.k === k); return `<div class="bl-kind">${k} <span class="meta">${l.length || ''}</span></div>` + (l.length ? `<div class="dv-list wlist">${l.slice(0, CAP).map(x => x.h).join('')}</div>${l.length > CAP ? `<p class="meta">${l.length - CAP} more in ${k === 'PEAD' ? goLink('radar', 'Stocks → Radar') : goLink('darvas', 'Stocks → Darvas')}.</p>` : ''}` : `<p class="meta">No ${k} stock here now.</p>`); }).join('') : `<p class="meta">${empty}</p>`}</div>`;
     const nearSec = grp(2, 'v-watch', `Near entry, ${when}`, nearL, 'Nothing within 2-3% of a buy.');
     const watchSec2 = grp(3, 'v-held', 'Watching', watchL, 'Nothing else within 8%.') + `<p class="meta">${dv4.length ? `Plus ${dv4.length} Stage 2 stocks for the Darvas 4% day: any that closes 4%+ up on higher volume above its 20-day high becomes ready to buy${dvOff ? ' once NIFTY 500 is back above its 50 EMA' : ''}; the board checks from 2:30 pm. ` : ''}${!((bb && bb.d2) || []).length ? 'Day-2 and gap buys need fresh results; the next results season starts in mid-January.' : ''}</p>`;
-    const buyList = `<section class="td-sec buylist"><h3>Buy list</h3>${bear ? '<p class="note warn-t">Bear market: no new trades until the gauge turns. The list is for watching only.</p>' : ''}${buySec}${nearSec}${watchSec2}</section>`;
+    const cats = (d.catalysts || []).filter(c => String(c.at || '').slice(0, 10) >= (closed || !nextIsToday ? today : String((bb || {}).asOf || today)));
+    const newsGrp = `<div class="bl-grp"><h4><span class="vpill v-held">N</span> Business news today <span class="meta">${cats.length || ''}</span></h4>${cats.length ? `<div class="dv-list wlist">${cats.slice(0, 6).map(catRow).join('')}</div>` : '<p class="meta">No business news yet today.</p>'}<p class="meta">Information, not a buy signal. ${goLink('news', 'All news, last 7 days')}.</p></div>`;
+    const buyList = `<section class="td-sec buylist"><h3>Buy list</h3>${bear ? '<p class="note warn-t">Bear market: no new trades until the gauge turns. The list is for watching only.</p>' : ''}${buySec}${nearSec}${watchSec2}${zoneGroup()}${newsGrp}</section>`;
     const more = `<p class="td-more">Details: ${goLink('record', 'Market gauge and the rules')} · ${goLink('record', 'The board\'s live record')} · ${goLink('radar', 'All PEAD setups')} · ${goLink('darvas', 'Darvas')}</p>`;
     // 2.9.116 (owner, 8 Dec): when the live prices are from, with a refresh button; amber when older than 6 minutes
     // in the 3:05-3:25 pm buy window (they come every 5 minutes, so 6 avoids a false alarm just before each one)
@@ -1729,7 +1755,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.119';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.120';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';
@@ -1801,6 +1827,7 @@
       darvas: (() => { const r = (d.darvas || {}).rows || []; const t = r.filter(x => x.entry !== null && x.entry !== undefined).length; return r.length ? (t ? `${t} buy · ${r.length}` : `${r.length}`) : ''; })(),
       watch: upcoming().filter(it => { const n = daysTo(it.resultDate); return (n === null || n >= 0) && (!S.liquid || liquidOk(it)); }).length,
       sectors: (d.sectors || []).length,
+      news: (d.catalysts || []).length || '',                         // 2.9.120
       intraday: (() => { const t = lvT.intraday; return t && t.date === tdy && (t.picks || []).length ? String(t.picks.length) : ''; })(),
     };
   }
@@ -1853,7 +1880,7 @@
     if (active && sb.scrollTo) sb.scrollTo({ left: Math.max(0, active.offsetLeft - sb.offsetLeft - (sb.clientWidth - active.offsetWidth) / 2) });
     const fresh = S.lastTab !== S.tab; S.lastTab = S.tab;
     $('view').classList.toggle('enter', fresh);
-    $('view').innerHTML = { today: viewToday, record: viewRecord, screen: viewScreen, setups: viewSetups, radar: viewRadar, trades: viewTrades, darvas: viewDarvas, intraday: viewIntraday, watch: viewWatch, sectors: viewSectors, score: viewScore, health: viewHealth }[S.tab]();
+    $('view').innerHTML = { today: viewToday, record: viewRecord, news: viewNews, screen: viewScreen, setups: viewSetups, radar: viewRadar, trades: viewTrades, darvas: viewDarvas, intraday: viewIntraday, watch: viewWatch, sectors: viewSectors, score: viewScore, health: viewHealth }[S.tab]();
     foldNotes($('view'));
     if (S.hashTarget) { const el = document.getElementById(S.hashTarget); if (el) { el.scrollIntoView({ block: 'start' }); S.hashTarget = null; } }
   }

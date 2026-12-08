@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.119"
+ENGINE_VERSION = "2.9.120"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -1619,6 +1619,27 @@ class BSEAdapter:
         else:
             raise RuntimeError("BSE announcement API unavailable")
         return self._call("result_announcements", fn)
+
+    def all_announcements(self, from_dt: datetime, to_dt: datetime, stop_ids: set[str], max_pages: int = 25):
+        """2.9.120: every company announcement, newest first, until a NEWSID already read (or max_pages)."""
+        def fn():
+            out, page = [], 1
+            while page <= max_pages:
+                try:
+                    res = self.client.announcements(page_no=page, from_date=from_dt, to_date=to_dt) or {}
+                except Exception:
+                    if not out:
+                        raise
+                    break
+                table = res.get("Table") or []
+                if not table:
+                    break
+                out.extend(table)
+                if any(str(r.get("NEWSID") or "") in stop_ids for r in table):
+                    break
+                page += 1
+            return out
+        return self._call("all_announcements", fn)
 
     def result_calendar(self, from_dt: datetime, to_dt: datetime):
         fn = getattr(self.client, "resultCalendar", None) or getattr(self.client, "result_calendar", None)
@@ -8725,6 +8746,57 @@ DARVAS_REV = "2.9.112"  # a new rev re-runs the scan on the same close (2.9.89: 
                         # 2.9.112: evidence score)
 EARLY_PATH = MASTER_DIR / "early_log.json"
 BOARD_LOG_PATH = MASTER_DIR / "board_log.json"          # 2.9.112 the buy board's live record
+CATALYST_PATH = MASTER_DIR / "catalysts.json"            # 2.9.120 business news from the exchange, last 7 days
+
+
+def catalyst_scan(store: "EventStore", ctx: "SourceContext") -> dict[str, Any]:
+    """2.9.120: read the new BSE company announcements and keep the business catalysts (pead_plus.catalyst_kind).
+    Never stops the run: any failure keeps the old file."""
+    try:
+        old = json.loads(CATALYST_PATH.read_text(encoding="utf-8")) if CATALYST_PATH.exists() else {}
+    except (OSError, ValueError):
+        old = {}
+    rows = list(old.get("rows") or [])
+    seen = set(old.get("ids") or [])
+    code_isin: dict[str, str] = {}
+    for ev in store.all():
+        sec = ev.get("security") or {}
+        code, isin = str(sec.get("bseCode") or "").strip(), str(sec.get("isin") or "").strip().upper()
+        if code and isin.startswith("IN"):
+            code_isin[code] = isin
+    now = now_ist().replace(tzinfo=None)
+    new = []
+    try:
+        with BSEAdapter(ctx) as bse:
+            items, _ = bse.all_announcements(now - timedelta(days=2), now, seen)
+        for it in items or []:
+            if not isinstance(it, dict):
+                continue
+            nid = str(it.get("NEWSID") or "")
+            if not nid or nid in seen:
+                continue
+            seen.add(nid)
+            text = " ".join(str(it.get(k) or "") for k in ("NEWSSUB", "HEADLINE")).strip()
+            kind = pead_plus.catalyst_kind(text)
+            code = str(it.get("SCRIP_CD") or "").strip()
+            at = parse_datetime(first(it, "NEWS_DT", "DT_TM", "NEWS_DATE"))
+            if not kind or not code or at is None:
+                continue
+            att = str(it.get("ATTACHMENTNAME") or "").strip()
+            new.append({"id": nid, "at": at.isoformat(timespec="minutes"), "code": code, "isin": code_isin.get(code),
+                        "name": str(it.get("SLONGNAME") or "")[:80], "kind": kind, "text": re.sub(r"\s+", " ", text)[:300],
+                        "url": f"https://www.bseindia.com/xml-data/corpfiling/AttachLive/{att}" if att else None})
+    except Exception as exc:
+        print(f"Catalysts: not read this run ({type(exc).__name__})", flush=True)
+        return {"rows": rows, "new": 0}
+    rows = pead_plus.catalyst_merge(rows, new, now.date())
+    try:
+        CATALYST_PATH.write_text(json.dumps({"updatedAt": now.isoformat(timespec="minutes"), "rows": rows,
+                                             "ids": sorted(seen)[-6000:]}, ensure_ascii=False, indent=0) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+    print(f"Catalysts: {len(new)} new, {len(rows)} kept", flush=True)
+    return {"rows": rows, "new": len(new)}
 
 
 def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -9803,6 +9875,9 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
         "market": (darvas or {}).get("gauge"),                         # 2.9.109 market gauge
         "buyBoard": (darvas or {}).get("buyBoard"),                    # 2.9.109 tomorrow's buy board (live job checks it)
         "boardLog": (darvas or {}).get("boardLog"),                    # 2.9.112 the board's live record
+        "catalysts": pead_plus.catalyst_view(
+            ((_eod_read(CATALYST_PATH) or {}).get("rows") or []) if CATALYST_PATH.exists() else [],
+            {str(it.get("eventId") or "").split("|")[0].upper(): it.get("symbol") for it in items if it.get("symbol")}),   # 2.9.120
         "shadow": shadow,
         "darvas": {k: v for k, v in darvas.items() if k not in ("earlyPaper", "gauge", "buyBoard", "evidence", "boardLog")} if isinstance(darvas, dict) else darvas,
         "positions": positions,
@@ -10217,6 +10292,13 @@ def run(*, skip_network: bool = False, force_publish: bool = False, approved_sig
         finally:
             RUN_GUARD.deadline = None
         print(f"Discovery done at {RUN_GUARD.elapsed() / 60:.1f} min", flush=True)
+        try:                                                              # 2.9.120 business news for the page
+            RUN_GUARD.deadline = RUN_GUARD.elapsed() + 120          # a phase limit is in run-elapsed seconds
+            catalyst_scan(store, ctx)
+        except Exception as exc:
+            print(f"Catalysts: skipped ({type(exc).__name__})", flush=True)
+        finally:
+            RUN_GUARD.deadline = None
         print("Discovery:", json.dumps(discovery_stats, default=str))
         enrichment_stats = enrich_events(store, master, ctx)
         print("Enrichment:", json.dumps(enrichment_stats, default=str))

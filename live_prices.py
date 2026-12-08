@@ -64,7 +64,41 @@ def watch_list() -> dict[str, str]:
         isin = str(it.get("eventId") or "").split("|")[0].strip().upper()
         if it.get("symbol"):
             out[str(it["symbol"]).upper()] = isin if isin.startswith("IN") else ""
+    # 2.9.120: the owner's watchlist zones need prices too; a stock not on page.json is looked up in page-more.json
+    want = {r["symbol"] for r in tg.load_watchlist()} - set(out)
+    if want:
+        try:
+            more = json.loads((ROOT / "page-more.json").read_text(encoding="utf-8"))
+            for it in more.get("items") or []:
+                sym = str(it.get("symbol") or "").upper()
+                isin = str(it.get("eventId") or "").split("|")[0].strip().upper()
+                if sym in want and isin.startswith("IN"):
+                    out[sym] = isin
+        except (OSError, ValueError, AttributeError):
+            pass
     return out
+
+
+def zone_alerts(prices: dict[str, dict]) -> list[tuple[str, str, str, str]]:
+    """2.9.120: one alert a day per watchlist stock whose price is inside the owner's zone."""
+    out = []
+    for r in tg.load_watchlist():
+        q = prices.get(r["symbol"])
+        px = q and q.get("price")
+        if px and r["low"] <= px <= r["high"]:
+            out.append((f"{r['symbol']}:zone", f"{r['symbol']} is in your zone",
+                        f"Now ₹{px:,.2f}, your zone ₹{r['low']:,.2f}–₹{r['high']:,.2f}"
+                        + (f" ({r['note']})" if r.get("note") else "") + ". Your own watchlist, not a rule signal: "
+                        "check the chart and the news before you act.", "high"))
+    return out
+
+
+def zone_view(prices: dict[str, dict]) -> list[dict]:
+    rows = []
+    for r in tg.load_watchlist():
+        q = prices.get(r["symbol"]) or {}
+        rows.append({**r, "price": q.get("price"), "prevClose": q.get("prevClose")})
+    return rows
 
 
 _BOARD: dict = {}         # 2.9.109: today's buy board (live.json "board")
@@ -81,6 +115,7 @@ def snapshot(watch: dict[str, str], prices: dict[str, dict], now: datetime, sent
             **({"board": _BOARD} if _BOARD.get("date") == now.date().isoformat() else {}),                   # 2.9.109
             **({"intraday": _INTRA} if _INTRA.get("picks") or _INTRA.get("error") else {}),                    # 2.9.98
             **({"intradayRecord": _INTRA_REC} if _INTRA_REC else {}),
+            **({"watchZones": zone_view(prices)} if tg.load_watchlist() else {}),                              # 2.9.120
             "prices": {sym: [round(q["price"], 2), q.get("prevClose"), q.get("volume")]
                        for sym, q in prices.items() if sym in watch}}
 
@@ -834,7 +869,7 @@ def push(now: datetime, extra: tuple[str, ...] = ()) -> None:
     git("add", "live.json")
     for f in extra:
         git("add", "--sparse", f)
-    for f in ("master/positions.json", "master/telegram_state.json", "master/intraday_log.json"):     # 2.9.74, 2.9.98
+    for f in ("master/positions.json", "master/telegram_state.json", "master/intraday_log.json", "master/watchlist.json"):   # 2.9.74, 2.9.98, 2.9.120
         if (ROOT / f).exists():
             git("add", "--sparse", f)
     if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=ROOT).returncode == 0:
@@ -1060,7 +1095,7 @@ def main() -> int:
             except Exception as exc:
                 print(f"Intraday: {type(exc).__name__}: {exc}")
             if topic or tg.configured():
-                new = send_alerts(alerts_for(_PAGE, prices) + extra + health_messages(now, _PAGE, 0), sent, topic)
+                new = send_alerts(alerts_for(_PAGE, prices) + extra + zone_alerts(prices) + health_messages(now, _PAGE, 0), sent, topic)
                 if new:
                     sent.update(new)
                     print(f"{now:%H:%M} IST: alerts sent: {', '.join(new)}")

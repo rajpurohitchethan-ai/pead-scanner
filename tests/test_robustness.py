@@ -6780,3 +6780,95 @@ class BuyListPeadTests(unittest.TestCase):
         self.assertIn("wRow(it.symbol, 'PEAD pullback', `Buy zone", js)
         self.assertIn("if (e === null || sl === null || !l || l <= e * 1.03) return;", js)
         self.assertIn("['PEAD', 'Darvas'].map(k =>", js)
+
+
+class NewsWatchlistTests(unittest.TestCase):
+    """2.9.120 (owner, 8 Dec: "he goes through all the news ... kindly tell me what can we do"): exchange business news
+    on the page, and the owner's own watchlist zones with phone alerts. Neither is a rule signal."""
+
+    def test_catalyst_kind(self):
+        import pead_plus as pp
+        self.assertEqual(pp.catalyst_kind("Bagging/Receiving of orders/contracts - Order from NHAI worth Rs 450 Cr"), "ORDER")
+        self.assertEqual(pp.catalyst_kind("Investor Presentation for Investor Day 2026 with FY29 guidance"), "GUIDANCE")
+        self.assertEqual(pp.catalyst_kind("Commissioning of new capacity at Gujarat plant"), "EXPANSION")
+        self.assertEqual(pp.catalyst_kind("Acquisition of 51% stake in XYZ Ltd"), "DEAL")
+        self.assertEqual(pp.catalyst_kind("Credit Rating - CARE upgrades rating to AA"), "RATING")
+        for routine in ("Analysts/Institutional Investor Meet/Con. Call Updates", "Closure of Trading Window",
+                        "Financial Results for the quarter ended September 30, 2026", "Credit Rating - CRISIL reaffirms; outlook stable"):
+            self.assertIsNone(pp.catalyst_kind(routine), routine)
+
+    def test_merge_and_view(self):
+        import pead_plus as pp
+        from datetime import date
+        old = [{"id": "1", "at": "2026-11-25T10:00", "isin": "INE1", "kind": "ORDER", "text": "old"},
+               {"id": "2", "at": "2026-12-07T10:00", "isin": "INE1", "kind": "ORDER", "text": "keep"}]
+        new = [{"id": "2", "at": "2026-12-07T10:00", "isin": "INE1", "kind": "ORDER", "text": "keep"},
+               {"id": "3", "at": "2026-12-08T11:00", "isin": "INE2", "kind": "DEAL", "text": "new"}]
+        rows = pp.catalyst_merge(old, new, date(2026, 12, 8))
+        self.assertEqual([r["id"] for r in rows], ["3", "2"])                 # 7 days kept, duplicates once, newest first
+        view = pp.catalyst_view(rows, {"INE2": "ABC"})
+        self.assertEqual([(v["symbol"], v["kind"]) for v in view], [("ABC", "DEAL")])   # only stocks on the page
+
+    def test_catalyst_scan_with_a_mocked_exchange(self):
+        import json, tempfile
+        from pathlib import Path
+        from unittest import mock
+        import pead_v2 as pv
+        rows = [{"NEWSID": "n1", "SCRIP_CD": "500001", "NEWSSUB": "Bagging of order worth Rs 300 Cr", "HEADLINE": "",
+                 "NEWS_DT": "2026-12-08T11:05:00", "ATTACHMENTNAME": "a.pdf", "SLONGNAME": "ABC Ltd"},
+                {"NEWSID": "n2", "SCRIP_CD": "500001", "NEWSSUB": "Closure of Trading Window", "NEWS_DT": "2026-12-08T11:06:00"}]
+
+        class FakeBse:
+            def __init__(self, ctx): pass
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def all_announcements(self, a, b, seen, max_pages=25): return rows, "ref"
+
+        class FakeStore:
+            def all(self): return [{"security": {"bseCode": "500001", "isin": "INE000A01001"}}]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "catalysts.json"
+            with mock.patch.object(pv, "CATALYST_PATH", path), mock.patch.object(pv, "BSEAdapter", FakeBse):
+                out = pv.catalyst_scan(FakeStore(), None)
+                again = pv.catalyst_scan(FakeStore(), None)                 # read ids are not added twice
+            doc = json.loads(path.read_text())
+        self.assertEqual(out["new"], 1)
+        self.assertEqual(again["new"], 0)
+        self.assertEqual([(r["isin"], r["kind"]) for r in doc["rows"]], [("INE000A01001", "ORDER")])
+        self.assertTrue(doc["rows"][0]["url"].endswith("/a.pdf"))
+
+    def test_watch_commands_and_zone_alert(self):
+        import json, tempfile
+        from datetime import date
+        from pathlib import Path
+        from unittest import mock
+        import telegram_bot as tg
+        import live_prices as lp
+        with tempfile.TemporaryDirectory() as tmp:
+            wl = Path(tmp) / "watchlist.json"
+            with mock.patch.object(tg, "WATCHLIST", wl):
+                r, ch = tg.watch_command(["/watch", "paragmilk", "300", "290", "support", "zone"], date(2026, 12, 8))
+                self.assertTrue(ch)
+                self.assertEqual(json.loads(wl.read_text())["rows"][0] | {}, {"symbol": "PARAGMILK", "low": 290.0, "high": 300.0, "note": "support zone", "added": "2026-12-08"})
+                self.assertIn("PARAGMILK", tg.watch_command(["/watchlist"], date(2026, 12, 8))[0])
+                self.assertEqual(lp.zone_alerts({"PARAGMILK": {"price": 305.0}}), [])
+                al = lp.zone_alerts({"PARAGMILK": {"price": 296.5}})
+                self.assertEqual(al[0][0], "PARAGMILK:zone")
+                self.assertIn("not a rule signal", al[0][2])
+                self.assertFalse(tg.watch_command(["/watch", "X", "abc", "1"], date(2026, 12, 8))[1])
+                self.assertTrue(tg.watch_command(["/unwatch", "PARAGMILK"], date(2026, 12, 8))[1])
+                self.assertEqual(json.loads(wl.read_text())["rows"], [])
+
+    def test_page_and_workflow(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        js = (root / "intelligence.js").read_text(encoding="utf-8")
+        self.assertIn("['news', 'News']", js)
+        self.assertIn("news: viewNews", js)
+        self.assertIn("${zoneGroup()}${newsGrp}", js)
+        self.assertIn("News is information, not a buy signal.", js)
+        wf = (root / ".github/workflows/live.yml").read_text(encoding="utf-8")
+        self.assertIn("master/watchlist.json", wf)
+        self.assertIn("page-more.json", wf)
+        self.assertIn('"master/watchlist.json"', (root / "live_prices.py").read_text(encoding="utf-8"))

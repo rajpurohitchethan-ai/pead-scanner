@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.119"
+MODULE_VERSION = "2.9.120"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -5162,3 +5162,64 @@ def ret_on(dates: list[str], closes: list[float], day: str, n: int = 21) -> floa
     if k is None or k < n or not closes[k - n]:
         return None
     return _r2((closes[k] / closes[k - n] - 1) * 100)
+
+
+
+# ---------------------------------------------------------------------------
+# 2.9.120 (owner, 8 Dec: "he goes through all the news ... that is very easy for you to also do"): the exchange's
+# company announcements, read every run, kept when they are a business catalyst (an order, guidance or an investor
+# meet, expansion, a deal, a rating upgrade, a buyback or fund raise). Information for the owner's judgement and a
+# live record; NOT an entry signal (8-year test: buying any non-result 3x-volume up day lost in 2024-26, PF 0.92).
+CATALYST_KEEP_DAYS = 7
+_CAT_RULES = (
+    # the frequent "Analysts/Institutional Investor Meet/Con. Call Updates" schedules are routine and skipped below
+    ("GUIDANCE", r"guidance|outlook|investor (?:day|presentation)|business update|projection"),
+    ("ORDER", r"(?<!in )\border(?:s)?\b(?! to\b| of the| dated| passed| under| of hon| from the (?:hon|court|tribunal))|"
+              r"\bcontract\b|letter of (?:intent|award)|\bLoI\b|\bLoA\b|bagging|awarded|purchase order|\bwins?\b"),
+    ("EXPANSION", r"capacity|commission|commercial (?:production|operation)|new plant|expansion|capex|greenfield|brownfield|launch"),
+    ("DEAL", r"acqui|merger|amalgamat|joint venture|\bJV\b|\bMoU\b|partnership|strategic (?:alliance|investment|agreement)|collaborat"),
+    ("RATING", r"(?:rating|outlook).{0,60}(?:upgrade|revised (?:upward|to positive))|upgrade.{0,40}rating"),
+    ("CAPITAL", r"buy-?back|bonus|stock split|sub-?division|fund ?rais|\bQIP\b|preferential (?:issue|allotment)|rights issue"),
+)
+_CAT_RX = [(k, _re.compile(p, _re.I)) for k, p in _CAT_RULES]
+_CAT_SKIP = _re.compile(r"trading window|newspaper|duplicate share|loss of share|regulation 74|compliance certificate|\bESOP\b|"
+                        r"closure of|record date|book closure|intimation of (?:board meeting|record)|financial results?\b|"
+                        r"audio recording|transcript|scrutini[sz]er|voting results|postal ballot|change in (?:director|auditor)|"
+                        r"analysts?/institutional investor meet|con\. ?call updates|schedule of (?:analyst|investor)", _re.I)
+
+
+def catalyst_kind(text: str) -> str | None:
+    """The catalyst kind of an announcement headline, or None for routine filings."""
+    t = _re.sub(r"\s+", " ", text or "")
+    if not t or _CAT_SKIP.search(t):
+        return None
+    if _re.search(r"credit rating|\brating\b", t, _re.I):            # only an upgrade counts; "outlook stable" is not guidance
+        return "RATING" if _re.search(r"upgrade|revised (?:upward|to positive)", t, _re.I) else None
+    for kind, rx in _CAT_RX:
+        if rx.search(t):
+            return kind
+    return None
+
+
+def catalyst_merge(old: list[dict[str, Any]], new: list[dict[str, Any]], today: date,
+                   keep_days: int = CATALYST_KEEP_DAYS) -> list[dict[str, Any]]:
+    """Old + new rows (de-duplicated by id, newest first), only the last keep_days days."""
+    cut = (today - timedelta(days=keep_days)).isoformat()
+    seen, out = set(), []
+    for r in sorted((old or []) + (new or []), key=lambda x: str(x.get("at") or ""), reverse=True):
+        k = r.get("id") or (str(r.get("at"))[:16], str(r.get("text"))[:80])
+        if k in seen or str(r.get("at") or "")[:10] < cut:
+            continue
+        seen.add(k)
+        out.append(r)
+    return out
+
+
+def catalyst_view(rows: list[dict[str, Any]], isin_sym: dict[str, str], limit: int = 120) -> list[dict[str, Any]]:
+    """Rows for stocks on the page (ISIN -> NSE symbol), newest first."""
+    out = []
+    for r in rows or []:
+        sym = isin_sym.get(str(r.get("isin") or "").upper())
+        if sym:
+            out.append({"symbol": sym, "at": r.get("at"), "kind": r.get("kind"), "text": r.get("text"), "url": r.get("url")})
+    return out[:limit]

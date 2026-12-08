@@ -29,6 +29,7 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parent
 POSITIONS = ROOT / "master" / "positions.json"
 STATE = ROOT / "master" / "telegram_state.json"      # only the update offset (no chat ids, no tokens)
+WATCHLIST = ROOT / "master" / "watchlist.json"        # 2.9.120 the owner's own zones (symbol, low, high, note)
 PAGE_URL = "https://rajpurohitchethan-ai.github.io/pead-scanner/"
 IST = ZoneInfo("Asia/Kolkata")
 API = "https://api.telegram.org/bot{token}/{method}"
@@ -207,6 +208,50 @@ def _prices_from_page() -> tuple[dict, dict]:
     return prices, plans
 
 
+def load_watchlist() -> list[dict]:
+    try:
+        return list(json.loads(WATCHLIST.read_text(encoding="utf-8")).get("rows") or [])
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def watch_command(bits: list[str], today: date) -> tuple[str, bool]:
+    """2.9.120 (owner, 8 Dec: his own watchlist with zone alerts, like the stock-picker he follows):
+    /watch SYMBOL LOW HIGH [note]   add or replace a zone; an alert comes when the price is inside it
+    /unwatch SYMBOL                 remove it
+    /watchlist                      list the zones
+    Returns (reply, changed)."""
+    rows = load_watchlist()
+    cmd = bits[0]
+    if cmd == "/watchlist":
+        if not rows:
+            return "Your watchlist is empty. Add one: /watch PARAGMILK 290 300 support zone", False
+        return "Your zones:\n" + "\n".join(f"{r['symbol']}: ₹{r['low']:,.2f}–₹{r['high']:,.2f}" + (f" ({r['note']})" if r.get("note") else "")
+                                           for r in rows), False
+    if cmd == "/unwatch" and len(bits) == 2:
+        sym = bits[1].upper()
+        left = [r for r in rows if r["symbol"] != sym]
+        if len(left) == len(rows):
+            return f"{sym} is not on your watchlist.", False
+        WATCHLIST.write_text(json.dumps({"rows": left}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        return f"Removed {sym} from your watchlist.", True
+    if cmd == "/watch" and len(bits) >= 4:
+        sym = bits[1].upper().strip()
+        try:
+            a, b = (float(x.replace(",", "").lstrip("₹")) for x in bits[2:4])
+        except ValueError:
+            return "Use: /watch SYMBOL LOW HIGH [note], for example /watch PARAGMILK 290 300 support", False
+        lo, hi = min(a, b), max(a, b)
+        if not sym.replace("-", "").replace("&", "").isalnum() or lo <= 0:
+            return "Use: /watch SYMBOL LOW HIGH [note], for example /watch PARAGMILK 290 300 support", False
+        note = " ".join(bits[4:])[:80]
+        rows = [r for r in rows if r["symbol"] != sym] + [{"symbol": sym, "low": lo, "high": hi, "note": note, "added": today.isoformat()}]
+        WATCHLIST.write_text(json.dumps({"rows": rows}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        return (f"Watching {sym} in ₹{lo:,.2f}–₹{hi:,.2f}. An alert comes here when the price is in the zone "
+                "(checked every 5 minutes in market hours)."), True
+    return "Use: /watch SYMBOL LOW HIGH [note], /unwatch SYMBOL, /watchlist", False
+
+
 def poll(wait: int = 0, prices: dict | None = None) -> bool:
     """Handles waiting button taps and commands. Returns True when positions.json changed."""
     if not configured():
@@ -224,7 +269,7 @@ def poll(wait: int = 0, prices: dict | None = None) -> bool:
     doc = json.loads(POSITIONS.read_text(encoding="utf-8"))
     page_prices, plans = _prices_from_page()
     page_prices.update(prices or {})
-    today, changed = datetime.now(IST).date(), False
+    today, changed, watch_changed = datetime.now(IST).date(), False, False
     for u in updates:
         state["offset"] = int(u["update_id"]) + 1
         cq, msg = u.get("callback_query"), u.get("message")
@@ -256,8 +301,13 @@ def poll(wait: int = 0, prices: dict | None = None) -> bool:
                 send("PEAD", reply)
             elif bits[:1] == ["/trades"]:
                 send("PEAD", trades_text(doc))
+            elif bits[:1] in (["/watch"], ["/unwatch"], ["/watchlist"]):
+                reply, did = watch_command(bits, today)
+                watch_changed = watch_changed or did
+                send("PEAD", reply)
             elif bits[:1] in (["/start"], ["/help"]):
-                send("PEAD", "Alerts arrive here with buttons. Commands: /trades, /fill SYMBOL PRICE.")
+                send("PEAD", "Alerts arrive here with buttons. Commands: /trades, /fill SYMBOL PRICE, "
+                             "/watch SYMBOL LOW HIGH [note], /unwatch SYMBOL, /watchlist.")
     try:                                                        # confirm at once so another job never sees them again
         _call("getUpdates", {"offset": int(state["offset"]), "timeout": 0}, timeout=15)
     except Exception:
@@ -265,7 +315,7 @@ def poll(wait: int = 0, prices: dict | None = None) -> bool:
     STATE.write_text(json.dumps(state) + "\n", encoding="utf-8")
     if changed:
         POSITIONS.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    return changed
+    return changed or watch_changed
 
 
 if __name__ == "__main__":
