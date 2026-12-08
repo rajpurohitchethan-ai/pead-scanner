@@ -6725,7 +6725,7 @@ class BuyWindowUiTests(unittest.TestCase):
     def test_price_bar_and_refresh(self):
         _, js, _ = self._src()
         self.assertIn("const win = tradingDay && hm >= 905 && hm <= 925, stale = win && (ageM === null || ageM > 6);", js)  # istHM = minutes
-        self.assertIn("return pxbar + trades + buySec + watchSec + more;", js)
+        self.assertIn("return pxbar + (todo ? trades + buyList : buyList + trades) + more;", js)   # 2.9.118 order
         self.assertIn("loadFresh(false, true); pullLive(false, true)", js)
         self.assertIn("cache: bust ? 'reload' : 'no-cache'", js)                # the button skips every cache
 
@@ -6753,3 +6753,18 @@ class MobilePolishTests(unittest.TestCase):
         self.assertIn(".bl-sym{white-space:nowrap;text-overflow:ellipsis", html)   # DYNAMATECH no longer breaks mid-word
         self.assertIn('class="wrow"', js)                                         # Watch list: one row a stock
         self.assertEqual(html, (root / "intelligence.html").read_text(encoding="utf-8"))
+
+
+class BuyListTests(unittest.TestCase):
+    """2.9.118 (owner, 8 Dec: "one section where things ready for buying, near entry, watching"): one Buy list on Today."""
+
+    def test_buy_list(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        js = (root / "intelligence.js").read_text(encoding="utf-8")
+        self.assertIn("Ready to buy, 3:15-3:25 pm", js)
+        self.assertIn("grp(2, 'v-watch', `Near entry, ${when}`", js)
+        self.assertIn("grp(3, 'v-held', 'Watching'", js)
+        self.assertIn("(gap <= 2 ? nearL : watchL)", js)                       # Darvas: in the zone or within 2%
+        self.assertIn("(gap <= 3 ? nearL : watchL)", js)                       # PEAD: within 3% under the trigger
+        self.assertIn("return pxbar + (todo ? trades + buyList : buyList + trades) + more;", js)

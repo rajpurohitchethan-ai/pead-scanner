@@ -1223,38 +1223,46 @@
     else if (closed) status = open.length ? 'The market has closed; these were today\'s buys.' : 'The market has closed. No buy qualified today.';
     else if (hm < 870) status = 'The board checks today\'s candles from 2:30 pm; phone alerts come from 3:08 pm with the stop and size. Buy only 3:15-3:25 pm, at the close.';
     else status = open.length ? `Checked ${b ? esc(b.at) + ' IST' : 'today'}; it re-checks every 5 minutes until 3:27. Buy only if the row is still here at 3:15-3:25 pm (limit order), then place the stop.` : `Nothing qualifies right now${b ? ` (checked ${b.checked} stocks at ${esc(b.at)} IST)` : ''}. It re-checks every 5 minutes until 3:27.`;
-    const buySec = `<section class="td-sec"><h3>${closed ? 'Today\'s buys' : 'Buy today, 3:15-3:25 pm'} <span class="meta">${open.length || ''}</span></h3>
+    const buySec = `<div class="bl-grp"><h4><span class="vpill v-buy">1</span> ${closed ? 'Was ready to buy today' : 'Ready to buy, 3:15-3:25 pm'} <span class="meta">${open.length || ''}</span></h4>
       ${bear && open.length ? '<p class="note warn-t">Bear market: these are shown for the record only. No new trades.</p>' : limitNote}
       ${open.length ? `<div class="dv-list">${open.map(buyRow).join('')}</div>` : ''}
       <p class="meta">${status}</p>
-      ${done.length ? `<p class="meta">Bought today: ${done.map(x => `<b>${esc(x.sym)}</b> (${esc(x.kind)})`).join(', ')}.</p>` : ''}</section>`;
+      ${done.length ? `<p class="meta">Bought today: ${done.map(x => `<b>${esc(x.sym)}</b> (${esc(x.kind)})`).join(', ')}.</p>` : ''}</div>`;
     // 3 what could qualify next: the day-2 list, the Darvas zones, the 4% day watch list, PEAD waiting entries under the trigger
     const bb = d.buyBoard || null, dv = d.darvas || null, nextIsToday = !!bb && String(bb.asOf) < today && !closed;
     const when = nextIsToday ? 'today' : 'the next session';
-    const lines = [];
     // 2.9.117: one row a stock; the levels on their own line (Zone / Dip / Stop), the state in grey after
     const wRow = (sym, kind, ...parts) => { const note = parts.length > 2 ? parts.pop() : ''; return `<div class="wrow"><div class="wtop"><b>${esc(sym)}</b><span class="tag">${kind}</span></div><div class="wlev">${parts.map(x => `<span>${x}</span>`).join('')}</div>${note ? `<div class="meta">${note}</div>` : ''}</div>`; };
-    for (const c of (bb && bb.d2) || []) if (!pos.some(p => p.symbol === c.symbol)) lines.push(wRow(c.symbol, 'PEAD day 2', `Hold at or above <b class="n">${inr(c.reactionClose)}</b> at 3:15-3:25 pm`, `Stop about <b class="n">${inr(c.stopAtClose)}</b>`));
+    // 2.9.118 (owner, 8 Dec: "one section: ready for buying, near entry, watching"): every candidate from every setup,
+    // sorted by how close it is. Near entry = the day-2 list, a Darvas zone the close is in or within 2% of, a PEAD
+    // waiting entry within 3% under its trigger. Watching = the rest up to 8% away. Same data and levels as before.
+    const nearL = [], watchL = [];
+    for (const c of (bb && bb.d2) || []) if (!pos.some(p => p.symbol === c.symbol)) nearL.push({ g: 0, h: wRow(c.symbol, 'PEAD day 2', `Hold at or above <b class="n">${inr(c.reactionClose)}</b> at 3:15-3:25 pm`, `Stop about <b class="n">${inr(c.stopAtClose)}</b>`, `buy ${when} if it holds`) });
     const zones = ((dv && dv.rows) || []).filter(r => r.watch && !heldPos(r) && !(r.noEntry || []).length && r.next && r.next.ok).map(r => {
       const z = r.next, c = num(r.close), inside = c >= z.low && c <= z.high, gap = c > z.high ? (c / z.high - 1) * 100 : c < z.low ? (z.low / c - 1) * 100 : 0;
-      return { r, z, inside, gap, txt: inside ? 'closed inside the zone' : c > z.high ? `needs a ${gap.toFixed(1)}% dip` : `${gap.toFixed(1)}% under the zone` };
-    }).sort((x, y) => x.gap - y.gap);
+      return { r, z, inside, gap, txt: inside ? 'closed inside the zone' : c > z.high ? `needs a ${gap.toFixed(1)}% dip into the zone` : `${gap.toFixed(1)}% under the zone` };
+    });
     const dvOff = dv && dv.market && dv.market.ok === false;
-    zones.slice(0, 5).forEach(({ r, z, txt }) => lines.push(wRow(r.symbol, 'Darvas pullback', `Zone <b class="n">${inr(z.low)}–${inr(z.high)}</b>`, `Dip to <b class="n">${inr(z.touch)}</b>`, `Stop <b class="n">${inr(z.stop)}</b>`, esc(txt))));
-    const near = radarAll().filter(it => !heldPos(it) && verdict(it)[2] === 'under').map(it => ({ it, gap: (num(P(it).plan.entry) / scrLast(it) - 1) * 100 })).filter(x => x.gap <= 5).sort((x, y) => x.gap - y.gap);
-    near.slice(0, 5).forEach(({ it, gap }) => lines.push(wRow(it.symbol, 'PEAD waiting', `Above <b class="n">${inr(P(it).plan.entry)}</b>`, `Stop <b class="n">${inr(P(it).plan.sl)}</b>`, `${gap.toFixed(1)}% away · grade ${grade(it).tier}, evidence ${evNum(P(it).evidence ? P(it).evidence.score : 0)}`)));
-    const dv4 = (bb && bb.dv4) || [];
-    const watchSec = `<section class="td-sec"><h3>Watch for ${when} <span class="meta">${lines.length || ''}</span></h3>
-      ${bear ? '<p class="note warn-t">Bear market: nothing to buy until the gauge turns.</p>' : ''}
-      ${lines.length ? `<div class="dv-list wlist">${lines.join('')}</div>` : '<p class="meta">No stock is close to a buy.</p>'}
-      <p class="meta">${dv4.length ? `Also ${dv4.length} Stage 2 stocks for the Darvas 4% day: any that closes 4%+ up on higher volume above its 20-day high is a buy${dvOff ? ' once NIFTY 500 is back above its 50 EMA' : ''}; the board finds it from 2:30 pm. ` : ''}${zones.length > 5 ? `${zones.length - 5} more Darvas zones in ${goLink('darvas', 'Stocks → Darvas')}. ` : ''}${near.length > 5 ? `${near.length - 5} more near their trigger in ${goLink('radar', 'Stocks → Radar')}. ` : ''}${!((bb && bb.d2) || []).length ? 'Day-2 and gap buys need fresh results; the next results season starts in mid-January.' : ''}</p></section>`;
+    zones.forEach(({ r, z, gap, txt }) => (gap <= 2 ? nearL : watchL).push({ g: gap, h: wRow(r.symbol, 'Darvas pullback', `Zone <b class="n">${inr(z.low)}–${inr(z.high)}</b>`, `Dip to <b class="n">${inr(z.touch)}</b>`, `Stop <b class="n">${inr(z.stop)}</b>`, `yesterday ${esc(txt)}`) }));
+    radarAll().filter(it => !heldPos(it) && verdict(it)[2] === 'under').forEach(it => {
+      const gap = (num(P(it).plan.entry) / scrLast(it) - 1) * 100;
+      if (gap > 8) return;
+      (gap <= 3 ? nearL : watchL).push({ g: gap, h: wRow(it.symbol, 'PEAD waiting', `Buy above <b class="n">${inr(P(it).plan.entry)}</b>`, `Stop <b class="n">${inr(P(it).plan.sl)}</b>`, `${gap.toFixed(1)}% under the trigger · grade ${grade(it).tier}, evidence ${evNum(P(it).evidence ? P(it).evidence.score : 0)}`) });
+    });
+    nearL.sort((x, y) => x.g - y.g); watchL.sort((x, y) => x.g - y.g);
+    const CAP = 8, dv4 = (bb && bb.dv4) || [];
+    const grp = (n, cls, title, list, empty) => `<div class="bl-grp"><h4><span class="vpill ${cls}">${n}</span> ${title} <span class="meta">${list.length || ''}</span></h4>
+      ${list.length ? `<div class="dv-list wlist">${list.slice(0, CAP).map(x => x.h).join('')}</div>${list.length > CAP ? `<p class="meta">${list.length - CAP} more in ${goLink('radar', 'Stocks → Radar')} and ${goLink('darvas', 'Darvas')}.</p>` : ''}` : `<p class="meta">${empty}</p>`}</div>`;
+    const nearSec = grp(2, 'v-watch', `Near entry, ${when}`, nearL, 'Nothing within 2-3% of a buy.');
+    const watchSec2 = grp(3, 'v-held', 'Watching', watchL, 'Nothing else within 8%.') + `<p class="meta">${dv4.length ? `Plus ${dv4.length} Stage 2 stocks for the Darvas 4% day: any that closes 4%+ up on higher volume above its 20-day high becomes ready to buy${dvOff ? ' once NIFTY 500 is back above its 50 EMA' : ''}; the board checks from 2:30 pm. ` : ''}${!((bb && bb.d2) || []).length ? 'Day-2 and gap buys need fresh results; the next results season starts in mid-January.' : ''}</p>`;
+    const buyList = `<section class="td-sec buylist"><h3>Buy list</h3>${bear ? '<p class="note warn-t">Bear market: no new trades until the gauge turns. The list is for watching only.</p>' : ''}${buySec}${nearSec}${watchSec2}</section>`;
     const more = `<p class="td-more">Details: ${goLink('record', 'Market gauge and the rules')} · ${goLink('record', 'The board\'s live record')} · ${goLink('radar', 'All PEAD setups')} · ${goLink('darvas', 'Darvas')}</p>`;
     // 2.9.116 (owner, 8 Dec): when the live prices are from, with a refresh button; amber when older than 6 minutes
     // in the 3:05-3:25 pm buy window (they come every 5 minutes, so 6 avoids a false alarm just before each one)
     const lat = (S.liveRaw || {}).generatedAt ? new Date(S.liveRaw.generatedAt) : null, ageM = lat ? (Date.now() - lat) / 60000 : null;
     const win = tradingDay && hm >= 905 && hm <= 925, stale = win && (ageM === null || ageM > 6);
     const pxbar = `<div class="pxbar${stale ? ' stale' : ''}"><span>${lat ? `Prices ${lat.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}${ageM >= 1 && ageM < 600 ? ` (${Math.round(ageM)} min ago)` : ''}` : 'No live prices yet'}${stale ? ': <b>old for the buy window, refresh</b>' : marketOpenIST() ? '; they update every 5 minutes' : ''}</span><button type="button" data-act="refresh-now">Refresh</button></div>`;
-    return pxbar + trades + buySec + watchSec + more;
+    return pxbar + (todo ? trades + buyList : buyList + trades) + more;   // a trade that needs action comes first
   }
   function viewIntraday() {
     const note = '<p class="paper-note"><b>Separate paper test, not your swing rules.</b> These are day trades tracked on paper (in at the 9:20 breakout, out by 3:15). They are not buys for your account under the 3:15-3:25 pm rules; the record below shows how the test is doing.</p>';   // 2.9.116
@@ -1712,7 +1720,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.117';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.118';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';

@@ -804,3 +804,8 @@ Engine 2.9.59 (owner request, 23 Nov 2026): Upstox live prices
 - Watch for today: one row a stock with dividers; the levels on their own line (Zone / Dip / Stop, or Hold at / Stop, or Above / Stop), the state in grey under it.
 - Grade cell note in the Screener wraps instead of running off.
 - Tests: MobilePolishTests.
+
+2.9.118 (owner, 8 Dec 2026: "one section where things ready for buying, near entry, watching ... it is very random") - page only, no rule change
+- Today has one Buy list with three groups: 1 Ready to buy 3:15-3:25 pm (the board, Darvas pullbacks confirmed at 3:15, PEAD at the trigger; as before, with stop, shares, problems and the swap note), 2 Near entry (the day-2 list, Darvas zones the last close was in or within 2% of, PEAD waiting entries within 3% under the trigger), 3 Watching (the rest up to 8% away; Darvas 4% day count). Closest first, 8 shown a group. Same data and levels as before; nothing new is worked out.
+- The Buy list comes before Your trades, unless a trade needs action (then the trades come first).
+- Tests: BuyListTests.
