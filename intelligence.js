@@ -1179,18 +1179,30 @@
   // 2.9.120 (owner, 8 Dec: "he goes through all the news"): exchange news that is a business catalyst, and the owner's
   // own watchlist zones (Telegram /watch). Both are information for judgement, not rule signals.
   const CAT_LABEL = { GUIDANCE: 'Guidance / investor meet', ORDER: 'Order', EXPANSION: 'Expansion', DEAL: 'Deal', RATING: 'Rating up', CAPITAL: 'Capital' };
+  // 2.9.121 (owner, 8 Dec: "give such stocks only"): the news that the market is acting on: up 3%+ today on 1.5x+
+  // its 20-day average volume (today's volume so far, so it is strict during the day). Only the last two days' news.
+  const REACT_PCT = 3, REACT_VOL = 1.5;
+  const volX = sym => { const q = ((S.liveRaw || {}).prices || {})[sym], it = (S.data.items || []).find(x => x.symbol === sym);
+    const to = it && num(it.avgTurnover20dCr), px = q && num(q[0]), v = q && num(q[2]);
+    return to && px && v ? v / (to * 1e7 / px) : null; };
+  const reacting = c => { const ch = dayChg(c.symbol), vx = volX(c.symbol); return ch !== null && ch >= REACT_PCT && (vx === null || vx >= REACT_VOL); };
+  const recentNews = () => { const days = [...new Set((S.data.catalysts || []).map(c => String(c.at || '').slice(0, 10)))].sort().reverse().slice(0, 2);
+    return (S.data.catalysts || []).filter(c => days.includes(String(c.at || '').slice(0, 10))); };
+  const reactingNews = () => { const seen = new Set(); return recentNews().filter(c => reacting(c) && !seen.has(c.symbol) && seen.add(c.symbol)); };
   const dayChg = sym => { const q = ((S.liveRaw || {}).prices || {})[sym]; return q && num(q[0]) && num(q[1]) ? (q[0] / q[1] - 1) * 100 : null; };
-  const catRow = c => { const ch = dayChg(c.symbol), t = c.at ? new Date(/[+Z]/.test(String(c.at).slice(10)) ? c.at : c.at + '+05:30') : null;
-    return `<div class="wrow"><div class="wtop"><b>${esc(c.symbol)}</b><span class="tag">${esc(CAT_LABEL[c.kind] || c.kind)}</span>${ch !== null ? `<span class="n ${cls(ch)}" style="margin-left:auto">${pct(ch)} today</span>` : ''}</div>
+  const catRow = c => { const ch = dayChg(c.symbol), vx = volX(c.symbol), t = c.at ? new Date(/[+Z]/.test(String(c.at).slice(10)) ? c.at : c.at + '+05:30') : null;
+    return `<div class="wrow"><div class="wtop"><b>${esc(c.symbol)}</b><span class="tag">${esc(CAT_LABEL[c.kind] || c.kind)}</span>${ch !== null ? `<span class="n ${cls(ch)}" style="margin-left:auto">${pct(ch)} today${vx !== null ? ` · ${vx.toFixed(1)}x vol` : ''}</span>` : ''}</div>
       <div class="wlev"><span>${esc(c.text)}</span></div>
       <div class="meta">${t ? t.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : ''}${c.url ? ` · <a href="${esc(c.url)}" target="_blank" rel="noopener">Read the filing</a>` : ''}</div></div>`; };
   function viewNews() {
     const rows = S.data.catalysts || [];
     const note = '<p class="paper-note"><b>News is information, not a buy signal.</b> Business announcements from the exchange (orders, guidance and investor meets, expansion, deals, rating upgrades, buybacks and fund raises) for the stocks on this page, last 7 days. Over 8 years, buying every big non-result up-day blindly lost money in 2024-26, so use this with your own judgement, then add a zone with /watch in Telegram.</p>';
     if (!rows.length) return note + '<div class="empty">No business news read yet. The engine reads the exchange every run; this fills during market days.</div>';
+    const hot = reactingNews();
+    const top = `<h3 class="radar-sub">Reacting: news the market is acting on <span class="meta">(${hot.length})</span></h3>${hot.length ? `<div class="dv-list wlist">${hot.map(catRow).join('')}</div>` : `<p class="meta">No stock with news in the last two days is up ${REACT_PCT}%+ on ${REACT_VOL}x volume right now.</p>`}`;
     const byDay = {};
     rows.forEach(c => { const k = String(c.at || '').slice(0, 10); (byDay[k] = byDay[k] || []).push(c); });
-    return note + Object.keys(byDay).sort().reverse().map(k => `<h3 class="radar-sub">${dt(k)} <span class="meta">(${byDay[k].length})</span></h3><div class="dv-list wlist">${byDay[k].map(catRow).join('')}</div>`).join('');
+    return note + top + `<details class="td"><summary>All business news, last 7 days (${rows.length})</summary>` + Object.keys(byDay).sort().reverse().map(k => `<h3 class="radar-sub">${dt(k)} <span class="meta">(${byDay[k].length})</span></h3><div class="dv-list wlist">${byDay[k].map(catRow).join('')}</div>`).join('') + '</details>';
   }
   function zoneGroup() {
     const z = (S.liveRaw || {}).watchZones;
@@ -1288,8 +1300,8 @@
       ${list.length ? ['PEAD', 'Darvas'].map(k => { const l = list.filter(x => x.k === k); return `<div class="bl-kind">${k} <span class="meta">${l.length || ''}</span></div>` + (l.length ? `<div class="dv-list wlist">${l.slice(0, CAP).map(x => x.h).join('')}</div>${l.length > CAP ? `<p class="meta">${l.length - CAP} more in ${k === 'PEAD' ? goLink('radar', 'Stocks → Radar') : goLink('darvas', 'Stocks → Darvas')}.</p>` : ''}` : `<p class="meta">No ${k} stock here now.</p>`); }).join('') : `<p class="meta">${empty}</p>`}</div>`;
     const nearSec = grp(2, 'v-watch', `Near entry, ${when}`, nearL, 'Nothing within 2-3% of a buy.');
     const watchSec2 = grp(3, 'v-held', 'Watching', watchL, 'Nothing else within 8%.') + `<p class="meta">${dv4.length ? `Plus ${dv4.length} Stage 2 stocks for the Darvas 4% day: any that closes 4%+ up on higher volume above its 20-day high becomes ready to buy${dvOff ? ' once NIFTY 500 is back above its 50 EMA' : ''}; the board checks from 2:30 pm. ` : ''}${!((bb && bb.d2) || []).length ? 'Day-2 and gap buys need fresh results; the next results season starts in mid-January.' : ''}</p>`;
-    const cats = (d.catalysts || []).filter(c => String(c.at || '').slice(0, 10) >= (closed || !nextIsToday ? today : String((bb || {}).asOf || today)));
-    const newsGrp = `<div class="bl-grp"><h4><span class="vpill v-held">N</span> Business news today <span class="meta">${cats.length || ''}</span></h4>${cats.length ? `<div class="dv-list wlist">${cats.slice(0, 6).map(catRow).join('')}</div>` : '<p class="meta">No business news yet today.</p>'}<p class="meta">Information, not a buy signal. ${goLink('news', 'All news, last 7 days')}.</p></div>`;
+    const cats = reactingNews();
+    const newsGrp = `<div class="bl-grp"><h4><span class="vpill v-held">N</span> News the market is acting on <span class="meta">${cats.length || ''}</span></h4>${cats.length ? `<div class="dv-list wlist">${cats.slice(0, 6).map(catRow).join('')}</div>` : `<p class="meta">No stock with fresh news is up ${REACT_PCT}%+ on ${REACT_VOL}x volume right now.</p>`}<p class="meta">Business news from the last two days where the stock is up ${REACT_PCT}%+ today on ${REACT_VOL}x+ its usual volume. Information, not a buy signal. ${goLink('news', 'All news')}.</p></div>`;
     const buyList = `<section class="td-sec buylist"><h3>Buy list</h3>${bear ? '<p class="note warn-t">Bear market: no new trades until the gauge turns. The list is for watching only.</p>' : ''}${buySec}${nearSec}${watchSec2}${zoneGroup()}${newsGrp}</section>`;
     const more = `<p class="td-more">Details: ${goLink('record', 'Market gauge and the rules')} · ${goLink('record', 'The board\'s live record')} · ${goLink('radar', 'All PEAD setups')} · ${goLink('darvas', 'Darvas')}</p>`;
     // 2.9.116 (owner, 8 Dec): when the live prices are from, with a refresh button; amber when older than 6 minutes
@@ -1755,7 +1767,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.120';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.121';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';
@@ -1827,7 +1839,7 @@
       darvas: (() => { const r = (d.darvas || {}).rows || []; const t = r.filter(x => x.entry !== null && x.entry !== undefined).length; return r.length ? (t ? `${t} buy · ${r.length}` : `${r.length}`) : ''; })(),
       watch: upcoming().filter(it => { const n = daysTo(it.resultDate); return (n === null || n >= 0) && (!S.liquid || liquidOk(it)); }).length,
       sectors: (d.sectors || []).length,
-      news: (d.catalysts || []).length || '',                         // 2.9.120
+      news: (S.data.catalysts ? reactingNews().length : 0) || '',      // 2.9.121: the reacting ones
       intraday: (() => { const t = lvT.intraday; return t && t.date === tdy && (t.picks || []).length ? String(t.picks.length) : ''; })(),
     };
   }

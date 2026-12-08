@@ -6872,3 +6872,15 @@ class NewsWatchlistTests(unittest.TestCase):
         self.assertIn("master/watchlist.json", wf)
         self.assertIn("page-more.json", wf)
         self.assertIn('"master/watchlist.json"', (root / "live_prices.py").read_text(encoding="utf-8"))
+
+
+class ReactingNewsTests(unittest.TestCase):
+    """2.9.121 (owner, 8 Dec: "give such stocks only"): only news the market is acting on, by default."""
+
+    def test_reacting_filter(self):
+        from pathlib import Path
+        js = (Path(__file__).resolve().parents[1] / "intelligence.js").read_text(encoding="utf-8")
+        self.assertIn("const REACT_PCT = 3, REACT_VOL = 1.5;", js)
+        self.assertIn("ch >= REACT_PCT && (vx === null || vx >= REACT_VOL)", js)
+        self.assertIn("const cats = reactingNews();", js)                      # Today shows the reacting ones only
+        self.assertIn("<details class=\"td\"><summary>All business news, last 7 days", js)
