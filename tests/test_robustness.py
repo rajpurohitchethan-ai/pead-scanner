@@ -6913,3 +6913,29 @@ class DriversPageTests(unittest.TestCase):
         self.assertIn("drivers: viewDrivers", js)
         self.assertIn("${newsGrp}${driverGroup()}", js)
         self.assertIn("Measured, not assumed, and not a buy signal.", js)
+
+
+class CatalystCategoryTests(unittest.TestCase):
+    """2.9.124: BSE returns nothing for an all-category announcement request; read per category."""
+
+    def test_reads_each_category(self):
+        import pead_v2 as pv
+        calls = []
+
+        class Client:
+            def announcements(self, page_no, from_date, to_date, category="-1"):
+                calls.append((category, page_no))
+                return {"Table": [{"NEWSID": f"{category}-{page_no}"}]} if page_no == 1 else {"Table": []}
+
+        class Ctx:
+            class raw:
+                @staticmethod
+                def save(*a): return "ref"
+            class log:
+                @staticmethod
+                def write(**k): pass
+
+        a = pv.BSEAdapter(Ctx()); a.client = Client()
+        rows, _ = a.all_announcements(None, None, set())
+        self.assertEqual(sorted({c for c, _ in calls}), ["Company Update", "Corp. Action"])
+        self.assertEqual(len(rows), 2)

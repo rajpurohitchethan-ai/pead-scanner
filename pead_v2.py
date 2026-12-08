@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.123"
+ENGINE_VERSION = "2.9.124"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -1620,24 +1620,30 @@ class BSEAdapter:
             raise RuntimeError("BSE announcement API unavailable")
         return self._call("result_announcements", fn)
 
+    CATALYST_CATEGORIES = ("Company Update", "Corp. Action")
+
     def all_announcements(self, from_dt: datetime, to_dt: datetime, stop_ids: set[str], max_pages: int = 25):
-        """2.9.120: every company announcement, newest first, until a NEWSID already read (or max_pages)."""
+        """2.9.120: company announcements, newest first, until a NEWSID already read (or max_pages).
+        2.9.124: per category ("Company Update", "Corp. Action"); BSE answers an all-category request (-1) with an
+        empty table (8 Dec run: 0 rows)."""
         def fn():
-            out, page = [], 1
-            while page <= max_pages:
-                try:
-                    res = self.client.announcements(page_no=page, from_date=from_dt, to_date=to_dt) or {}
-                except Exception:
-                    if not out:
-                        raise
-                    break
-                table = res.get("Table") or []
-                if not table:
-                    break
-                out.extend(table)
-                if any(str(r.get("NEWSID") or "") in stop_ids for r in table):
-                    break
-                page += 1
+            out = []
+            for cat in self.CATALYST_CATEGORIES:
+                page = 1
+                while page <= max_pages:
+                    try:
+                        res = self.client.announcements(page_no=page, from_date=from_dt, to_date=to_dt, category=cat) or {}
+                    except Exception:
+                        if not out:
+                            raise
+                        break
+                    table = res.get("Table") or []
+                    if not table:
+                        break
+                    out.extend(table)
+                    if any(str(r.get("NEWSID") or "") in stop_ids for r in table):
+                        break
+                    page += 1
             return out
         return self._call("all_announcements", fn)
 

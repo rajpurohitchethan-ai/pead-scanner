@@ -825,3 +825,4 @@ Engine 2.9.59 (owner request, 23 Nov 2026): Upstox live prices
 - Tests: DriversTests.
 
 2.9.123 (owner, 8 Dec) - page only: Today ends with "Global moves to watch" (a driver that moved 1%+ since the last close, with its measured stocks: "tends to help" / "tends to hurt", each with its move today and "not moved yet" when it has not followed); Stocks -> Global lists every driver and its stocks. Links come from master/driver_links.json (measured in the lab; until then the page says they are being measured). Tests: DriversPageTests.
+- 2.9.124: the first real run read 0 announcements: BSE answers an all-category request (strCat -1) with an empty table. all_announcements now reads "Company Update" and "Corp. Action" separately (the result read, category "Result", always worked). Tests: CatalystCategoryTests.
