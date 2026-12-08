@@ -1247,9 +1247,18 @@
       ${lines.length ? `<div class="dv-list"><div class="dv-row">${lines.join('')}</div></div>` : '<p class="meta">No stock is close to a buy.</p>'}
       <p class="meta">${dv4.length ? `Also ${dv4.length} Stage 2 stocks for the Darvas 4% day: any that closes 4%+ up on higher volume above its 20-day high is a buy${dvOff ? ' once NIFTY 500 is back above its 50 EMA' : ''}; the board finds it from 2:30 pm. ` : ''}${zones.length > 5 ? `${zones.length - 5} more Darvas zones in ${goLink('darvas', 'Stocks → Darvas')}. ` : ''}${near.length > 5 ? `${near.length - 5} more near their trigger in ${goLink('radar', 'Stocks → Radar')}. ` : ''}${!((bb && bb.d2) || []).length ? 'Day-2 and gap buys need fresh results; the next results season starts in mid-January.' : ''}</p></section>`;
     const more = `<p class="td-more">Details: ${goLink('record', 'Market gauge and the rules')} · ${goLink('record', 'The board\'s live record')} · ${goLink('radar', 'All PEAD setups')} · ${goLink('darvas', 'Darvas')}</p>`;
-    return trades + buySec + watchSec + more;
+    // 2.9.116 (owner, 8 Dec): when the live prices are from, with a refresh button; amber when older than 6 minutes
+    // in the 3:05-3:25 pm buy window (they come every 5 minutes, so 6 avoids a false alarm just before each one)
+    const lat = (S.liveRaw || {}).generatedAt ? new Date(S.liveRaw.generatedAt) : null, ageM = lat ? (Date.now() - lat) / 60000 : null;
+    const win = tradingDay && hm >= 905 && hm <= 925, stale = win && (ageM === null || ageM > 6);
+    const pxbar = `<div class="pxbar${stale ? ' stale' : ''}"><span>${lat ? `Prices ${lat.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}${ageM >= 1 && ageM < 600 ? ` (${Math.round(ageM)} min ago)` : ''}` : 'No live prices yet'}${stale ? ': <b>old for the buy window, refresh</b>' : marketOpenIST() ? '; they update every 5 minutes' : ''}</span><button type="button" data-act="refresh-now">Refresh</button></div>`;
+    return pxbar + trades + buySec + watchSec + more;
   }
   function viewIntraday() {
+    const note = '<p class="paper-note"><b>Separate paper test, not your swing rules.</b> These are day trades tracked on paper (in at the 9:20 breakout, out by 3:15). They are not buys for your account under the 3:15-3:25 pm rules; the record below shows how the test is doing.</p>';   // 2.9.116
+    return note + viewIntradayBody();
+  }
+  function viewIntradayBody() {
     const lv = S.liveRaw || {}, today = istDate(), t = lv.intraday || null, rec = lv.intradayRecord || null;
     const isToday = !!t && t.date === today, picks = (t && t.picks) || [], bt = Object.assign({}, ID_BT, (rec && rec.backtest) || {});
     let todayCard;
@@ -1701,7 +1710,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.115';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.116';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';
@@ -1728,6 +1737,11 @@
   }
   function header() {
     const d = S.data, r = d.regime || {}, c = d.counts || {};
+    { const sa = (d.health || {}).selfAudit || {}, hd = $('hdot'), st = sa.status, nI = (sa.checks || []).filter(c => c.status !== 'OK').length;   // 2.9.116
+      // WARN = standing coverage notes (illiquid results not parsed and the like), not a broken feed: green, with the count;
+      // only FAIL (a source down) turns it red
+      hd.hidden = !st; hd.className = 'hdot ' + (st === 'FAIL' ? 'bad' : '');
+      hd.textContent = st === 'FAIL' ? `Data problem: ${nI} to check` : st === 'WARN' ? `Data OK, ${nI} note${nI === 1 ? '' : 's'}` : st ? 'Data OK' : ''; hd.title = 'Open Records → Data health'; }
     $('sub').textContent = `${d.liveQuarter || 'Live quarter'} season, updated ${d.generatedAt ? new Date(d.generatedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'}`;
     const tone = { 'RISK-ON': 'on', MIXED: 'mixed', 'RISK-OFF': 'off' }[r.label] || '';
     const br = r.breadth || {}, ad = r.advanceDecline, fl = r.flows;
@@ -1801,7 +1815,8 @@
     if (!S.data) return;
     header(); chips();
     $('controls').style.display = ['screen', 'setups', 'radar', 'watch', 'sectors'].includes(S.tab) ? '' : 'none';
-    $('sizing').style.display = S.tab === 'setups' ? '' : 'none';
+    $('sizing').style.display = S.tab === 'setups' || S.gear ? '' : 'none';   // 2.9.116: or opened from ⚙ on any tab
+    $('gear').setAttribute('aria-expanded', String(!!S.gear));
     // 2.9.19: a hint only; the risk input keeps whatever the viewer typed.
     const rOff = (S.data.regime || {}).label === 'RISK-OFF', rNow = num(store.get('risk', 1));
     $('riskhint').innerHTML = rOff && rNow !== null && rNow > 0.5 ? '<span class="tag warn">Market risk-off: suggested 0.5% risk</span>' : '';
@@ -1836,6 +1851,8 @@
     const top = t.dataset.top, subs = SUBS[top], last = subs ? store.get('sub:' + top, subs[0][0]) : top;
     go(subs && !subs.some(x => x[0] === last) ? subs[0][0] : last, true);
   }));
+  $('gear').addEventListener('click', () => { S.gear = !S.gear; render(); if (S.gear) $('sizing').scrollIntoView({ block: 'nearest' }); });   // 2.9.116
+  $('hdot').addEventListener('click', () => go('health'));
   $('subtabs').addEventListener('click', e => { const b = e.target.closest('[data-sub]'); if (b) go(b.dataset.sub, true); });
   $('internals').addEventListener('click', e => { const a = e.target.closest('[data-go]'); if (a) { e.preventDefault(); go(a.dataset.go); } });   // 2.9.109
   $('q').addEventListener('input', e => { S.q = e.target.value.trim(); render(); });
@@ -1847,6 +1864,8 @@
   ['cap', 'risk', 'pcap'].forEach(id => $(id).addEventListener('change', e => { store.set(id, num(e.target.value)); render(); }));
   $('view').addEventListener('click', e => {
     const dg = e.target.closest('[data-go]'); if (dg) { e.preventDefault(); go(dg.dataset.go); return; }      // 2.9.114
+    const rf = e.target.closest('[data-act="refresh-now"]');                // 2.9.116: skips every cache
+    if (rf) { rf.disabled = true; rf.textContent = 'Refreshing…'; loadFresh(false, true); pullLive(false, true).finally(() => render()); return; }
     const tl = e.target.closest('a[href^="#t-"]');                       // 2.9.114: a trade on Today opens it in My trades
     if (tl && S.tab !== 'trades') { e.preventDefault(); S.hashTarget = tl.getAttribute('href').slice(1); go('trades'); return; }
     if (e.target.closest('[data-act="show-illiquid"]')) { S.liquid = false; $('liquid').checked = false; render(); return; }
@@ -1933,7 +1952,7 @@
   // 2.9.54: load the slim page.json (a few MB) instead of the 50+ MB intelligence.json; fall back to the
   // full file until the first run has written page.json. 'no-cache' revalidates, so an unchanged file
   // is not downloaded again.
-  const getJson = f => fetch(f + '?t=' + Math.floor(Date.now() / 60000), { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  const getJson = (f, bust) => fetch(f + '?t=' + (bust ? Date.now() : Math.floor(Date.now() / 60000)), { cache: bust ? 'reload' : 'no-cache' }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
   // 2.9.59: live prices (Upstox, every 5 minutes in market hours) from live.json, laid over the
   // published data. Plans and stops still use daily closes; only the price shown is live.
   function applyLive(lv) {
@@ -1967,8 +1986,8 @@
     const n = new Date(Date.now() + (330 + new Date().getTimezoneOffset()) * 60000), m = n.getHours() * 60 + n.getMinutes();
     return n.getDay() >= 1 && n.getDay() <= 5 && m >= 555 && m <= 935;
   }
-  function pullLive(first) {
-    getJson('live.json').then(lv => {
+  function pullLive(first, bust) {
+    return getJson('live.json', bust).then(lv => {
       S.liveRaw = lv || {};                                          // 2.9.96: the Darvas 3 pm list and confirmations
       const ch = applyLive(lv);
       if (ch || (S.tab === 'darvas' && (lv.darvasList || lv.darvasSetups)) || (S.tab === 'intraday' && lv.intraday) || (S.tab === 'today' && (lv.board || lv.darvasSetups)) || (first && (lv.intraday || lv.board))) { const y = window.scrollY; render(); if (!first) window.scrollTo(0, y); }
@@ -1981,7 +2000,7 @@
   const DATA_CACHE = 'pead-data-v1';
   let freshIn = false;
   const savedPage = () => { try { return window.caches ? caches.open(DATA_CACHE).then(c => c.match('page.json')).then(r => r ? r.json() : null).catch(() => null) : Promise.resolve(null); } catch (e) { return Promise.resolve(null); } };
-  const freshPage = () => fetch('page.json?t=' + Math.floor(Date.now() / 60000), { cache: 'no-cache' }).then(r => {
+  const freshPage = bust => fetch('page.json?t=' + (bust ? Date.now() : Math.floor(Date.now() / 60000)), { cache: bust ? 'reload' : 'no-cache' }).then(r => {
     if (!r.ok) throw new Error(r.status);
     try { if (window.caches) { const c2 = r.clone(); caches.open(DATA_CACHE).then(c => c.put('page.json', c2)).catch(() => {}); } } catch (e) { /* storage blocked */ }
     return r.json();
@@ -1991,9 +2010,9 @@
     S.data = d; S.saved = { at: d.generatedAt, offline: false }; render(); pullLive(true);
   });
   let loading = false;
-  function loadFresh(first) {
+  function loadFresh(first, bust) {
     if (loading) return; loading = true; S.loadedAt = Date.now();
-    freshPage().catch(e => first ? getJson('intelligence.json') : Promise.reject(e))
+    freshPage(bust).catch(e => first ? getJson('intelligence.json') : Promise.reject(e))
       .then(d => {
         loading = false; freshIn = true;
         if (!first && S.data && !S.saved && d.generatedAt === S.data.generatedAt) return;   // same file: nothing to redraw

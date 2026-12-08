@@ -6709,3 +6709,32 @@ console.log(JSON.stringify({ stops: list.map(stopNow), r: riskNow(list) }));
         self.assertIn("x.q * num(x.p.last) > cap * capPct / 100", block)
         self.assertIn("${riskLine(list)}", js)
         self.assertIn("${riskLine(pos, true)}", js)
+
+
+class BuyWindowUiTests(unittest.TestCase):
+    """2.9.116 (owner, 8 Dec, after outside feedback): price-time bar with a refresh button on Today (amber when the
+    prices are older than 6 minutes in 3:05-3:25 pm), capital settings behind a gear, a data-health dot, and the 9:20
+    intraday picks labelled as a separate paper test. Display only."""
+
+    @staticmethod
+    def _src():
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        return root, (root / "intelligence.js").read_text(encoding="utf-8"), (root / "index.html").read_text(encoding="utf-8")
+
+    def test_price_bar_and_refresh(self):
+        _, js, _ = self._src()
+        self.assertIn("const win = tradingDay && hm >= 905 && hm <= 925, stale = win && (ageM === null || ageM > 6);", js)  # istHM = minutes
+        self.assertIn("return pxbar + trades + buySec + watchSec + more;", js)
+        self.assertIn("loadFresh(false, true); pullLive(false, true)", js)
+        self.assertIn("cache: bust ? 'reload' : 'no-cache'", js)                # the button skips every cache
+
+    def test_gear_dot_and_intraday_note(self):
+        root, js, html = self._src()
+        self.assertIn('id="gear"', html)
+        self.assertIn('id="hdot"', html)
+        self.assertIn("S.tab === 'setups' || S.gear", js)
+        self.assertIn("$('hdot').addEventListener('click', () => go('health'));", js)
+        self.assertIn("hd.className = 'hdot ' + (st === 'FAIL' ? 'bad' : '');", js)  # only a failure turns it red
+        self.assertIn("Separate paper test, not your swing rules.", js)
+        self.assertEqual(html, (root / "intelligence.html").read_text(encoding="utf-8"))

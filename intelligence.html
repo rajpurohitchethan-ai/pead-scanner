@@ -464,13 +464,24 @@ details.td>summary .vpill{margin-right:4px}
 .risk-big span{font-size:12.5px;color:var(--ink-2)}
 .risk-big b{font-size:20px}
 .risk-now{margin:8px 0 4px}
+/* 2.9.116: gear, data-health dot, price-time badge, intraday label */
+.appbar-btns{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.hdot{display:inline-flex;align-items:center;gap:5px;margin-left:8px;border:0;background:none;padding:0;font:inherit;font-size:12.5px;color:var(--ink-2);cursor:pointer}
+.hdot::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--gain)}
+.hdot.warn::before{background:#D08A1E}.hdot.bad::before{background:var(--loss)}
+.hdot.warn,.hdot.bad{font-weight:600;color:var(--ink)}
+.pxbar{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid var(--line);background:var(--sheet);border-radius:10px;padding:8px 12px;margin:0 0 16px;font-size:13.5px;color:var(--ink-2)}
+.pxbar.stale{border-color:#D08A1E;background:var(--watch-bg);color:var(--ink)}
+.pxbar button{font:inherit;font-size:13px;font-weight:600;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--paper);color:var(--ink);cursor:pointer}
+.pxbar button[disabled]{opacity:.6}
+.paper-note{border-left:3px solid #D08A1E;padding:8px 12px;background:var(--watch-bg);border-radius:6px;font-size:13.5px;margin:0 0 14px}
 </style>
 </head>
 <body>
 <main class="wrap">
   <header class="appbar">
-    <div class="brand"><h1>PEAD radar</h1><span id="sub">Loading results season…</span></div>
-    <button class="theme-btn" id="theme" type="button">Dark mode</button>
+    <div class="brand"><h1>PEAD radar</h1><span id="sub">Loading results season…</span><button type="button" class="hdot" id="hdot" hidden></button></div>
+    <div class="appbar-btns"><button class="theme-btn" id="gear" type="button" aria-expanded="false" aria-controls="sizing" title="Capital and risk">⚙ Capital</button><button class="theme-btn" id="theme" type="button">Dark mode</button></div>
   </header>
   <details class="mkt"><summary><span id="regime"></span></summary><div class="internals" id="internals"></div></details>
   <p class="season" id="season"></p>
@@ -518,6 +529,6 @@ details.td>summary .vpill{margin-right:4px}
 
   <p class="foot" id="foot">A mechanical screen, not advice. Levels appear only when a rule-based setup exists; missing data shows as —, never as zero.</p>
 </main>
-<script src="intelligence.js?v=156"></script>
+<script src="intelligence.js?v=157"></script>
 </body>
 </html>
