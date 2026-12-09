@@ -948,3 +948,10 @@ One week, 42 stocks: too small to confirm or reject the 8-year result; it points
   the Pages copy together and uses the newer. Polls every 2 minutes from 2:55 to 3:30 pm, else 5.
 - RULE FOR CLAUDE: do not push code or start engine runs between 2:30 and 3:35 pm IST on trading days; each push
   cancels the Pages publish in the buy window.
+
+## 9 Dec 2026 — 10 EMA reversal at RS 85+: when to buy, and 30% of capital a stock (research only; rs85_sizing.py)
+Entry timing, Darvas pullback RS 85+, R/trade at 0.6% cost (2019-23 / 2024-26): close 3:15-3:25 +0.11 / +0.44R;
+next morning open +0.05 / +0.49R; next day above the reversal high +0.04 / +0.29R (fewer trades). Keep the close.
+Sizing, one account 2019-26 (CAGR / worst fall / 2024-26): Darvas RS 85+ only: normal 19.3% / 13% / 13.3%;
+30% a stock (max 3) 19.1% / 24% / 20.0%; 20% a stock (max 5) 19.7% / 14% / 17.8%. Whole system: normal 30.5% / 21% /
+28.3%; 30% a stock (max 3) 23.9% / 26% / 13.5% (worst year -16%). Concentrating does not add return; it adds falls.
