@@ -1714,24 +1714,25 @@
   }
   function patternCell(it) {
     const t = patternTags(it);
-    return t.length ? t.map(x => `<span class="tag ${x.c}"${x.p ? ` title="${esc(`${x.p.state === 'forming' ? 'Buy only above' : 'Entry'} ${inr(x.p.trigger)}, stop ${inr(x.p.stop)} (${x.p.riskPct}% risk)`)}"` : ''}>${esc(x.k)}</span>`).join(' ') : '<span class="meta">—</span>';
+    return t.length ? `<div class="pats">${t.map(x => `<span class="tag ${x.c}">${esc(x.k)}${x.p ? ` · ${x.p.state === 'forming' ? 'above' : 'entry'} ${inr(x.p.trigger)}, stop ${inr(x.p.stop)}` : ''}</span>`).join('')}</div>` : '';
   }
   function patternSummary(list) {
-    const rows = list.map(it => [it, patternTags(it)]).filter(([, t]) => t.length);
-    if (!rows.length) return '<p class="meta">No stock here is in a PEAD, Darvas, Humble or Ziddi pattern right now.</p>';
-    const ref = rows.some(([, t]) => t.some(x => x.p));
-    return `<p class="note"><b>In a pattern now (${rows.length}):</b> ${rows.map(([it, t]) => `${esc(it.symbol)} (${t.map(x => x.p ? `${esc(x.k)}: ${x.p.state === 'forming' ? 'above' : 'entry'} ${inr(x.p.trigger)}, stop ${inr(x.p.stop)}` : esc(x.k)).join('; ')})`).join(', ')}.</p>${ref ? '<p class="meta">Humble and Ziddi are Sumit Gupta\'s setups as you described them, shown for reference only: tested 2019-26 they made money in 2019-23 but lost in 2024-26, so they never go to your Buy list. "Forming" means setting up: it is a buy only on a close above the trigger.</p>' : ''}`;
+    const c = {};
+    list.forEach(it => patternTags(it).forEach(x => { const k = x.p ? x.p.pattern : x.k; c[k] = (c[k] || 0) + 1; }));
+    const order = ['PEAD', 'Darvas pullback', 'Darvas 4% day', 'Humble', 'Ziddi'].filter(k => c[k]);
+    if (!order.length) return '<p class="meta">No stock here is in a PEAD, Darvas, Humble or Ziddi pattern right now.</p>';
+    return `<p class="note"><b>In a pattern now:</b> ${order.map(k => `${c[k]} ${esc(k)}`).join(', ')}. Stocks in a pattern are listed first.</p>${c.Humble || c.Ziddi ? '<p class="meta">Humble and Ziddi are Sumit Gupta\'s setups as you described them, shown for reference only: tested 2019-26 they made money in 2019-23 but lost in 2024-26, so they never go to your Buy list. "Forming" means setting up: it is a buy only on a close above the price shown.</p>' : ''}`;
   }
   function sectorStocks(sector, all, byIndustry) {
     const list = (S.data.items || []).filter(it => (byIndustry ? it.industry === sector : P(it).sectorKey === sector) && liquidOk(it))
-      .sort((a, b) => (num(P(b).rsRating) ?? -1) - (num(P(a).rsRating) ?? -1));
+      .sort((a, b) => (patternTags(b).length ? 1 : 0) - (patternTags(a).length ? 1 : 0) || (num(P(b).rsRating) ?? -1) - (num(P(a).rsRating) ?? -1));
     if (!list.length) return '<p class="meta">No liquid stocks with prices in this sector yet.</p>';
     const shown = all ? list : list.slice(0, 15);
-    return `${patternSummary(list)}<div class="tscroll"><table class="sectbl secstk"><thead><tr><th>Stock</th><th>Your system</th><th>Pattern</th><th class="r">RS</th><th>Stage</th><th class="r">1 month</th><th class="r">3 months</th><th class="r">Price</th></tr></thead><tbody>
+    return `${patternSummary(list)}<div class="tscroll"><table class="sectbl secstk"><thead><tr><th>Stock</th><th>Your system</th><th class="r">RS</th><th>Stage</th><th class="r">1 month</th><th class="r">3 months</th><th class="r">Price</th></tr></thead><tbody>
       ${shown.map(it => { const v = setupStatus(it), st = px(it).stage?.stage;
-        return `<tr class="secstk-row" role="button" tabindex="0" data-act="open-stock" data-sym="${esc(it.symbol)}"><td><b>${esc(it.symbol)}</b></td><td><span class="vpill ${v[1]}">${v[0]}</span></td><td class="pat">${patternCell(it)}</td><td class="r n">${num(P(it).rsRating) ?? '—'}</td><td>${st ? `<span class="tag ${st === 2 ? 'good' : st === 4 ? 'bad' : ''}">Stage ${st}</span>` : '—'}</td><td class="r n ${cls(px(it).ret_21d_pct)}">${pct(px(it).ret_21d_pct)}</td><td class="r n ${cls(px(it).ret_63d_pct)}">${pct(px(it).ret_63d_pct)}</td><td class="r n">${inr(scrLast(it))}</td></tr>`; }).join('')}
+        return `<tr class="secstk-row" role="button" tabindex="0" data-act="open-stock" data-sym="${esc(it.symbol)}"><td><b>${esc(it.symbol)}</b>${patternCell(it)}</td><td><span class="vpill ${v[1]}">${v[0]}</span></td><td class="r n">${num(P(it).rsRating) ?? '—'}</td><td>${st ? `<span class="tag ${st === 2 ? 'good' : st === 4 ? 'bad' : ''}">Stage ${st}</span>` : '—'}</td><td class="r n ${cls(px(it).ret_21d_pct)}">${pct(px(it).ret_21d_pct)}</td><td class="r n ${cls(px(it).ret_63d_pct)}">${pct(px(it).ret_63d_pct)}</td><td class="r n">${inr(scrLast(it))}</td></tr>`; }).join('')}
       </tbody></table></div>${list.length > shown.length ? `<p class="meta"><button type="button" data-act="sector-all" data-sector="${esc((byIndustry ? 'ind:' : '') + sector)}">Show all ${list.length}</button></p>` : ''}
-      <p class="meta">Strongest first (RS rating). "No setup now" means no buy pattern yet, not a weak stock; a strong Stage 2 stock can still become a Darvas or results buy. Tap a stock to open its card. Buy only when it shows up in your Buy list.</p>`;
+      <p class="meta">Stocks in a pattern first, then strongest first (RS rating). "No setup now" means no buy pattern yet, not a weak stock; a strong Stage 2 stock can still become a Darvas or results buy. Tap a stock to open its card. Buy only when it shows up in your Buy list.</p>`;
   }
   // 2.9.126: industries (finer than sectors: "Aerospace & Defense" sits inside Capital Goods), strongest first
   function industryTable() {

@@ -7000,7 +7000,7 @@ class PatternColumnTests(unittest.TestCase):
         self.assertIn('"patterns": patterns', eng)
         self.assertIn("pead_plus.pattern_state(*bars)", eng)
         js = (root / "intelligence.js").read_text(encoding="utf-8")
-        self.assertIn("<th>Pattern</th>", js)
+        self.assertIn("${patternCell(it)}", js)
         self.assertIn("function patternTags(it)", js)
         self.assertIn("${patternSummary(list)}", js)
         self.assertIn("never go to your Buy list", js)
