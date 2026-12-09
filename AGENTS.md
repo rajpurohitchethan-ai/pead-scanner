@@ -939,3 +939,12 @@ One week, 42 stocks: too small to confirm or reject the 8-year result; it points
 ## 2.9.130 — "Humble & Ziddi today" list at the top of Records → Sectors (owner, 9 Dec: "tell me where exactly they are")
 - patternBoard(): every stock in darvas.json "patterns", entry today first, then last 3 sessions, then forming; RS
   strongest first; 8 shown, "Show all". Tap opens the stock. Reference only (no Buy list, no alerts). Display only.
+
+## 2.9.131 — live prices straight from the repository (owner, 9 Dec 3:08 pm: "prices 2:47 pm, 21 min ago")
+- Cause: GitHub Pages publishes take 3.5-5 minutes and each new commit cancels the publish in progress. In the 3 pm
+  window the live job commits every 5 minutes, and engine runs and code pushes add more, so publishes were cancelled
+  from 14:51 to 15:07 and the site kept the 14:47 live.json.
+- Fix: pullLive reads raw.githubusercontent.com/.../main/live.json (with ?t= cache-buster; CORS *, fresh on commit) and
+  the Pages copy together and uses the newer. Polls every 2 minutes from 2:55 to 3:30 pm, else 5.
+- RULE FOR CLAUDE: do not push code or start engine runs between 2:30 and 3:35 pm IST on trading days; each push
+  cancels the Pages publish in the buy window.

@@ -7046,3 +7046,14 @@ class PatternBoardTests(unittest.TestCase):
         self.assertIn("return `${patternBoard()}${industryMovers()}${heatMap()}", js)
         self.assertIn("data-act=\"patboard-all\"", js)
         self.assertIn("S.open.add('patboard')", js)
+
+
+class RawLiveTests(unittest.TestCase):
+    """2.9.131 (owner, 9 Dec 3:08 pm: prices 21 minutes old): live.json also read straight from the repository."""
+
+    def test_raw_live(self):
+        from pathlib import Path
+        js = (Path(__file__).resolve().parents[1] / "intelligence.js").read_text(encoding="utf-8")
+        self.assertIn("https://raw.githubusercontent.com/rajpurohitchethan-ai/pead-scanner/main/live.json", js)
+        self.assertIn("Promise.allSettled([rawLive(), getJson('live.json', bust)])", js)
+        self.assertIn("gap = hm >= 895 && hm <= 930 ? 2 : 5", js)

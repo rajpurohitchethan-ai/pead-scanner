@@ -1944,7 +1944,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.130';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.131';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';
@@ -2226,14 +2226,28 @@
     const n = new Date(Date.now() + (330 + new Date().getTimezoneOffset()) * 60000), m = n.getHours() * 60 + n.getMinutes();
     return n.getDay() >= 1 && n.getDay() <= 5 && m >= 555 && m <= 935;
   }
+  // 2.9.131 (owner, 9 Dec 3:08 pm: prices 21 minutes old in the buy window): the website copy of live.json only changes
+  // when GitHub Pages finishes publishing (about 4 minutes), and every new commit cancels the publish in progress, so in
+  // the 3 pm rush it could fall 20+ minutes behind. The same file is read straight from the repository (raw), which is
+  // current seconds after the live job commits; the newer of the two copies is used.
+  const RAW_LIVE = 'https://raw.githubusercontent.com/rajpurohitchethan-ai/pead-scanner/main/live.json';
+  const rawLive = () => fetch(RAW_LIVE + '?t=' + Date.now(), { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  const newestLive = bust => Promise.allSettled([rawLive(), getJson('live.json', bust)]).then(rs => {
+    const ok = rs.filter(r => r.status === 'fulfilled' && r.value && r.value.generatedAt).map(r => r.value);
+    if (!ok.length) throw new Error('no live.json');
+    return ok.sort((a, b) => String(b.generatedAt).localeCompare(String(a.generatedAt)))[0];
+  });
   function pullLive(first, bust) {
-    return getJson('live.json', bust).then(lv => {
+    return newestLive(bust).then(lv => {
       S.liveRaw = lv || {};                                          // 2.9.96: the Darvas 3 pm list and confirmations
       const ch = applyLive(lv);
       if (ch || (S.tab === 'darvas' && (lv.darvasList || lv.darvasSetups)) || (S.tab === 'intraday' && lv.intraday) || (S.tab === 'today' && (lv.board || lv.darvasSetups)) || (first && (lv.intraday || lv.board))) { const y = window.scrollY; render(); if (!first) window.scrollTo(0, y); }
     }).catch(() => {});
   }
-  setInterval(() => { if (S.data && marketOpenIST() && !document.hidden) pullLive(false); }, 5 * 60000);
+  // every 5 minutes in market hours; every 2 minutes in the 2:55-3:30 pm buy window
+  let lastPull = 0;
+  setInterval(() => { if (!S.data || !marketOpenIST() || document.hidden) return; const hm = istHM(), gap = hm >= 895 && hm <= 930 ? 2 : 5;
+    if (Date.now() - lastPull >= gap * 60000 - 5000) { lastPull = Date.now(); pullLive(false); } }, 60000);
   // 2.9.115 (owner, 7 Dec: "faster opening"): the last page.json is kept on this phone (Cache Storage). It is drawn at
   // once with a line saying it is the saved copy, while the fresh file downloads; then the fresh one replaces it. Offline,
   // the saved copy stays up with an "offline" line. Nothing is worked out from the saved copy that the fresh one would not.
