@@ -7004,3 +7004,21 @@ class PatternColumnTests(unittest.TestCase):
         self.assertIn("function patternTags(it)", js)
         self.assertIn("${patternSummary(list)}", js)
         self.assertIn("never go to your Buy list", js)
+
+
+class RsBadgeTests(unittest.TestCase):
+    """2.9.128 (owner, 9 Dec: mark RS 90+ Darvas stocks vividly, drop nothing)."""
+
+    def test_badges_everywhere_darvas_shows(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        js = (root / "intelligence.js").read_text(encoding="utf-8")
+        self.assertIn("v >= 90 ? 2 : v >= 85 ? 1 : 0", js)
+        self.assertIn("${/Darvas/.test(x.kind) ? rsBadge(x.sym) : ''}", js)          # ready to buy
+        self.assertIn("${/^Darvas/.test(kind) ? rsBadge(sym) : ''}", js)              # near entry / watching
+        self.assertIn("rsLevel(y.r.symbol) - rsLevel(x.r.symbol)", js)                 # Darvas tab: strongest first
+        self.assertIn("<b class=\"dv-name\">${esc(r.symbol)}</b>${rsBadge(r.symbol)}", js)
+        self.assertNotIn("rsLevel(x.symbol) >= ", js)                                  # nothing filtered out
+        html = (root / "index.html").read_text(encoding="utf-8")
+        self.assertIn(".tag.rs90{", html)
+        self.assertIn(".tag.rs85{", html)

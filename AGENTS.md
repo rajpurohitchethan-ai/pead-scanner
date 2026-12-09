@@ -913,3 +913,15 @@ RS 90+ (10 stocks): max rise +3.1%, 20% rose 5%+, close change +1.8%, none fell 
 Under 90 (32 stocks): max rise +2.7%, 12% rose 5%+, close change -0.8%, 34% fell 3%+.
 Today (9 Dec) the big movers were under 90: ZENTEC +5.8% (RS 73), ETERNAL +6.0% (89), GESHIP +3.6% (84); ICICIBANK -0.2% (86), UDS -2.9% (69), IGIL +2.3% (93).
 One week, 42 stocks: too small to confirm or reject the 8-year result; it points the same way (RS 90+ held up better) but does not pick single-day pops.
+
+## 2.9.128 — RS 90+ / RS 85+ badges on Darvas stocks (owner, 9 Dec: "don't drop, make it vibrant"; display only)
+- rsOf/rsLevel/rsBadge in intelligence.js: bright "RS 90+" (.tag.rs90) and lighter "RS 85+" (.tag.rs85, 85-89) on Darvas
+  rows: Today's ready-to-buy and near/watching rows (Darvas group sorted strongest RS first, then closest), the 4% day
+  watch list (count of RS 90+), the Darvas tab (zone rows sorted actionable first, then RS), the radar list and the
+  sector Pattern tags. Nothing is filtered; no rule changed.
+- Research behind it: darvas_winners.py / darvas_rs_port*.py (RS 85-95 plateau, 30.5-30.7% vs 28.1%), live check
+  30 Nov - 8 Dec (live_rs_check.py).
+- F&O timing check (fno_timing.py, 221 F&O stocks, 5-minute candles Nov 2025 - Dec 2026, Darvas 4% day): a signal seen
+  at 3:00 holds at the close 87% of the time (75% of real signals visible), at 3:15 92% (85% visible); the close is
+  +0.15% above the 3:00 price and +0.06% above 3:15. Keep 3:15-3:25. Darvas on F&O stocks 2024-26: all +0.05R,
+  RS 90+ +0.69R (n=44).
