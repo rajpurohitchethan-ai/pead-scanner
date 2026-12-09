@@ -859,3 +859,11 @@ Mean R per trade after 0.6% round-trip cost (lab data 2019 to 2 Dec 2026, no del
 | News spike day-1 close | +0.52 | -0.11 | 0.85 | 3/8 | -761 |
 | Sumit Humble (20 EMA) | +0.72 | -0.16 | 0.78 | 3/8 | -231 |
 Reading: only the five live setups stayed positive in 2024-26; PEG is the only one positive every year. Chart-only setups depend on the market regime. The Darvas parts are thin (+0.03 to +0.06R): question for the Feb review, not a change now. Script: scratchpad s8/all_setups.py.
+
+## 9 Dec 2026 — Gemini's "4 technical things" checked on our data (research only, no rule change)
+R per trade at 0.6% cost, 2019-23 / 2024-26.
+- Volume >= 2x on the trigger day: NOT supported. PEAD day 2 >=2x +0.96/+0.15R vs <2x +1.19/+0.32R; Darvas 4% day and Darvas pullback no difference; classic box loses either way. PEG is always >=2x by construction.
+- Skip stocks that ran 30%+ in 60 days before results: NOT supported (the opposite). PEAD day 2 ran>=30% +1.67/+0.18R vs <30% +0.85/+0.22R; PEAD waiting +2 ran>=30% +1.88/+0.21R vs +0.63/+0.02R.
+- Within 15% of the 52-week high: SUPPORTED in 2024-26 only. PEAD day 2 further than 15% below: +1.36R (2019-23, n=100) but -0.29R PF 0.60 (2024-26, n=101); Darvas 4% day further: -0.38R (n=41). Evidence score currently penalises only < -25%. Candidate for the Feb review: treat -15% to -25% as a minus too. Not evergreen (it helped 2024-26, hurt 2019-23), so do not change now.
+- Oscillators (RSI/MACD) as buy/sell signals: agrees with our Sumit RSI tests (no help).
+Script: scratchpad s8/gemini_check3.py.
