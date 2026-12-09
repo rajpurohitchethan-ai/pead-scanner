@@ -837,3 +837,6 @@ Engine 2.9.59 (owner request, 23 Nov 2026): Upstox live prices
 2.9.125 (owner, 9 Dec: freeze the rules; add one display-only line for fill vs signal price) - no rule change
 - My trades shows "Fill vs signal": the average of fill / signal - 1 over the open trades with a signal price, and each trade's fill vs signal. Signal = positions.json signalPrice (new: the Telegram "I bought" tap records the live price there; /fill changes only entryPrice), else the buy board's logged price for that symbol on the entry day, else the PEAD trigger when the plan says it triggered on the entry day. position_view passes signalPrice and entryKind to the page. Tests: FillVsSignalTests.
 - Rules frozen until the end-of-February review (owner, 9 Dec).
+
+2.9.126 (owner, 9 Dec: "sectors, I can't go through stocks, kindly add them") - page only
+- Records -> Sectors: each sector in the rotation table and the checklist opens to its liquid stocks, strongest first (RS rating), with what the system is doing with each (Held / Buy setup / Darvas watch / PEAD watch / No setup now), stage, 1- and 3-month moves and price; 15 shown, "Show all". A new Industries table (4+ liquid stocks, by median RS, Stage 2 count) opens the same way, so "Aerospace & Defense" (inside Capital Goods) has its own list. Tapping a stock opens it in the Screener. Tests: SectorStocksTests.

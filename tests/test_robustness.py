@@ -6956,3 +6956,15 @@ class FillVsSignalTests(unittest.TestCase):
         js = (Path(__file__).resolve().parents[1] / "intelligence.js").read_text(encoding="utf-8")
         self.assertIn("${riskLine(list)}${slipLine(list)}", js)
         self.assertIn('"signalPrice": _num(pos.get("signalPrice"))', (Path(__file__).resolve().parents[1] / "pead_plus.py").read_text(encoding="utf-8"))
+
+
+class SectorStocksTests(unittest.TestCase):
+    """2.9.126 (owner, 9 Dec: "sectors, I can't go through stocks, kindly add them")."""
+
+    def test_sector_and_industry_lists(self):
+        from pathlib import Path
+        js = (Path(__file__).resolve().parents[1] / "intelligence.js").read_text(encoding="utf-8")
+        self.assertIn("${sectorStocks(r.sector, S.open.has('secall:' + r.sector))}</td></tr>` : ''}`).join('')}", js)   # rotation rows open
+        self.assertIn("${industryMovers()}${heatMap()}${industryTable()}", js)
+        self.assertIn('data-act="open-stock"', js)
+        self.assertIn("return ['No setup now', 'v-avoid'];", js)                         # not "Avoid" for strong stocks

@@ -1690,6 +1690,44 @@
     return preResults() + html + (all > list.length ? `<p class="foot">${all - list.length} illiquid companies hidden.</p>` : '');
   }
 
+  // 2.9.126 (owner, 9 Dec: "sectors, I can't go through stocks, kindly add them"): each sector opens to its stocks,
+  // strongest first (RS rating), with the verdict, stage and moves; tap a stock to open it in the Screener.
+  // what the system is doing with the stock now (the PEAD verdict alone said "Avoid" for strong stocks with no result setup)
+  function setupStatus(it) {
+    if (heldPos(it)) return ['Held', 'v-held'];
+    const v = verdict(it)[0], dr = ((S.data.darvas || {}).rows || []).find(r => r.symbol === it.symbol);
+    if (v === 'Buy' || (dr && dr.entry !== null && dr.entry !== undefined)) return ['Buy setup', 'v-buy'];
+    if (dr && dr.watch) return ['Darvas watch', 'v-watch'];
+    if (v === 'Watch') return ['PEAD watch', 'v-watch'];
+    return ['No setup now', 'v-avoid'];
+  }
+  function sectorStocks(sector, all, byIndustry) {
+    const list = (S.data.items || []).filter(it => (byIndustry ? it.industry === sector : P(it).sectorKey === sector) && liquidOk(it))
+      .sort((a, b) => (num(P(b).rsRating) ?? -1) - (num(P(a).rsRating) ?? -1));
+    if (!list.length) return '<p class="meta">No liquid stocks with prices in this sector yet.</p>';
+    const shown = all ? list : list.slice(0, 15);
+    return `<div class="tscroll"><table class="sectbl secstk"><thead><tr><th>Stock</th><th>Your system</th><th class="r">RS</th><th>Stage</th><th class="r">1 month</th><th class="r">3 months</th><th class="r">Price</th></tr></thead><tbody>
+      ${shown.map(it => { const v = setupStatus(it), st = px(it).stage?.stage;
+        return `<tr class="secstk-row" role="button" tabindex="0" data-act="open-stock" data-sym="${esc(it.symbol)}"><td><b>${esc(it.symbol)}</b></td><td><span class="vpill ${v[1]}">${v[0]}</span></td><td class="r n">${num(P(it).rsRating) ?? '—'}</td><td>${st ? `<span class="tag ${st === 2 ? 'good' : st === 4 ? 'bad' : ''}">Stage ${st}</span>` : '—'}</td><td class="r n ${cls(px(it).ret_21d_pct)}">${pct(px(it).ret_21d_pct)}</td><td class="r n ${cls(px(it).ret_63d_pct)}">${pct(px(it).ret_63d_pct)}</td><td class="r n">${inr(scrLast(it))}</td></tr>`; }).join('')}
+      </tbody></table></div>${list.length > shown.length ? `<p class="meta"><button type="button" data-act="sector-all" data-sector="${esc((byIndustry ? 'ind:' : '') + sector)}">Show all ${list.length}</button></p>` : ''}
+      <p class="meta">Strongest first (RS rating). "No setup now" means no buy pattern yet, not a weak stock; a strong Stage 2 stock can still become a Darvas or results buy. Tap a stock to open its card. Buy only when it shows up in your Buy list.</p>`;
+  }
+  // 2.9.126: industries (finer than sectors: "Aerospace & Defense" sits inside Capital Goods), strongest first
+  function industryTable() {
+    const g = {};
+    (S.data.items || []).filter(it => it.industry && liquidOk(it) && num(P(it).rsRating) !== null).forEach(it => (g[it.industry] = g[it.industry] || []).push(it));
+    const med = a => { const v = a.filter(x => x !== null).sort((x, y) => x - y); return v.length ? v[Math.floor(v.length / 2)] : null; };
+    const rows = Object.entries(g).filter(([, l]) => l.length >= 4).map(([ind, l]) => ({ ind, n: l.length, rs: med(l.map(it => num(P(it).rsRating))),
+      m1: med(l.map(it => num(px(it).ret_21d_pct))), m3: med(l.map(it => num(px(it).ret_63d_pct))), s2: l.filter(it => px(it).stage?.stage === 2).length }))
+      .sort((a, b) => (b.rs ?? 0) - (a.rs ?? 0));
+    if (!rows.length) return '';
+    const open = S.open.has('indlist');
+    const shown = open ? rows : rows.slice(0, 15);
+    return `<h2 class="day">Industries</h2><p class="note"><b>Tap an industry to see its stocks.</b> Industries with 4 or more liquid stocks, strongest first (median RS rating), with how many are in a Stage 2 uptrend.</p>
+      <div class="tscroll"><table class="sectbl"><thead><tr><th>Industry</th><th class="r">RS</th><th class="r">Stage 2</th><th class="r">1 month</th><th class="r">3 months</th></tr></thead><tbody>
+      ${shown.map(r => `<tr class="hrow" role="button" tabindex="0" data-hsector="ind:${esc(r.ind)}" aria-expanded="${S.open.has('heat:ind:' + r.ind)}"><td><span class="chev-s" aria-hidden="true">${S.open.has('heat:ind:' + r.ind) ? '▾' : '▸'}</span> ${esc(r.ind)} <span class="meta">(${r.n})</span></td><td class="r n">${r.rs ?? '—'}</td><td class="r n">${r.s2} of ${r.n}</td><td class="r n ${cls(r.m1)}">${pct(r.m1)}</td><td class="r n ${cls(r.m3)}">${pct(r.m3)}</td></tr>${S.open.has('heat:ind:' + r.ind) ? `<tr class="sdetail"><td colspan="5">${sectorStocks(r.ind, S.open.has('secall:ind:' + r.ind), true)}</td></tr>` : ''}`).join('')}
+      </tbody></table></div>${rows.length > shown.length ? `<p class="meta"><button type="button" data-act="ind-all">Show all ${rows.length} industries</button></p>` : ''}`;
+  }
   function sectorPeers(sector) {
     const list = (S.data.items || []).filter(it => P(it).sectorKey === sector && num(px(it).ret_63d_pct) !== null)
       .sort((a, b) => num(px(b).ret_63d_pct) - num(px(a).ret_63d_pct));
@@ -1709,9 +1747,9 @@
       return `background:${n >= 0 ? `rgba(30,142,62,${a.toFixed(2)})` : `rgba(200,50,50,${a.toFixed(2)})`}`; };
     const rsShade = v => { const n = num(v); return n === null ? '' : shade((n - 50) / 3); };
     return `<h2 class="day">Sector rotation</h2>
-      <p class="note">Median move of the liquid stocks in each sector. Money moving in shows as green spreading from 3 months to 1 week. RS is the sector's median RS rating (1-99). Display only.</p>
+      <p class="note"><b>Tap a sector to see its stocks.</b> Median move of the liquid stocks in each sector. Money moving in shows as green spreading from 3 months to 1 week. RS is the sector's median RS rating (1-99). Display only.</p>
       <div class="tscroll"><table class="sectbl heatmap"><thead><tr><th>Sector</th><th class="r">RS</th><th class="r">1 week</th><th class="r">1 month</th><th class="r">3 months</th></tr></thead><tbody>
-      ${rows.map(r => `<tr><td>${esc(r.sector)} <span class="meta">(${r.n})</span></td><td class="r n" style="${rsShade(r.rs)}">${num(r.rs) === null ? '—' : Math.round(r.rs)}</td>${['w1', 'm1', 'm3'].map(k => `<td class="r n" style="${shade(r[k])}">${pct(r[k])}</td>`).join('')}</tr>`).join('')}
+      ${rows.map(r => `<tr class="hrow" role="button" tabindex="0" data-hsector="${esc(r.sector)}" aria-expanded="${S.open.has('heat:' + r.sector)}"><td><span class="chev-s" aria-hidden="true">${S.open.has('heat:' + r.sector) ? '▾' : '▸'}</span> ${esc(r.sector)} <span class="meta">(${r.n})</span></td><td class="r n" style="${rsShade(r.rs)}">${num(r.rs) === null ? '—' : Math.round(r.rs)}</td>${['w1', 'm1', 'm3'].map(k => `<td class="r n" style="${shade(r[k])}">${pct(r[k])}</td>`).join('')}</tr>${S.open.has('heat:' + r.sector) ? `<tr class="sdetail"><td colspan="5">${sectorStocks(r.sector, S.open.has('secall:' + r.sector))}</td></tr>` : ''}`).join('')}
       </tbody></table></div>`;
   }
   // 2.9.102 (owner, 4 Dec: "he knows which sector is moving ... we lag behind"): industries by their stocks' median move
@@ -1732,9 +1770,9 @@
     if (!rows.length) return '<div class="empty">Sector data appears once prices are tracked.</div>';
     const max = Math.max(10, ...rows.map(r => Math.abs(num(r.relativeToMarket) ?? 0)));
     const bar = v => { const n = num(v); if (n === null) return '—'; const w = Math.abs(n) / max * 50; return `<div class="bar" title="${pct(n)} vs market"><i style="left:${n >= 0 ? 50 : 50 - w}%;width:${w}%;background:${n >= 0 ? 'var(--gain)' : 'var(--loss)'}"></i><i style="left:50%;width:1px;background:var(--ink-3)"></i></div>`; };
-    return `${industryMovers()}${heatMap()}<h2 class="day">Sector checklist</h2><p class="note">Tailwind combines how tracked peers moved over 3 months versus the whole universe, and how many peers that already reported had strong earnings. Checklist: five sector questions (demand, orders &amp; capex, earnings, peer confirmation, market strength), scored only where the data exists. Favour: five signs a sector is losing favour (relative weakness, poor reaction to good results, failed breakouts, shrinking participation, paying less for growth); "out of favour" with growing results is sentiment, "deteriorating" means results are weakening too. Tap a sector for details.</p>
+    return `${industryMovers()}${heatMap()}${industryTable()}<h2 class="day">Sector checklist</h2><p class="note">Tailwind combines how tracked peers moved over 3 months versus the whole universe, and how many peers that already reported had strong earnings. Checklist: five sector questions (demand, orders &amp; capex, earnings, peer confirmation, market strength), scored only where the data exists. Favour: five signs a sector is losing favour (relative weakness, poor reaction to good results, failed breakouts, shrinking participation, paying less for growth); "out of favour" with growing results is sentiment, "deteriorating" means results are weakening too. Tap a sector for details.</p>
       <div class="tscroll"><table class="sectbl"><thead><tr><th>Sector</th><th class="hide-sm">3-month vs market</th><th class="r">Relative</th><th>Favour</th><th class="r hide-sm">Reported</th><th class="r hide-sm">Strong</th><th class="r">Checklist</th><th class="hide-sm">Tailwind</th></tr></thead><tbody>
-      ${rows.map(r => `<tr class="srow" role="button" tabindex="0" data-sector="${esc(r.sector)}" aria-expanded="${S.open.has('sector:' + r.sector)}"><td><span class="chev-s" aria-hidden="true">${S.open.has('sector:' + r.sector) ? '▾' : '▸'}</span> ${esc(r.sector)} <span class="meta">(${r.stocks})</span></td><td class="hide-sm">${bar(r.relativeToMarket)}</td><td class="r n ${cls(r.relativeToMarket)}">${pct(r.relativeToMarket)}</td><td>${favTag(r.favour)}</td><td class="r n hide-sm">${r.declared}</td><td class="r n hide-sm">${r.strongResults}</td><td class="r n">${r.checklist && r.checklist.measured ? `${r.checklist.score}/${r.checklist.measured}` : '—'}</td><td class="hide-sm">${r.tailwind ? `<span class="tag ${TAIL_TONE[r.tailwind] || ''}">${r.tailwind.toLowerCase()}</span>` : '—'}</td></tr>${S.open.has('sector:' + r.sector) ? `<tr class="sdetail"><td colspan="8"><p class="meta">${r.index ? `<b>${esc(r.index.name)}</b> 1W ${pct(r.index.ret1w)} · 1M ${pct(r.index.ret1m)}${num((S.data.regime || {}).index1w) !== null ? ` (NIFTY 500 1W ${pct(S.data.regime.index1w)})` : ''}. ` : ''}<button type="button" data-act="sector-results" data-sector="${esc(r.sector)}">Show its ${r.declared} declared results</button></p>${favourBlock(r.favour)}${r.checklist ? `<div class="td"><div class="td-h"><b>Sector checklist</b> <span class="meta">${r.checklist.score} of ${r.checklist.measured} measured pass</span></div>${checklistChips(r.checklist)}</div>` : ''}${sectorPeers(r.sector)}</td></tr>` : ''}`).join('')}
+      ${rows.map(r => `<tr class="srow" role="button" tabindex="0" data-sector="${esc(r.sector)}" aria-expanded="${S.open.has('sector:' + r.sector)}"><td><span class="chev-s" aria-hidden="true">${S.open.has('sector:' + r.sector) ? '▾' : '▸'}</span> ${esc(r.sector)} <span class="meta">(${r.stocks})</span></td><td class="hide-sm">${bar(r.relativeToMarket)}</td><td class="r n ${cls(r.relativeToMarket)}">${pct(r.relativeToMarket)}</td><td>${favTag(r.favour)}</td><td class="r n hide-sm">${r.declared}</td><td class="r n hide-sm">${r.strongResults}</td><td class="r n">${r.checklist && r.checklist.measured ? `${r.checklist.score}/${r.checklist.measured}` : '—'}</td><td class="hide-sm">${r.tailwind ? `<span class="tag ${TAIL_TONE[r.tailwind] || ''}">${r.tailwind.toLowerCase()}</span>` : '—'}</td></tr>${S.open.has('sector:' + r.sector) ? `<tr class="sdetail"><td colspan="8"><p class="meta">${r.index ? `<b>${esc(r.index.name)}</b> 1W ${pct(r.index.ret1w)} · 1M ${pct(r.index.ret1m)}${num((S.data.regime || {}).index1w) !== null ? ` (NIFTY 500 1W ${pct(S.data.regime.index1w)})` : ''}. ` : ''}<button type="button" data-act="sector-results" data-sector="${esc(r.sector)}">Show its ${r.declared} declared results</button></p>${favourBlock(r.favour)}${r.checklist ? `<div class="td"><div class="td-h"><b>Sector checklist</b> <span class="meta">${r.checklist.score} of ${r.checklist.measured} measured pass</span></div>${checklistChips(r.checklist)}</div>` : ''}${sectorStocks(r.sector, S.open.has('secall:' + r.sector))}</td></tr>` : ''}`).join('')}
       </tbody></table></div>`;
   }
 
@@ -1813,7 +1851,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.125';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.126';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';
@@ -2022,6 +2060,10 @@
       if (again) window.scrollBy(0, again.getBoundingClientRect().top - top);
       return;
     }
+    const hrow = e.target.closest('.hrow'); if (hrow) { const k = 'heat:' + hrow.dataset.hsector; S.open.has(k) ? S.open.delete(k) : S.open.add(k); render(); return; }   // 2.9.126
+    if (e.target.closest('[data-act="ind-all"]')) { S.open.add('indlist'); render(); return; }
+    const sall = e.target.closest('[data-act="sector-all"]'); if (sall) { S.open.add('secall:' + sall.dataset.sector); render(); return; }
+    const ost = e.target.closest('[data-act="open-stock"]'); if (ost) { S.q = ost.dataset.sym; const qi = $('q'); if (qi) qi.value = S.q; go('screen'); return; }
     const srow = e.target.closest('.srow'); if (srow) { const k = 'sector:' + srow.dataset.sector; S.open.has(k) ? S.open.delete(k) : S.open.add(k); render(); return; }
     const row = e.target.closest('.row'); if (row && !e.target.closest('a')) {
       const id = row.dataset.id, top = row.getBoundingClientRect().top;
@@ -2030,7 +2072,7 @@
       if (again) window.scrollBy(0, again.getBoundingClientRect().top - top);
     }
   });
-  $('view').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && (e.target.classList.contains('row') || e.target.classList.contains('srow'))) { e.preventDefault(); e.target.click(); } });
+  $('view').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && (e.target.classList.contains('row') || e.target.classList.contains('srow') || e.target.classList.contains('hrow') || e.target.classList.contains('secstk-row'))) { e.preventDefault(); e.target.click(); } });
   const applyTheme = t => { if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; $('theme').textContent = (t || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark' ? 'Light mode' : 'Dark mode'; };
   $('theme').addEventListener('click', () => { const cur = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); const next = cur === 'dark' ? 'light' : 'dark'; store.set('theme', next); applyTheme(next); });
 
