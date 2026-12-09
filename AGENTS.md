@@ -925,3 +925,13 @@ One week, 42 stocks: too small to confirm or reject the 8-year result; it points
   at 3:00 holds at the close 87% of the time (75% of real signals visible), at 3:15 92% (85% visible); the close is
   +0.15% above the 3:00 price and +0.06% above 3:15. Keep 3:15-3:25. Darvas on F&O stocks 2024-26: all +0.05R,
   RS 90+ +0.69R (n=44).
+
+## 2.9.129 — Darvas watch list as a story (owner, 9 Dec: "clumsy ... when did the breakout happen ... make it a 10 EMA reversal")
+- dvLive(r, dv) / dvCard(r, dv): each watch-list stock shows the steps Breakout (date, % and volume, sessions ago) ›
+  Pullback to the 10 EMA › 10 EMA reversal (3:15 pm), one status (In the buy zone / Just above / Extended: wait /
+  Under the zone / Below the 20 EMA / Not possible), "Now" = live price in market hours with today's 10 EMA
+  (yesterday's EMA updated with the live price), the rule's own buy zone and stop. Grouped by status, RS strongest first.
+- Today's Darvas rows use the same live status (Now price, status, breakout date, distance to the 10 EMA).
+- RS shown as a number on every Darvas row ("RS 74"); 85+ / 90+ coloured. "RS — new listing" when under 6 months of
+  prices: rs_ratings needs the 3- and 6-month returns (935 of 5,182 stocks, 135 of them liquid, are new listings).
+- Display only; no rule changed.

@@ -7015,10 +7015,23 @@ class RsBadgeTests(unittest.TestCase):
         js = (root / "intelligence.js").read_text(encoding="utf-8")
         self.assertIn("v >= 90 ? 2 : v >= 85 ? 1 : 0", js)
         self.assertIn("${/Darvas/.test(x.kind) ? rsBadge(x.sym) : ''}", js)          # ready to buy
-        self.assertIn("${/^Darvas/.test(kind) ? rsBadge(sym) : ''}", js)              # near entry / watching
-        self.assertIn("rsLevel(y.r.symbol) - rsLevel(x.r.symbol)", js)                 # Darvas tab: strongest first
-        self.assertIn("<b class=\"dv-name\">${esc(r.symbol)}</b>${rsBadge(r.symbol)}", js)
+        self.assertIn("${/^Darvas/.test(kind) ? rsBadge(sym, true) : ''}", js)        # near entry / watching
+        self.assertIn("rsLevel(b.w.r.symbol) - rsLevel(a.w.r.symbol)", js)             # Darvas tab: strongest first
+        self.assertIn("<b class=\"dv-name\">${esc(r.symbol)}</b>${rsBadge(r.symbol, true)}", js)
         self.assertNotIn("rsLevel(x.symbol) >= ", js)                                  # nothing filtered out
         html = (root / "index.html").read_text(encoding="utf-8")
         self.assertIn(".tag.rs90{", html)
         self.assertIn(".tag.rs85{", html)
+
+
+class DarvasStoryTests(unittest.TestCase):
+    """2.9.129 (owner, 9 Dec: "clumsy ... when did the breakout happen ... make it a 10 EMA reversal")."""
+
+    def test_story_cards(self):
+        from pathlib import Path
+        js = (Path(__file__).resolve().parents[1] / "intelligence.js").read_text(encoding="utf-8")
+        self.assertIn("function dvLive(r, dv)", js)
+        self.assertIn("['Breakout', x.hit ? dt(x.hit.date) : ''], ['Pullback to the 10 EMA', ''], ['10 EMA reversal', '3:15 pm']", js)
+        self.assertIn("label: 'In the buy zone: reversal possible'", js)
+        self.assertIn("RS needs 6 months of prices", js)                             # why some stocks have no RS
+        self.assertIn("const x = dvLive(r, dv); if (x.key === 'fail' || x.key === 'off') return;", js)
