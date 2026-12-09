@@ -2,7 +2,7 @@
   "schemaVersion": "pead-event-v2.1",
   "eventId": "INE0UCL01011|2026-09-30",
   "createdAt": "2026-12-08T02:02:36Z",
-  "updatedAt": "2026-12-09T12:03:02Z",
+  "updatedAt": "2026-12-09T12:29:16Z",
   "security": {
     "symbol": "SHAYONAENG",
     "bseSymbol": "SHAYONAENG",
@@ -20,7 +20,7 @@
     "end": "2026-09-30",
     "quarter": "Q2 FY27"
   },
-  "state": "SCHEDULED",
+  "state": "REACTION_PENDING",
   "stateHistory": [
     {
       "state": "DISCOVERED",
@@ -31,16 +31,26 @@
       "state": "SCHEDULED",
       "at": "2026-12-08T02:02:36Z",
       "reason": "board meeting/result calendar discovered"
+    },
+    {
+      "state": "RESULT_FILED",
+      "at": "2026-12-09T12:11:44Z",
+      "reason": "official exchange result filing/announcement detected"
+    },
+    {
+      "state": "REACTION_PENDING",
+      "at": "2026-12-09T12:29:16Z",
+      "reason": "waiting for reaction session"
     }
   ],
   "fields": {
     "result_date": {
       "value": "2026-12-09",
       "source": "BSE_RESULT_ANNOUNCEMENT",
-      "fetchedAt": "2026-12-09T11:32:06Z",
+      "fetchedAt": "2026-12-09T12:11:59Z",
       "status": "OK",
       "rank": 110,
-      "rawRef": "raw/bse/DISCOVERY/result_calendar-5b0b17426594d488.json",
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-89332e32bb33dee5.json",
       "note": null
     },
     "reaction_session": {
@@ -114,6 +124,33 @@
       "rank": 105,
       "rawRef": "raw/bse_price/INE0UCL01011_2026-09-30/price_volume_12m-ede18d614ab30610.json",
       "note": null
+    },
+    "results_released": {
+      "value": true,
+      "source": "BSE_RESULT_ANNOUNCEMENT",
+      "fetchedAt": "2026-12-09T12:11:44Z",
+      "status": "OK",
+      "rank": 110,
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-89332e32bb33dee5.json",
+      "note": "re-verified from saved exchange evidence"
+    },
+    "filing_timestamp": {
+      "value": "2026-12-09T17:25:23.577000+05:30",
+      "source": "BSE_RESULT_ANNOUNCEMENT",
+      "fetchedAt": "2026-12-09T12:11:44Z",
+      "status": "OK",
+      "rank": 110,
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-89332e32bb33dee5.json",
+      "note": null
+    },
+    "result_source": {
+      "value": "BSE_RESULT_ANNOUNCEMENT",
+      "source": "BSE_RESULT_ANNOUNCEMENT",
+      "fetchedAt": "2026-12-09T12:11:44Z",
+      "status": "OK",
+      "rank": 98,
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-89332e32bb33dee5.json",
+      "note": null
     }
   },
   "fetch": {
@@ -155,23 +192,29 @@
   },
   "derived": {
     "score": 4,
-    "completenessPct": 66.7,
+    "completenessPct": 12.5,
     "completeness": {
-      "present": 2,
-      "required": 3
+      "present": 1,
+      "required": 8
     },
-    "resultReality": "AWAITING RESULT",
+    "resultReality": "UNVERIFIED",
     "expectationReality": "PARTLY PRICED",
-    "priceResponse": "AWAITING RESULT",
+    "priceResponse": "UNVERIFIED",
     "valuationReality": "UNVERIFIED",
-    "verdict": "AWAIT RESULT — WATCHLIST",
+    "verdict": "DATA PENDING — RESULT VERIFIED",
     "highConviction": false,
     "entryWatch": false,
-    "entrySignal": "WAIT_RESULT",
+    "entrySignal": "WAIT_REACTION",
     "entryTriggerPrice": null,
     "entryDistancePct": null,
     "plus": {
-      "growth": null,
+      "growth": {
+        "label": null,
+        "revenueDeltaPp": null,
+        "profitDeltaPp": null,
+        "prevRevenueYoY": null,
+        "prevProfitYoY": null
+      },
       "lens": null,
       "relativeStrength": null,
       "hands": null,
@@ -179,10 +222,14 @@
       "strength": null,
       "q1Strength": null,
       "q1Setup": null,
-      "bucket": null,
+      "bucket": {
+        "code": "PENDING",
+        "label": "Q2 data pending",
+        "why": "Q2 numbers not verified yet."
+      },
       "plan": {
-        "signal": "WAIT_RESULT",
-        "why": "Results not declared yet.",
+        "signal": "WAIT_REACTION",
+        "why": "Waiting for the first trading session after the result.",
         "entry": null,
         "sl": null,
         "riskPct": null,
@@ -224,9 +271,9 @@
       "sectorKey": "Capital Goods",
       "sector": {
         "sector": "Capital Goods",
-        "stocks": 776,
-        "momentum63dMedian": -7.24,
-        "relativeToMarket": 0.06,
+        "stocks": 777,
+        "momentum63dMedian": -7.29,
+        "relativeToMarket": 0.0,
         "declared": 303,
         "strongResults": 153,
         "avgReaction": -1.27,
@@ -720,5 +767,19 @@
     "corporateActions": null,
     "eodRev": "2.9.107"
   },
-  "tradeLog": {}
+  "tradeLog": {},
+  "filings": [
+    {
+      "source": "BSE_RESULT_ANNOUNCEMENT",
+      "filedAt": "2026-12-09T17:25:23.577000+05:30",
+      "periodEnd": "2026-09-30",
+      "periodSource": "FILING_TEXT",
+      "basis": "STANDALONE",
+      "cumulative": null,
+      "xbrlUrl": null,
+      "headline": "Dear Sir/Madam,\r\n\r\n\r\nPursuant to Regulations 30 and 33(3)(a), 33(3)(c)(i) and 33(5) and other applicable provisions of the SEBI (Listing Obligations and Disclosure Requirements) Regulations, .... Shayona Engineering Ltd - 544686 - Submission Of Unaudited Standalone Financial Results Along With Limit",
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-89332e32bb33dee5.json",
+      "seenAt": "2026-12-09T12:26:28Z"
+    }
+  ]
 }
