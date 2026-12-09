@@ -1758,17 +1758,33 @@
       </div>${dvFlags(r)}</div>`;
   }
   const RS_NOTE = '<b>RS 90+</b> / <b>RS 85+</b> mark Darvas stocks with the strongest RS rating: in the 8-year test their Darvas signals made about 8 times more a trade (2024-26: +0.32R against +0.04R) and fell less. Look at these first; the others stay on the list.';
+  // 2.9.132 (owner, 9 Dec: "sectors show 'Darvas 4%', 'PEAD': no sense; give pattern options"): every pattern says in
+  // plain words where the stock is and what would make it a buy; the sector view gets pattern filter chips.
+  const PAT_KINDS = ['PEAD', 'Darvas pullback', 'Darvas breakout', 'Humble', 'Ziddi'];
+  const PAT_NOTE = {
+    'PEAD': 'Results setups are your main edge: earnings gap +0.52R a trade in 2024-26, day 2 +0.21R.',
+    'Darvas pullback': 'Buy is a 10 EMA reversal at 3:15-3:25 pm. RS 90+ made +0.32R a trade in 2024-26; under 90, about +0.04R.',
+    'Darvas breakout': 'A 4% breakout day is not the buy: the buy comes on the pullback to the 10 EMA (it then moves to "Darvas pullback").',
+    'Humble': 'Reference only: Humble lost money in 2024-26 even in trending sectors with RS 90+ (about -0.11R a trade); not in your Buy list.',
+    'Ziddi': 'Reference only: Ziddi lost money in 2024-26 even in trending sectors with RS 90+ (-0.15R to -0.32R a trade); not in your Buy list.' };
   function patternTags(it) {
-    const t = [], D = S.data.darvas || {}, dr = (D.rows || []).find(r => r.symbol === it.symbol), v = verdict(it)[0];
-    if (v === 'Buy' || v === 'Watch') t.push({ k: 'PEAD', c: 'good' });
-    if (dr && ((dr.entry !== null && dr.entry !== undefined) || dr.watch)) t.push({ k: 'Darvas pullback', c: 'go' });
-    else if (dr) t.push({ k: 'Darvas 4% day', c: 'go' });
-    ((D.patterns || {})[it.symbol] || []).forEach(p => t.push({ k: `${p.pattern} ${p.state}`, c: '', p }));
+    const t = [], D = S.data.darvas || {}, dr = (D.rows || []).find(r => r.symbol === it.symbol), v = verdict(it), pl = P(it).plan || {};
+    if (v[0] === 'Buy') t.push({ kind: 'PEAD', c: 'good', short: 'PEAD: in the buy zone', text: `Results setup in its buy zone: buy at 3:15-3:25 pm if it holds above ${inr(pl.entry)}; stop ${inr(pl.sl)}.` });
+    else if (v[0] === 'Watch') t.push({ kind: 'PEAD', c: 'warn', short: 'PEAD: watching', text: `Results setup, ${esc(v[1])}. Trigger ${inr(pl.entry)}, stop ${inr(pl.sl)}.` });
+    if (dr) {
+      const x = dvLive(dr, D), far = x.dist !== null ? `${Math.abs(x.dist).toFixed(1)}% ${x.dist >= 0 ? 'above' : 'below'} the 10 EMA` : '';
+      if (dr.watch) t.push({ kind: 'Darvas pullback', c: x.key === 'zone' ? 'good' : x.key === 'fail' ? 'bad' : 'go', short: `Darvas: ${x.label.replace(/:.*$/, '').toLowerCase()}`,
+        text: `${esc(x.text)} Breakout ${x.hit ? dt(x.hit.date) : '—'}; now ${far}.` });
+      else if (dr.signal === 'FAILED') t.push({ kind: 'Darvas breakout', c: 'bad', short: `4% breakout ${dt(dr.lastHit)}: failed`, text: `Up 4%+ on ${dt(dr.lastHit)}, then fell below the 20 EMA or out of Stage 2: no Darvas buy.` });
+      else t.push({ kind: 'Darvas breakout', c: 'go', short: `4% breakout ${dt(dr.lastHit)}`, text: `Up 4%+ on ${dt(dr.lastHit)}; now ${far}. Not a buy yet: wait for the pullback to the 10 EMA.` });
+    }
+    ((D.patterns || {})[it.symbol] || []).forEach(p => t.push({ kind: p.pattern, c: '', p, short: `${p.pattern} ${p.state}`,
+      text: `${p.state === 'forming' ? 'Forming: a buy only on a close above' : p.state === 'today' ? 'Entry closed today at' : 'Triggered in the last 3 sessions at'} ${inr(p.trigger)}, stop ${inr(p.stop)} (risk ${num(p.riskPct).toFixed(1)}%). Reference only.` }));
     return t;
   }
   function patternCell(it) {
     const t = patternTags(it);
-    return t.length ? `<div class="pats">${t.map(x => `<span class="tag ${x.c}">${esc(x.k)}${x.p ? ` · ${x.p.state === 'forming' ? 'above' : 'entry'} ${inr(x.p.trigger)}, stop ${inr(x.p.stop)}` : ''}</span>`).join('')}${t.some(x => /^Darvas/.test(x.k)) ? rsBadge(it.symbol) : ''}</div>` : '';
+    return t.length ? `<div class="pats">${t.map(x => `<span class="tag ${x.c}">${esc(x.short)}</span>`).join('')}</div>` : '';
   }
   // 2.9.130 (owner, 9 Dec: "tell me where exactly they are"): every Humble / Ziddi stock in one list, top of Sectors
   function patternBoard() {
@@ -1787,23 +1803,28 @@
         <div class="meta">Box breakout ${dt(x.breakout)} (breakout no. ${x.breakoutNo}) · ${x.pattern === 'Humble' ? 'pullback to the 10 EMA, then a close above the previous high' : 'tight flat range while the 10 EMA catches up, then a close above the range'}</div></div>`).join('')}</div>
       ${rows.length > shown.length ? `<p class="meta"><button type="button" data-act="patboard-all">Show all ${rows.length}</button></p>` : ''}`;
   }
-  function patternSummary(list) {
-    const c = {};
-    list.forEach(it => patternTags(it).forEach(x => { const k = x.p ? x.p.pattern : x.k; c[k] = (c[k] || 0) + 1; }));
-    const order = ['PEAD', 'Darvas pullback', 'Darvas 4% day', 'Humble', 'Ziddi'].filter(k => c[k]);
-    if (!order.length) return '<p class="meta">No stock here is in a PEAD, Darvas, Humble or Ziddi pattern right now.</p>';
-    return `<p class="note"><b>In a pattern now:</b> ${order.map(k => `${c[k]} ${esc(k)}`).join(', ')}. Stocks in a pattern are listed first.</p>${c.Humble || c.Ziddi ? '<p class="meta">Humble and Ziddi are Sumit Gupta\'s setups as you described them, shown for reference only: tested 2019-26 they made money in 2019-23 but lost in 2024-26, so they never go to your Buy list. "Forming" means setting up: it is a buy only on a close above the price shown.</p>' : ''}`;
-  }
   function sectorStocks(sector, all, byIndustry) {
     const list = (S.data.items || []).filter(it => (byIndustry ? it.industry === sector : P(it).sectorKey === sector) && liquidOk(it))
       .sort((a, b) => (patternTags(b).length ? 1 : 0) - (patternTags(a).length ? 1 : 0) || (num(P(b).rsRating) ?? -1) - (num(P(a).rsRating) ?? -1));
     if (!list.length) return '<p class="meta">No liquid stocks with prices in this sector yet.</p>';
+    const cnt = {};
+    list.forEach(it => new Set(patternTags(it).map(x => x.kind)).forEach(k => { cnt[k] = (cnt[k] || 0) + 1; }));
+    const f = S.patF && cnt[S.patF] ? S.patF : 'All';
+    const chips = `<div class="patf" role="group" aria-label="Filter by pattern">${['All'].concat(PAT_KINDS.filter(k => cnt[k])).map(k => `<button type="button" class="chip${f === k ? ' on' : ''}" aria-pressed="${f === k}" data-act="patf" data-v="${esc(k)}">${esc(k === 'All' ? 'All stocks' : k)} <span>${k === 'All' ? list.length : cnt[k]}</span></button>`).join('')}</div>`;
+    if (f !== 'All') {
+      const l = list.filter(it => patternTags(it).some(x => x.kind === f));
+      return `${chips}<p class="meta">${esc(PAT_NOTE[f] || '')}</p><div class="dv-list wlist">${l.map(it => { const t = patternTags(it), main = t.filter(x => x.kind === f), other = t.filter(x => x.kind !== f);
+        return `<div class="wrow" role="button" tabindex="0" data-act="open-stock" data-sym="${esc(it.symbol)}"><div class="wtop"><b>${esc(it.symbol)}</b>${rsBadge(it.symbol, true)}${px(it).stage?.stage ? `<span class="tag ${px(it).stage.stage === 2 ? 'good' : px(it).stage.stage === 4 ? 'bad' : ''}">Stage ${px(it).stage.stage}</span>` : ''}<span class="n" style="margin-left:auto">${inr(scrLast(it))}</span></div>
+          ${main.map(x => `<div class="pat-line"><span class="tag ${x.c}">${esc(x.short)}</span> ${x.text}</div>`).join('')}
+          ${other.length ? `<div class="meta">Also: ${other.map(x => esc(x.short)).join(' · ')}</div>` : ''}</div>`; }).join('')}</div>
+        <p class="meta">Tap a stock to open its card. Buy only what shows in your Buy list.</p>`;
+    }
     const shown = all ? list : list.slice(0, 15);
-    return `${patternSummary(list)}<div class="tscroll"><table class="sectbl secstk"><thead><tr><th>Stock</th><th>Your system</th><th class="r">RS</th><th>Stage</th><th class="r">1 month</th><th class="r">3 months</th><th class="r">Price</th></tr></thead><tbody>
+    return `${chips}<p class="meta">${Object.keys(cnt).length ? 'Tap a pattern to see only those stocks, with what would make each a buy.' : 'No stock here is in a PEAD, Darvas, Humble or Ziddi pattern right now.'}</p><div class="tscroll"><table class="sectbl secstk"><thead><tr><th>Stock</th><th>Your system</th><th class="r">RS</th><th>Stage</th><th class="r">1 month</th><th class="r">3 months</th><th class="r">Price</th></tr></thead><tbody>
       ${shown.map(it => { const v = setupStatus(it), st = px(it).stage?.stage;
         return `<tr class="secstk-row" role="button" tabindex="0" data-act="open-stock" data-sym="${esc(it.symbol)}"><td><b>${esc(it.symbol)}</b>${patternCell(it)}</td><td><span class="vpill ${v[1]}">${v[0]}</span></td><td class="r n">${num(P(it).rsRating) ?? '—'}</td><td>${st ? `<span class="tag ${st === 2 ? 'good' : st === 4 ? 'bad' : ''}">Stage ${st}</span>` : '—'}</td><td class="r n ${cls(px(it).ret_21d_pct)}">${pct(px(it).ret_21d_pct)}</td><td class="r n ${cls(px(it).ret_63d_pct)}">${pct(px(it).ret_63d_pct)}</td><td class="r n">${inr(scrLast(it))}</td></tr>`; }).join('')}
       </tbody></table></div>${list.length > shown.length ? `<p class="meta"><button type="button" data-act="sector-all" data-sector="${esc((byIndustry ? 'ind:' : '') + sector)}">Show all ${list.length}</button></p>` : ''}
-      <p class="meta">Stocks in a pattern first, then strongest first (RS rating). "No setup now" means no buy pattern yet, not a weak stock; a strong Stage 2 stock can still become a Darvas or results buy. Tap a stock to open its card. Buy only when it shows up in your Buy list.</p>`;
+      <p class="meta">Stocks in a pattern first, then strongest first (RS rating). "No setup now" means no buy pattern yet, not a weak stock. Tap a stock to open its card. Buy only when it shows up in your Buy list.</p>`;
   }
   // 2.9.126: industries (finer than sectors: "Aerospace & Defense" sits inside Capital Goods), strongest first
   function industryTable() {
@@ -1944,7 +1965,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.131';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.132';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';
@@ -2155,6 +2176,7 @@
     }
     const hrow = e.target.closest('.hrow'); if (hrow) { const k = 'heat:' + hrow.dataset.hsector; S.open.has(k) ? S.open.delete(k) : S.open.add(k); render(); return; }   // 2.9.126
     if (e.target.closest('[data-act="ind-all"]')) { S.open.add('indlist'); render(); return; }
+    const pf_ = e.target.closest('[data-act="patf"]'); if (pf_) { S.patF = pf_.dataset.v; render(); return; }   // 2.9.132
     if (e.target.closest('[data-act="patboard-all"]')) { S.open.add('patboard'); render(); return; }   // 2.9.130
     const sall = e.target.closest('[data-act="sector-all"]'); if (sall) { S.open.add('secall:' + sall.dataset.sector); render(); return; }
     const ost = e.target.closest('[data-act="open-stock"]'); if (ost) { S.q = ost.dataset.sym; const qi = $('q'); if (qi) qi.value = S.q; go('screen'); return; }

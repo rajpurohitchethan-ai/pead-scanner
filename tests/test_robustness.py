@@ -7002,8 +7002,8 @@ class PatternColumnTests(unittest.TestCase):
         js = (root / "intelligence.js").read_text(encoding="utf-8")
         self.assertIn("${patternCell(it)}", js)
         self.assertIn("function patternTags(it)", js)
-        self.assertIn("${patternSummary(list)}", js)
-        self.assertIn("never go to your Buy list", js)
+        self.assertIn("data-act=\"patf\"", js)
+        self.assertIn("not in your Buy list", js)
 
 
 class RsBadgeTests(unittest.TestCase):
@@ -7057,3 +7057,15 @@ class RawLiveTests(unittest.TestCase):
         self.assertIn("https://raw.githubusercontent.com/rajpurohitchethan-ai/pead-scanner/main/live.json", js)
         self.assertIn("Promise.allSettled([rawLive(), getJson('live.json', bust)])", js)
         self.assertIn("gap = hm >= 895 && hm <= 930 ? 2 : 5", js)
+
+
+class SectorPatternChipsTests(unittest.TestCase):
+    """2.9.132 (owner, 9 Dec: "sectors: Darvas 4%, PEAD has no sense; give pattern options")."""
+
+    def test_chips_and_plain_words(self):
+        from pathlib import Path
+        js = (Path(__file__).resolve().parents[1] / "intelligence.js").read_text(encoding="utf-8")
+        self.assertIn("const PAT_KINDS = ['PEAD', 'Darvas pullback', 'Darvas breakout', 'Humble', 'Ziddi'];", js)
+        self.assertIn("S.patF = pf_.dataset.v; render();", js)
+        self.assertIn("Not a buy yet: wait for the pullback to the 10 EMA.", js)
+        self.assertIn("even in trending sectors with RS 90+", js)

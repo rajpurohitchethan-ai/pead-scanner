@@ -955,3 +955,11 @@ next morning open +0.05 / +0.49R; next day above the reversal high +0.04 / +0.29
 Sizing, one account 2019-26 (CAGR / worst fall / 2024-26): Darvas RS 85+ only: normal 19.3% / 13% / 13.3%;
 30% a stock (max 3) 19.1% / 24% / 20.0%; 20% a stock (max 5) 19.7% / 14% / 17.8%. Whole system: normal 30.5% / 21% /
 28.3%; 30% a stock (max 3) 23.9% / 26% / 13.5% (worst year -16%). Concentrating does not add return; it adds falls.
+
+## 2.9.132 — sector / industry drill-down with pattern filter chips (owner, 9 Dec: "Darvas 4%, PEAD has no sense")
+- patternTags(it) now returns {kind, short, text}: PEAD (in the buy zone / watching + trigger and stop), Darvas pullback
+  (live status from dvLive), Darvas breakout (4% day date, distance to the 10 EMA, "not a buy yet"), Humble / Ziddi
+  (state, trigger, stop, reference only). Chips: All stocks · PEAD · Darvas pullback · Darvas breakout · Humble · Ziddi
+  with counts (S.patF); a chip shows only those stocks as cards with the plain-words line and a research note.
+- Research (9 Dec, s8): Humble / Ziddi in a trending sector (industry RS top third / top 15%) with RS 85+ / 90+, with or
+  without the market above its 50 EMA, 2024-26: -0.11R to -0.32R a trade (2019-23 +0.31R to +2.21R). No combination works now.
