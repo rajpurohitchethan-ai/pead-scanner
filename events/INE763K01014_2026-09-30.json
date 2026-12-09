@@ -2,7 +2,7 @@
   "schemaVersion": "pead-event-v2.1",
   "eventId": "INE763K01014|2026-09-30",
   "createdAt": "2026-11-03T03:27:00Z",
-  "updatedAt": "2026-12-09T15:19:40Z",
+  "updatedAt": "2026-12-09T15:41:16Z",
   "security": {
     "symbol": "SVAINDIA",
     "bseSymbol": "SVAINDIA",
@@ -20,7 +20,7 @@
     "end": "2026-09-30",
     "quarter": "Q2 FY27"
   },
-  "state": "SCHEDULED",
+  "state": "REACTION_PENDING",
   "stateHistory": [
     {
       "state": "DISCOVERED",
@@ -31,31 +31,41 @@
       "state": "SCHEDULED",
       "at": "2026-11-03T03:27:00Z",
       "reason": "board meeting/result calendar discovered"
+    },
+    {
+      "state": "RESULT_FILED",
+      "at": "2026-12-09T15:28:27Z",
+      "reason": "official exchange result filing/announcement detected"
+    },
+    {
+      "state": "REACTION_PENDING",
+      "at": "2026-12-09T15:28:57Z",
+      "reason": "reaction trading session has not occurred yet"
     }
   ],
   "fields": {
     "result_date": {
       "value": "2026-12-09",
       "source": "BSE_RESULT_ANNOUNCEMENT",
-      "fetchedAt": "2026-12-09T15:07:02Z",
+      "fetchedAt": "2026-12-09T15:28:42Z",
       "status": "OK",
       "rank": 110,
-      "rawRef": "raw/bse/DISCOVERY/result_calendar-5b0b17426594d488.json",
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-c3dbec3801658893.json",
       "note": null
     },
     "reaction_session": {
       "value": "2026-12-10",
       "source": "DERIVED",
-      "fetchedAt": "2026-12-09T14:20:26Z",
+      "fetchedAt": "2026-12-09T15:28:56Z",
       "status": "OK",
       "rank": 10,
       "rawRef": null,
-      "note": "UNKNOWN_TIME_NEXT_SESSION"
+      "note": "AFTER_CLOSE"
     },
     "filing_session": {
-      "value": "UNKNOWN_TIME_NEXT_SESSION",
+      "value": "AFTER_CLOSE",
       "source": "DERIVED",
-      "fetchedAt": "2026-12-09T14:20:26Z",
+      "fetchedAt": "2026-12-09T15:28:56Z",
       "status": "OK",
       "rank": 10,
       "rawRef": null,
@@ -64,7 +74,7 @@
     "distance_52w_high_pct": {
       "value": 0.0,
       "source": "BSE_PRICE",
-      "fetchedAt": "2026-12-09T14:20:27Z",
+      "fetchedAt": "2026-12-09T15:28:57Z",
       "status": "OK",
       "rank": 105,
       "rawRef": "raw/bse_price/INE763K01014_2026-09-30/price_volume_12m-22be3d99d42a406f.json",
@@ -73,7 +83,7 @@
     "last_price": {
       "value": 8.13,
       "source": "BSE_PRICE",
-      "fetchedAt": "2026-12-09T14:20:27Z",
+      "fetchedAt": "2026-12-09T15:28:57Z",
       "status": "OK",
       "rank": 105,
       "rawRef": "raw/bse_price/INE763K01014_2026-09-30/price_volume_12m-22be3d99d42a406f.json",
@@ -82,7 +92,7 @@
     "avg_turnover_20d_cr": {
       "value": 0.0001,
       "source": "BSE_PRICE",
-      "fetchedAt": "2026-12-09T14:20:27Z",
+      "fetchedAt": "2026-12-09T15:28:57Z",
       "status": "OK",
       "rank": 105,
       "rawRef": "raw/bse_price/INE763K01014_2026-09-30/price_volume_12m-22be3d99d42a406f.json",
@@ -141,6 +151,33 @@
       "rank": 98,
       "rawRef": "raw/bse/INE763K01014_2026-09-30/scrip_results-65207e08a6aced58.json",
       "note": "previous quarter 2026-06-30"
+    },
+    "results_released": {
+      "value": true,
+      "source": "BSE_RESULT_ANNOUNCEMENT",
+      "fetchedAt": "2026-12-09T15:28:27Z",
+      "status": "OK",
+      "rank": 110,
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-c3dbec3801658893.json",
+      "note": "re-verified from saved exchange evidence"
+    },
+    "filing_timestamp": {
+      "value": "2026-12-09T20:52:33.157000+05:30",
+      "source": "BSE_RESULT_ANNOUNCEMENT",
+      "fetchedAt": "2026-12-09T15:28:27Z",
+      "status": "OK",
+      "rank": 110,
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-c3dbec3801658893.json",
+      "note": null
+    },
+    "result_source": {
+      "value": "BSE_RESULT_ANNOUNCEMENT",
+      "source": "BSE_RESULT_ANNOUNCEMENT",
+      "fetchedAt": "2026-12-09T15:28:27Z",
+      "status": "OK",
+      "rank": 98,
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-c3dbec3801658893.json",
+      "note": null
     }
   },
   "fetch": {
@@ -152,8 +189,8 @@
       "rawRef": "raw/bse/NSE_SVAINDIA_2026-09-30/lookup-e625228150f499f0.json"
     },
     "PRICE_HISTORY": {
-      "lastAttempt": "2026-12-09T14:20:27Z",
-      "lastSuccess": "2026-12-09T14:20:27Z",
+      "lastAttempt": "2026-12-09T15:28:57Z",
+      "lastSuccess": "2026-12-09T15:28:57Z",
       "status": "OK",
       "error": null,
       "rawRef": "raw/bse_price/INE763K01014_2026-09-30/price_volume_12m-22be3d99d42a406f.json"
@@ -178,27 +215,54 @@
       "status": "OK",
       "error": null,
       "rawRef": null
+    },
+    "BSE_RESULTS_SNAPSHOT": {
+      "lastAttempt": "2026-12-09T15:28:56Z",
+      "lastSuccess": null,
+      "status": "FAILED",
+      "error": "snapshot has no column for event quarter",
+      "rawRef": "raw/bse/INE763K01014_2026-09-30/results_snapshot-6f430adf004ab21e.json"
+    },
+    "YAHOO_QUARTERLY": {
+      "lastAttempt": "2026-12-09T15:28:56Z",
+      "lastSuccess": null,
+      "status": "FAILED",
+      "error": "531885.BO: RuntimeError: quarterly statement empty",
+      "rawRef": null
+    },
+    "CONCALL": {
+      "lastAttempt": "2026-12-09T15:28:59Z",
+      "lastSuccess": "2026-12-09T15:28:59Z",
+      "status": "OK",
+      "error": null,
+      "rawRef": "raw/bse/INE763K01014_2026-09-30/scrip_announcements-bf9a46a09d0a33f9.json"
     }
   },
   "derived": {
     "score": 0,
-    "completenessPct": 33.3,
+    "completenessPct": 0.0,
     "completeness": {
-      "present": 1,
-      "required": 3
+      "present": 0,
+      "required": 8
     },
-    "resultReality": "AWAITING RESULT",
+    "resultReality": "UNVERIFIED",
     "expectationReality": "AWAITING PRICE HISTORY",
-    "priceResponse": "AWAITING RESULT",
+    "priceResponse": "UNVERIFIED",
     "valuationReality": "LOSS-MAKING",
-    "verdict": "AWAIT RESULT — WATCHLIST",
+    "verdict": "DATA PENDING — RESULT VERIFIED",
     "highConviction": false,
     "entryWatch": false,
     "entrySignal": "NO_ENTRY",
     "entryTriggerPrice": null,
     "entryDistancePct": null,
     "plus": {
-      "growth": null,
+      "growth": {
+        "label": null,
+        "revenueDeltaPp": null,
+        "profitDeltaPp": null,
+        "prevRevenueYoY": null,
+        "prevProfitYoY": null
+      },
       "lens": null,
       "relativeStrength": null,
       "hands": null,
@@ -206,7 +270,11 @@
       "strength": null,
       "q1Strength": null,
       "q1Setup": null,
-      "bucket": null,
+      "bucket": {
+        "code": "PENDING",
+        "label": "Q2 data pending",
+        "why": "Q2 numbers not verified yet."
+      },
       "plan": {
         "signal": "NO_ENTRY",
         "stage": null,
@@ -329,7 +397,15 @@
           }
         ]
       },
-      "concall": null,
+      "concall": {
+        "status": "NONE_FOUND",
+        "callDate": null,
+        "noticeUrl": null,
+        "transcriptUrl": null,
+        "audioUrl": null,
+        "checkedOn": "2026-12-09",
+        "source": "BSE_ANNOUNCEMENTS"
+      },
       "tradeLog": null,
       "links": {
         "screener": "https://www.screener.in/company/531885/",
@@ -398,7 +474,7 @@
       ]
     },
     "priceSource": "BSE_PRICE",
-    "computedAt": "2026-12-09T14:33:52Z",
+    "computedAt": "2026-12-09T15:40:49Z",
     "replayedFromRaw": true,
     "plusVersion": "2.9.48",
     "corporateActions": null,
@@ -408,11 +484,6 @@
     "eodProv": false
   },
   "priceTrail": [
-    {
-      "timestamp": "2026-11-18T07:39:44Z",
-      "price": 8.13,
-      "source": "BSE_PRICE"
-    },
     {
       "timestamp": "2026-11-18T13:56:51Z",
       "price": 8.13,
@@ -767,6 +838,53 @@
       "timestamp": "2026-12-09T14:20:27Z",
       "price": 8.13,
       "source": "BSE_PRICE"
+    },
+    {
+      "timestamp": "2026-12-09T15:28:57Z",
+      "price": 8.13,
+      "source": "BSE_PRICE"
     }
-  ]
+  ],
+  "filings": [
+    {
+      "source": "BSE_RESULT_ANNOUNCEMENT",
+      "filedAt": "2026-12-09T20:52:33.157000+05:30",
+      "periodEnd": "2026-09-30",
+      "periodSource": "FILING_TEXT",
+      "basis": "CONSOLIDATED",
+      "cumulative": null,
+      "xbrlUrl": null,
+      "headline": "as per the audit report SVA India Ltd - 531885 - Approved The Unaudited Financial Results (Standalone And Consolidated) Of The Company For The Second Quarter And Half Year Ended September 30, 2026, Along With The Limited Review Report Thereon",
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-c3dbec3801658893.json",
+      "seenAt": "2026-12-09T15:40:17Z"
+    },
+    {
+      "source": "BSE_RESULT_ANNOUNCEMENT",
+      "filedAt": "2026-12-09T20:53:11.023000+05:30",
+      "periodEnd": "2026-09-30",
+      "periodSource": "FILING_TEXT",
+      "basis": "CONSOLIDATED",
+      "cumulative": null,
+      "xbrlUrl": null,
+      "headline": "as per the audit report SVA India Ltd - 531885 - Approved The Unaudited Financial Results (Standalone And Consolidated) Of The Company For The Second Quarter And Half Year Ended September 30, 2026, Along With The Limited Review Report Thereon",
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-c3dbec3801658893.json",
+      "seenAt": "2026-12-09T15:40:17Z"
+    }
+  ],
+  "financialIntegrity": {
+    "checkedAt": "2026-12-09T15:28:56Z",
+    "snapshotsConsidered": 0,
+    "status": "NO_VERIFIED_SNAPSHOT",
+    "selectedSource": null,
+    "issues": null
+  },
+  "concall": {
+    "status": "NONE_FOUND",
+    "callDate": null,
+    "noticeUrl": null,
+    "transcriptUrl": null,
+    "audioUrl": null,
+    "checkedOn": "2026-12-09",
+    "source": "BSE_ANNOUNCEMENTS"
+  }
 }
