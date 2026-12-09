@@ -6866,7 +6866,7 @@ class NewsWatchlistTests(unittest.TestCase):
         js = (root / "intelligence.js").read_text(encoding="utf-8")
         self.assertIn("['news', 'News']", js)
         self.assertIn("news: viewNews", js)
-        self.assertIn("${zoneGroup()}${newsGrp}", js)
+        self.assertIn("${zoneGroup()}${heatCard(false)}${newsGrp}", js)
         self.assertIn("News is information, not a buy signal.", js)
         wf = (root / ".github/workflows/live.yml").read_text(encoding="utf-8")
         self.assertIn("master/watchlist.json", wf)
@@ -7014,8 +7014,8 @@ class RsBadgeTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         js = (root / "intelligence.js").read_text(encoding="utf-8")
         self.assertIn("v >= 90 ? 2 : v >= 85 ? 1 : 0", js)
-        self.assertIn("${/Darvas/.test(x.kind) ? rsBadge(x.sym) : ''}", js)          # ready to buy
-        self.assertIn("${/^Darvas/.test(kind) ? rsBadge(sym, true) : ''}", js)        # near entry / watching
+        self.assertIn("${/Darvas/.test(x.kind) ? rsBadge(x.sym) + heatTag(x.sym) : ''}", js)          # ready to buy
+        self.assertIn("${/^Darvas/.test(kind) ? rsBadge(sym, true) + heatTag(sym) : ''}", js)        # near entry / watching
         self.assertIn("rsLevel(b.w.r.symbol) - rsLevel(a.w.r.symbol)", js)             # Darvas tab: strongest first
         self.assertIn("<b class=\"dv-name\">${esc(r.symbol)}</b>${rsBadge(r.symbol, true)}", js)
         self.assertNotIn("rsLevel(x.symbol) >= ", js)                                  # nothing filtered out
@@ -7043,7 +7043,7 @@ class PatternBoardTests(unittest.TestCase):
     def test_board(self):
         from pathlib import Path
         js = (Path(__file__).resolve().parents[1] / "intelligence.js").read_text(encoding="utf-8")
-        self.assertIn("return `${patternBoard()}${industryMovers()}${heatMap()}", js)
+        self.assertIn("${patternBoard()}${industryMovers()}${heatMap()}", js)
         self.assertIn("data-act=\"patboard-all\"", js)
         self.assertIn("S.open.add('patboard')", js)
 
@@ -7069,3 +7069,47 @@ class SectorPatternChipsTests(unittest.TestCase):
         self.assertIn("S.patF = pf_.dataset.v; render();", js)
         self.assertIn("Not a buy yet: wait for the pullback to the 10 EMA.", js)
         self.assertIn("even in trending sectors with RS 90+", js)
+
+
+class IndustryHeatTests(unittest.TestCase):
+    """2.9.133 (owner, 9 Dec: industries heating up when a leader jumps or locks in its upper circuit)."""
+
+    def _bars(self, n=40, jump_at=None, chg=0.12, volx=4.0, at_high=False):
+        d = [f"2026-11-{i:02d}" if i < 31 else f"2026-12-{i - 30:02d}" for i in range(1, n + 1)]
+        c, v = [100.0], [1000.0]
+        for i in range(1, n):
+            c.append(c[-1] * (1 + (chg if i == jump_at else 0.001)))
+            v.append(1000.0 * (volx if i == jump_at else 1))
+        h = [x if (at_high and i == jump_at) else x * 1.01 for i, x in enumerate(c)]
+        l = [x * 0.99 for x in c]
+        return d, c[:], h, l, c, v
+
+    def test_spark_and_industry(self):
+        import pead_plus as pp
+        a = pp.heat_stock_state(*self._bars(jump_at=38))
+        self.assertEqual(len(a["sparks"]), 1)
+        self.assertFalse(a["sparks"][0]["circuit"])
+        b = pp.heat_stock_state(*self._bars(jump_at=38, chg=0.05, at_high=True))
+        self.assertTrue(b["sparks"][0]["circuit"])                     # 5% upper-circuit lock on 3x volume
+        q = pp.heat_stock_state(*self._bars(jump_at=38, chg=0.05))
+        self.assertEqual(q["sparks"], [])                              # 5% without closing at the high: no spark
+        quiet = pp.heat_stock_state(*self._bars())
+        H = pp.industry_heat({"A": a, "B": quiet, "C": quiet}, {"A": "Cyber", "B": "Cyber", "C": "Other"})
+        self.assertEqual([h["industry"] for h in H], ["Cyber"])
+        self.assertEqual({p["symbol"] for p in H[0]["peers"]}, {"A", "B"})
+        ch, log = pp.heat_log_merge([], H, {"B": 92})
+        self.assertTrue(ch)
+        self.assertEqual(log[0]["peers"], [{"symbol": "B", "dist10": quiet["dist10"], "close": quiet["close"], "rs": 92}])
+        self.assertFalse(pp.heat_log_merge(log, H, {})[0])            # logged once
+
+    def test_page_wiring(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        js = (root / "intelligence.js").read_text(encoding="utf-8")
+        self.assertIn("${zoneGroup()}${heatCard(false)}", js)
+        self.assertIn("return `${heatCard(true)}${patternBoard()}", js)
+        self.assertIn("rsBadge(sym, true) + heatTag(sym)", js)
+        self.assertIn("Watch, not a buy.", js)
+        eng = (root / "pead_v2.py").read_text(encoding="utf-8")
+        self.assertIn('"industryHeat": pead_plus.industry_heat(ih_states, ih_ind)', eng)
+        self.assertIn('HEAT_LOG_PATH = Path("master/heat_log.json")', eng)

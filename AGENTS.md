@@ -963,3 +963,16 @@ Sizing, one account 2019-26 (CAGR / worst fall / 2024-26): Darvas RS 85+ only: n
   with counts (S.patF); a chip shows only those stocks as cards with the plain-words line and a research note.
 - Research (9 Dec, s8): Humble / Ziddi in a trending sector (industry RS top third / top 15%) with RS 85+ / 90+, with or
   without the market above its 50 EMA, 2024-26: -0.11R to -0.32R a trade (2019-23 +0.31R to +2.21R). No combination works now.
+
+## 2.9.133 — Industries heating up (owner, 9 Dec: "when the sector leader is locked in UC, the others get attention")
+- Spark = liquid stock up 10%+ on 3x its 20-day volume, or locked in its upper circuit (close at the day's high, up
+  4.9%+) on 3x volume (pead_plus.heat_stock_state). industry_heat(): industries with a spark in the last 10 sessions,
+  newest spark per stock, every liquid peer with today's move and distance from the 10 EMA -> darvas.json
+  "industryHeat" (DARVAS_REV 2.9.133). heat_log_merge(): every spark logged once with its peers (dist10, close, RS)
+  in master/heat_log.json for the February check.
+- Page: "Industries heating up" on Today (sparks in the last 2 sessions, top 3) and at the top of Records > Sectors
+  (all, 6 shown + Show all); peers ranked Darvas pullback with RS 90+ first, then any setup, then RS; tap opens the
+  stock. "Heating industry" tag on Darvas rows in the Buy list, Near/Watching and the Darvas tab.
+- Research (s8/sympathy.py, spark_trade.py; 2024-26): spark stock bought next morning -0.07R; peers bought on the spark
+  day about break-even (median ~0); peer's own 4% day after a spark +0.18R vs +0.30R without (RS 90+); peer's Darvas
+  pullback within 10 sessions with RS 90+ +0.85R vs +0.39R without, 19 trades only. Display only; no rule changed.

@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.132"
+ENGINE_VERSION = "2.9.133"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -8747,7 +8747,8 @@ def event_nse_frame(event: dict[str, Any], days: list[dict[str, Any]], raw_root:
 
 
 DARVAS_PATH = MASTER_DIR / "darvas.json"
-DARVAS_REV = "2.9.127"  # a new rev re-runs the scan on the same close (2.9.89: rules v2; 2.9.96: next-session zone;
+HEAT_LOG_PATH = Path("master/heat_log.json")    # 2.9.133 industries heating up: every spark with its peers
+DARVAS_REV = "2.9.133"  # a new rev re-runs the scan on the same close (2.9.89: rules v2; 2.9.96: next-session zone;
                         # 2.9.105: the early-entry paper tests; 2.9.109: market gauge and tomorrow's buy board;
                         # 2.9.112: evidence score; 2.9.127: Humble / Ziddi patterns)
 EARLY_PATH = MASTER_DIR / "early_log.json"
@@ -8865,6 +8866,8 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
     breadth, d2s, dv4s, vol50 = pead_plus.breadth_acc(), [], [], {}  # 2.9.109 gauge and buy board
     evid, ev_base = {}, {}                                            # 2.9.112 evidence score
     patterns: dict[str, list[dict[str, Any]]] = {}                    # 2.9.127 Humble / Ziddi (display only)
+    ih_states: dict[str, dict[str, Any]] = {}                         # 2.9.133 industries heating up (display only)
+    ih_ind: dict[str, str] = {}
     try:                                                              # 2.9.112: bars needed for the board's live record
         _bl = (_eod_read(BOARD_LOG_PATH) or {}).get("rows") or [] if BOARD_LOG_PATH.exists() else []
         _lv = ((_eod_read(ROOT / "live.json") or {}).get("board") or {}).get("log") or {} if (ROOT / "live.json").exists() else {}
@@ -8947,6 +8950,10 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
                     d2s.append({**d2_, "name": it.get("name"), "sector": (it.get("plus") or {}).get("sectorKey") or it.get("sector"),
                                 "eventId": it.get("eventId"), "grade": ((it.get("plus") or {}).get("grade") or {}).get("tier"),
                                 "evidence": e2_["score"] if e2_ else None})
+            if it["symbol"] in vol50 and it.get("industry"):            # 2.9.133 industries heating up
+                hs_ = pead_plus.heat_stock_state(*bars)
+                if hs_:
+                    ih_states[it["symbol"]], ih_ind[it["symbol"]] = hs_, str(it["industry"])
             if it["symbol"] in vol50:                                   # 2.9.127 Humble / Ziddi (display only)
                 pt_ = pead_plus.pattern_state(*bars)
                 if pt_:
@@ -8961,7 +8968,17 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
            "sessions": [d["date"].isoformat() for d in days[-pead_plus.DARVAS_KEEP_SESSIONS:]],
            "sectorRs": rs, "rows": pead_plus.darvas_finish_v2(pead_plus.darvas_finish(rows, rs)), "market": market, "rules": "v2",
            "backtest": pead_plus.darvas_backtest_summary(bt_v2), "patterns": patterns,
+           "industryHeat": pead_plus.industry_heat(ih_states, ih_ind),
            "oldRule": {k: v for k, v in pead_plus.darvas_backtest_summary(bt_trades).items() if k not in ("recent", "open", "byMonth")}}
+    try:                                                    # 2.9.133 log every spark with its peers (February check)
+        hl_ = json.loads(HEAT_LOG_PATH.read_text(encoding="utf-8")) if HEAT_LOG_PATH.exists() else []
+        rsm_ = {it["symbol"]: (it.get("plus") or {}).get("rsRating") for it in items if it.get("symbol")}
+        ch_, hl_ = pead_plus.heat_log_merge(hl_, out["industryHeat"], rsm_)
+        if ch_ or not HEAT_LOG_PATH.exists():
+            HEAT_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+            HEAT_LOG_PATH.write_text(json.dumps(hl_, separators=(",", ":")), encoding="utf-8")
+    except Exception as exc:
+        print(f"Industry heat log: {type(exc).__name__}: {exc}")
     for r in out["rows"]:                                   # 2.9.96: the next session's buy zone from the rule itself
         if r.get("watch"):
             r["next"] = pead_plus.darvas_next_zone(r.get("live") or {}, market.get("ok"))

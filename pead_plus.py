@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.132"
+MODULE_VERSION = "2.9.133"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -5375,3 +5375,73 @@ def _pattern_rows(dates, h, l, c, e10, sma, b: int, no: int, last: int) -> list[
             if r:
                 out.append(r)
     return out
+
+
+# 2.9.133 (owner, 9 Dec: "when the sector leader is locked in UC the others get attention: can we make something like
+# that?"). Display and logging only. A SPARK is a liquid stock up 10%+ on 3x its 20-day volume, or locked in its upper
+# circuit (close at the day's high, up 4.9%+) on 3x volume. Its industry is "heating" for 10 sessions. Research (9 Dec,
+# s8/sympathy.py, spark_trade.py, 2024-26): buying the spark stock next morning -0.07R; buying peers on spark day about
+# break-even; a peer's Darvas pullback within 10 sessions with RS 90+ +0.85R (19 trades only). So it is a where-to-look
+# flag; the buy stays the normal Darvas pullback.
+HEAT_SPARK_PCT = 10.0
+HEAT_CIRCUIT_PCT = 4.9
+HEAT_VOLX = 3.0
+HEAT_KEEP_SESSIONS = 10
+HEAT_LOG_MAX = 600
+
+
+def heat_stock_state(dates: list[str], o, h, l, c, v) -> dict[str, Any] | None:
+    """Today's move, volume multiple, distance from the 10 EMA and any sparks in the last HEAT_KEEP_SESSIONS sessions."""
+    n = len(c)
+    if n < 25 or None in c[-22:] or None in v[-22:] or None in h[-22:]:
+        return None
+    e10 = _ema_series([x for x in c if x is not None][-60:], 10)[-1]
+    sparks = []
+    for i in range(max(21, n - HEAT_KEEP_SESSIONS), n):
+        if not c[i - 1] or not v[i]:
+            continue
+        chg = (c[i] / c[i - 1] - 1) * 100
+        base = sum(v[i - 20:i]) / 20
+        volx = v[i] / base if base else None
+        circuit = chg >= HEAT_CIRCUIT_PCT and h[i] and c[i] >= h[i] * 0.9995
+        if volx and volx >= HEAT_VOLX and (chg >= HEAT_SPARK_PCT or circuit):
+            sparks.append({"date": dates[i], "chgPct": _r2(chg), "volX": _r2(volx), "circuit": bool(circuit)})
+    return {"chgPct": _r2((c[-1] / c[-2] - 1) * 100) if c[-2] else None, "close": _r2(c[-1]),
+            "dist10": _r2((c[-1] / e10 - 1) * 100) if e10 else None, "sparks": sparks}
+
+
+def industry_heat(states: dict[str, dict[str, Any]], industry: dict[str, str]) -> list[dict[str, Any]]:
+    """Industries with a spark in the last HEAT_KEEP_SESSIONS sessions, newest first, with every liquid peer."""
+    by: dict[str, list[str]] = {}
+    for s, ind in industry.items():
+        if ind and s in states:
+            by.setdefault(ind, []).append(s)
+    out = []
+    for ind, syms in by.items():
+        sp = [{"symbol": s, **x} for s in syms for x in states[s]["sparks"]]
+        if not sp:
+            continue
+        sp.sort(key=lambda x: (x["date"], x["chgPct"]), reverse=True)
+        sp = [x for k, x in enumerate(sp) if all(y["symbol"] != x["symbol"] for y in sp[:k])]   # newest spark per stock
+        peers = [{"symbol": s, "chgPct": states[s]["chgPct"], "dist10": states[s]["dist10"], "close": states[s]["close"],
+                  "spark": any(x["symbol"] == s for x in sp)} for s in syms]
+        out.append({"industry": ind, "lastSpark": sp[0]["date"], "sparks": sp[:6], "peers": peers})
+    out.sort(key=lambda x: (x["lastSpark"], len(x["sparks"])), reverse=True)
+    return out
+
+
+def heat_log_merge(log: list[dict[str, Any]], heat: list[dict[str, Any]], rs: dict[str, Any]) -> tuple[bool, list[dict[str, Any]]]:
+    """Append each new spark once (date + symbol) with a snapshot of its peers, for the February check."""
+    seen = {(x.get("date"), x.get("symbol")) for x in log}
+    changed = False
+    for h in heat:
+        for sp in h["sparks"]:
+            if (sp["date"], sp["symbol"]) in seen:
+                continue
+            seen.add((sp["date"], sp["symbol"]))
+            changed = True
+            log.append({"date": sp["date"], "symbol": sp["symbol"], "industry": h["industry"], "chgPct": sp["chgPct"],
+                        "volX": sp["volX"], "circuit": sp["circuit"],
+                        "peers": [{"symbol": p["symbol"], "dist10": p["dist10"], "close": p["close"], "rs": rs.get(p["symbol"])}
+                                  for p in h["peers"] if p["symbol"] != sp["symbol"]][:30]})
+    return changed, log[-HEAT_LOG_MAX:]
