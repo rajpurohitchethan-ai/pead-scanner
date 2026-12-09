@@ -879,3 +879,8 @@ Full one-account sim, live rules, 10 seeds (drop_darvas.py). CAGR / worst fall /
 | Darvas only in a Bull market | 20.7% / 27% / 14.9% | 17.0% / 28% / 11.4% |
 Reading: Darvas 4% day is NOT dead weight in the account. It keeps idle cash working when there are no earnings setups (earnings signals already take priority by score), and dropping it costs ~4%/yr and raises the worst fall by ~11 points. Darvas pullback is a real trade-off: -2.2%/yr long-run but worst fall 21%->15% and 2024-26 unchanged. Feb review candidate.
 52-week-high split by year (PEAD day 2, >15% below high vs near): 2019 +0.63/+0.27, 2020 +1.56/+1.22, 2021 +0.93/+1.11, 2022 0.00/-0.04, 2023 +3.42/+1.69, 2024 -0.45/+0.44, 2025 -0.17/0.00, 2026 -0.43/+0.33 (14-57 trades/yr far). Not a COVID-only effect; negative all 3 recent years. Small samples.
+
+## 9 Dec 2026 — swing-trade with Darvas-style setups only? (research only)
+One account, 0.6% cost, live market-gauge sizing, 10 seeds (swing_only.py; Humble/Ziddi signals from sumit_sig.py, trending sector = industry RS top third).
+CAGR / worst fall / 2024-26 per year: full system now 28.1% / 21% / 26.1%. Darvas 4% day + pullback only 14.5% / 23% / 13.1% (concentrated 4 stocks, 2x risk: 15.0% / 30% / 14.0%). Humble + Ziddi trending sector: 10 EMA trail 12.9% / 29% / 1.0%; 20 EMA trail 10.5% / 30% / -5.3%; concentrated 2.4% / 39% / -7.9%. Ziddi only -8.1%/yr and Humble only -7.4%/yr in 2024-26. All Darvas-style together 12.5% / 33% / -1.0%.
+Almost all Humble/Ziddi profit came from 2021 (+86% to +121% that year). Concentrating raises the fall, not the return.
