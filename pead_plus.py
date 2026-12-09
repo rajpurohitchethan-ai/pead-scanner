@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.126"
+MODULE_VERSION = "2.9.127"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -5250,4 +5250,128 @@ def driver_moves(hist: dict[str, list], names: dict[str, str] | None = None) -> 
         out.append({"ticker": t, "name": (names or {}).get(t, t), "date": last[0], "close": last[1],
                     "chgPct": round((last[1] / prev[1] - 1) * 100, 2) if prev[1] else None,
                     "chg5Pct": round((last[1] / five[1] - 1) * 100, 2) if five[1] else None})
+    return out
+
+
+# 2.9.127 (owner, 9 Dec: "in the sector list, show the pattern: Humble, Ziddi, Darvas, pullback or PEAD").
+# Display only. Humble / Ziddi follow Sumit Gupta's swing setups as the owner described them, coded the same way as
+# the 9 Dec lab (scratchpad s8/sumit_lab.py): tested 2019-26 they made money in 2019-23 and lost in 2024-26, so they
+# are shown for reference and never reach the Buy list or alerts.
+PATTERN_LOOKBACK = 30          # sessions since the qualifying box breakout
+PATTERN_MAX_RISK_PCT = 10.0
+
+
+def _sma_at(c: list[float], i: int, n: int) -> float | None:
+    return sum(c[i - n + 1:i + 1]) / n if i >= n - 1 else None
+
+
+def pattern_state(dates: list[str], o, h, l, c, v=None) -> list[dict[str, Any]]:
+    """Humble / Ziddi state on the last session: 'today' (the entry closed today), 'recent' (triggered in the last
+    3 sessions) or 'forming' (setting up; buy only above the trigger). Rules: Stage 2 (close > 150 > 200 SMA,
+    50 > 150), RSI(14) >= 60 at the breakout, classic Darvas boxes (top = a high not beaten for 3 sessions, bottom =
+    the lowest low after it that holds 3 sessions), a close under the 50 SMA resets the count and the first breakout
+    after a reset is skipped. HUMBLE: 3-20 sessions after the breakout the low comes to the 10 EMA and it closes
+    above the previous high; stop 1% under the pullback low. ZIDDI: 6-30 sessions after, a 5-session flat range
+    (<= 6%) with the 10 EMA within 2% of its low, then a close above the range; stop 1% under the range."""
+    n0 = len(c)
+    k = n0
+    while k > 0 and None not in (h[k - 1], l[k - 1], c[k - 1]):
+        k -= 1
+    h, l, c, dates = list(h[k:]), list(l[k:]), list(c[k:]), list(dates[k:])
+    n = len(c)
+    if n < 220:
+        return []
+    e10, rsi = _ema_series(c, 10), rsi_series(c, 14)
+    cs = [0.0]
+    for x in c:
+        cs.append(cs[-1] + x)
+    sma = lambda i, m: (cs[i + 1] - cs[i + 1 - m]) / m if i >= m - 1 else None
+    def st2(i):
+        s50, s150, s200 = sma(i, 50), sma(i, 150), sma(i, 200)
+        return None not in (s50, s150, s200) and c[i] > s150 > s200 and s50 > s150
+    count, top, bot, ti, bks, i = 0, None, None, 0, [], 200
+    while i < n:
+        s50 = sma(i, 50)
+        if s50 is not None and c[i] < s50:
+            count, top, bot = 0, None, None
+        if top is None:
+            if i + 3 < n and h[i] >= h[i - 1] and all(h[i + j] < h[i] for j in (1, 2, 3)):
+                top, ti, bot = h[i], i, None
+            i += 1
+            continue
+        if bot is None:
+            if h[i] > top:
+                top = None
+                continue
+            if i + 3 < n and i > ti and all(l[i + j] >= l[i] for j in (1, 2, 3)):
+                bot = min(l[ti:i + 1])
+            i += 1
+            continue
+        if c[i] > top:
+            count += 1
+            if count >= 2 and st2(i) and (rsi[i] or 0) >= 60:
+                bks.append((i, count))
+            top = bot = None
+            i += 1
+            continue
+        if l[i] < bot:
+            top = bot = None
+        i += 1
+    last = n - 1
+    best: dict[str, dict[str, Any]] = {}
+    rank = {"today": 3, "recent": 2, "forming": 1}
+    for b, no in bks:                       # every qualifying breakout still in its window (a Ziddi breakout can be a box breakout too)
+        if last - b > PATTERN_LOOKBACK:
+            continue
+        for r in _pattern_rows(dates, h, l, c, e10, sma, b, no, last):
+            cur = best.get(r["pattern"])
+            if cur is None or rank[r["state"]] > rank[cur["state"]]:
+                best[r["pattern"]] = r
+    return [best[k] for k in ("Humble", "Ziddi") if k in best]
+
+
+def _pattern_rows(dates, h, l, c, e10, sma, b: int, no: int, last: int) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    n = last + 1
+    def row(kind, state, trig, stop, j=None):
+        risk = (trig - stop) / trig * 100 if trig else None
+        if risk is None or risk <= 0 or risk > PATTERN_MAX_RISK_PCT:
+            return None
+        return {"pattern": kind, "state": state, "trigger": _r2(trig), "stop": _r2(stop), "riskPct": _r2(risk),
+                "breakout": dates[b], "breakoutNo": no, "date": dates[j] if j is not None else None, "asOf": dates[last]}
+    # HUMBLE
+    hit = None
+    for j in range(b + 3, min(b + 21, n)):
+        s50 = sma(j, 50)
+        if s50 is not None and c[j] < s50:
+            hit = -1
+            break
+        if l[j] <= e10[j] * 1.01 and c[j] >= e10[j] * 0.99 and c[j] > h[j - 1]:
+            hit = j
+            break
+    if hit is not None and hit >= 0 and last - hit <= 3:
+        r = row("Humble", "today" if hit == last else "recent", c[hit], min(l[b:hit + 1]) * 0.99, hit)
+        if r:
+            out.append(r)
+    elif hit is None and b + 3 <= last <= b + 20 and l[last] <= e10[last] * 1.03 and c[last] >= e10[last] * 0.97:
+        r = row("Humble", "forming", h[last], min(l[b:last + 1]) * 0.99)
+        if r:
+            out.append(r)
+    # ZIDDI
+    hit = None
+    for j in range(b + 6, min(b + 31, n)):
+        hi, lo = max(h[j - 5:j]), min(l[j - 5:j])
+        if hi / lo - 1 <= 0.06 and abs(e10[j - 1] / lo - 1) <= 0.02 and c[j] > hi:
+            hit = j
+            break
+    if hit is not None and last - hit <= 3:
+        r = row("Ziddi", "today" if hit == last else "recent", c[hit], min(l[hit - 5:hit]) * 0.99, hit)
+        if r:
+            out.append(r)
+    elif hit is None and b + 5 <= last <= b + 30:
+        hi, lo = max(h[last - 4:last + 1]), min(l[last - 4:last + 1])
+        if hi / lo - 1 <= 0.06 and abs(e10[last] / lo - 1) <= 0.02:
+            r = row("Ziddi", "forming", hi, lo * 0.99)
+            if r:
+                out.append(r)
     return out

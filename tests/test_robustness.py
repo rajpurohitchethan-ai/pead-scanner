@@ -6968,3 +6968,39 @@ class SectorStocksTests(unittest.TestCase):
         self.assertIn("${industryMovers()}${heatMap()}${industryTable()}", js)
         self.assertIn('data-act="open-stock"', js)
         self.assertIn("return ['No setup now', 'v-avoid'];", js)                         # not "Avoid" for strong stocks
+
+
+class PatternColumnTests(unittest.TestCase):
+    """2.9.127 (owner, 9 Dec: show Humble / Ziddi / Darvas / PEAD patterns in the sector lists)."""
+
+    def test_pattern_state_needs_history(self):
+        import pead_plus
+        self.assertEqual(pead_plus.pattern_state(["2026-01-01"] * 50, [1.0] * 50, [1.0] * 50, [1.0] * 50, [1.0] * 50), [])
+
+    def test_pattern_state_shape_on_a_trend(self):
+        import math
+        import pead_plus
+        n = 320
+        c = [100 * (1.004 ** i) * (1 + 0.03 * math.sin(i / 4)) for i in range(n)]
+        h = [x * 1.01 for x in c]
+        l = [x * 0.99 for x in c]
+        d = [f"d{i:04d}" for i in range(n)]
+        out = pead_plus.pattern_state(d, c, h, l, c)
+        self.assertIsInstance(out, list)
+        for r in out:
+            self.assertIn(r["pattern"], ("Humble", "Ziddi"))
+            self.assertIn(r["state"], ("today", "recent", "forming"))
+            self.assertLess(r["stop"], r["trigger"])
+            self.assertLessEqual(r["riskPct"], pead_plus.PATTERN_MAX_RISK_PCT)
+
+    def test_engine_and_page_wiring(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        eng = (root / "pead_v2.py").read_text(encoding="utf-8")
+        self.assertIn('"patterns": patterns', eng)
+        self.assertIn("pead_plus.pattern_state(*bars)", eng)
+        js = (root / "intelligence.js").read_text(encoding="utf-8")
+        self.assertIn("<th>Pattern</th>", js)
+        self.assertIn("function patternTags(it)", js)
+        self.assertIn("${patternSummary(list)}", js)
+        self.assertIn("never go to your Buy list", js)

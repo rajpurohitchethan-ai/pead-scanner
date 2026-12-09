@@ -884,3 +884,12 @@ Reading: Darvas 4% day is NOT dead weight in the account. It keeps idle cash wor
 One account, 0.6% cost, live market-gauge sizing, 10 seeds (swing_only.py; Humble/Ziddi signals from sumit_sig.py, trending sector = industry RS top third).
 CAGR / worst fall / 2024-26 per year: full system now 28.1% / 21% / 26.1%. Darvas 4% day + pullback only 14.5% / 23% / 13.1% (concentrated 4 stocks, 2x risk: 15.0% / 30% / 14.0%). Humble + Ziddi trending sector: 10 EMA trail 12.9% / 29% / 1.0%; 20 EMA trail 10.5% / 30% / -5.3%; concentrated 2.4% / 39% / -7.9%. Ziddi only -8.1%/yr and Humble only -7.4%/yr in 2024-26. All Darvas-style together 12.5% / 33% / -1.0%.
 Almost all Humble/Ziddi profit came from 2021 (+86% to +121% that year). Concentrating raises the fall, not the return.
+
+## 2.9.127 — Pattern column in sector / industry stock lists (owner, 9 Dec; display only)
+- pead_plus.pattern_state(dates, o, h, l, c): Humble / Ziddi on the last session ('today', 'recent' = last 3 sessions,
+  'forming' = buy only above the trigger), coded exactly like the 9 Dec lab (s8/sumit_lab.py): matched 150 of 150 sampled
+  lab signals. Every qualifying breakout in the last 30 sessions is checked (a Ziddi breakout can itself be a box breakout).
+- pead_v2.darvas_scan: patterns for liquid stocks -> darvas.json "patterns" (DARVAS_REV 2.9.127).
+- Page: sectorStocks has a Pattern column (PEAD / Darvas pullback / Darvas 4% day / Humble / Ziddi with trigger and stop)
+  and an "In a pattern now" line. Humble / Ziddi are labelled reference only: they lost money in 2024-26 and never reach
+  the Buy list or alerts. No trading rule changed.
