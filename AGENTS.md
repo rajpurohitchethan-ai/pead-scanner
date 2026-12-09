@@ -840,3 +840,22 @@ Engine 2.9.59 (owner request, 23 Nov 2026): Upstox live prices
 
 2.9.126 (owner, 9 Dec: "sectors, I can't go through stocks, kindly add them") - page only
 - Records -> Sectors: each sector in the rotation table and the checklist opens to its liquid stocks, strongest first (RS rating), with what the system is doing with each (Held / Buy setup / Darvas watch / PEAD watch / No setup now), stage, 1- and 3-month moves and price; 15 shown, "Show all". A new Industries table (4+ liquid stocks, by median RS, Stage 2 count) opens the same way, so "Aerospace & Defense" (inside Capital Goods) has its own list. Tapping a stock opens it in the Screener. Tests: SectorStocksTests.
+
+## 9 Dec 2026 — every tested setup on one basis (research only, no rule change)
+Mean R per trade after 0.6% round-trip cost (lab data 2019 to 2 Dec 2026, no delisted stocks).
+| Setup | 2019-23 | 2024-26 | PF 24-26 | positive years | total R 24-26 |
+|---|---|---|---|---|---|
+| Earnings gap PEG (live) | +1.11 | +0.52 | 2.00 | 7/7 (incl. 2022) | +91 |
+| PEAD day 2 (live) | +1.06 | +0.21 | 1.32 | 6/8 | +150 |
+| PEAD waiting, evidence +2 (live) | +1.07 | +0.07 | 1.12 | 6/8 | +31 |
+| Darvas pullback (live) | +0.17 | +0.06 | 1.11 | 6/8 | +23 |
+| Darvas 4% day Stage 2 (live) | +0.33 | +0.03 | 1.05 | 5/8 | +37 |
+| VCP | +0.20 | -0.03 | 0.91 | 3/8 | -2 |
+| Result-day close | +0.95 | -0.05 | 0.94 | 6/8 | -199 |
+| Classic Darvas box | +0.31 | -0.07 | 0.85 | 5/8 | -63 |
+| Quick breakout | +0.13 | -0.09 | 0.87 | 5/8 | -38 |
+| Sumit Ziddi (20 EMA) | +0.83 | -0.10 | 0.85 | 3/8 | -65 |
+| PEAD waiting, no evidence filter | +0.82 | -0.11 | 0.84 | 4/8 | -204 |
+| News spike day-1 close | +0.52 | -0.11 | 0.85 | 3/8 | -761 |
+| Sumit Humble (20 EMA) | +0.72 | -0.16 | 0.78 | 3/8 | -231 |
+Reading: only the five live setups stayed positive in 2024-26; PEG is the only one positive every year. Chart-only setups depend on the market regime. The Darvas parts are thin (+0.03 to +0.06R): question for the Feb review, not a change now. Script: scratchpad s8/all_setups.py.
