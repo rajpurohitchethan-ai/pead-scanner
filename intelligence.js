@@ -1388,7 +1388,7 @@
     const list = S.data.positions || [];
     if (!list.length) return journalBlock() + closedBlock() + `<div class="empty">No open trades. Tell Claude when you buy, and the trade is tracked here against the screener's plan.</div>`;
     return `<p class="note">Your open trades, checked every hour against the screener's plan: stop 1% under the result-day low until a close at +1R, then the stop moves to cost. After that, half is sold on a close below the 10 EMA and the rest on a close below the 20 EMA. From a close at +3R the trail widens: half below the 20 EMA, the rest below the 50 EMA (owner, 5 Dec: lets big winners run). Everything is judged on daily closing prices. Quantity stays on this device only.</p>
-      ${blotter(list)}${riskLine(list)}${tradesRisk(list)}${heatBlock(list)}<div class="grid">${list.map(p => {
+      ${blotter(list)}${riskLine(list)}${slipLine(list)}${tradesRisk(list)}${heatBlock(list)}<div class="grid">${list.map(p => {
         const st = POS[p.status] || [p.status, ''];
         let qty = null; try { qty = num(localStorage.getItem('qty:' + p.symbol)); } catch (e) { /* storage blocked */ }
         const money = v => v === null ? '—' : `${v >= 0 ? '+' : '−'}₹${Math.abs(Math.round(v)).toLocaleString('en-IN')}`;
@@ -1417,6 +1417,24 @@
   // 2.9.115 (owner, 7 Dec: "total risk on My trades"): what is lost if every stop hits, at a glance. The stop each trade
   // has now: Darvas = its trail (or stop); PEAD before +1R = the stop; after +1R = the last line (the rest: cost or the
   // 20 EMA). Rupees need the quantity saved on this device; the R total works without it.
+  // 2.9.125 (owner, 9 Dec: "fill vs signal price ... so your slippage data is visible from day one"): the signal is the
+  // price the rule saw (the Telegram tap's live price, the buy board's 3:15 price that day, or a PEAD trigger hit that
+  // day); the fill is the recorded entry. Positive = paid more than the signal. Display only.
+  function signalOf(p) {
+    const s0 = num(p.signalPrice); if (s0) return [s0, 'signal'];
+    const bl = (((S.data.boardLog || {}).rows) || []).find(r => r.symbol === p.symbol && r.date === p.entryDate);
+    if (bl && num(bl.entry)) return [num(bl.entry), 'board ' + (bl.at || '')];
+    const it = (S.data.items || []).find(x => x.symbol === p.symbol), pl = it && P(it).plan;
+    if (pl && pl.triggeredOn === p.entryDate && num(pl.entry)) return [num(pl.entry), 'trigger'];
+    return null;
+  }
+  const slip = p => { const s = signalOf(p), f = num(p.entryPrice); return s && f ? { pct: (f / s[0] - 1) * 100, sig: s[0], src: s[1] } : null; };
+  function slipLine(list) {
+    const xs = list.map(p => { const x = slip(p); return x && { ...x, sym: p.symbol, fill: num(p.entryPrice) }; }).filter(Boolean);
+    if (!xs.length) return '<p class="meta">Fill vs signal: no trade has a signal price yet. Buys recorded with the Telegram "I bought" button (then /fill with your price) show it from now on.</p>';
+    const avg = xs.reduce((a, x) => a + x.pct, 0) / xs.length;
+    return `<p class="meta">Fill vs signal: <b class="${avg > 0.3 ? 'down' : ''}">${avg >= 0 ? '+' : ''}${avg.toFixed(2)}%</b> on average over ${xs.length} trade${xs.length === 1 ? '' : 's'} (positive = paid more than the signal). The backtest assumes about 0.3% a side.<br>${xs.map(x => `${esc(x.sym)} ${inr(x.fill)} vs ${inr(x.sig)} (${x.pct >= 0 ? '+' : ''}${x.pct.toFixed(2)}%, ${esc(x.src)})`).join(' · ')}</p>`;
+  }
   const qtyOf = sym => { try { return num(localStorage.getItem('qty:' + sym)); } catch (e) { return null; } };
   const stopNow = p => p.strategy === 'DARVAS' ? (num(p.trailStop) ?? num(p.swingStop) ?? num(p.initialStop))
     : p.oneRHit ? (num(p.restStop) ?? num(p.entryPrice)) : (num(p.swingStop) ?? num(p.initialStop));
@@ -1795,7 +1813,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.124';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.125';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';

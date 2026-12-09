@@ -6939,3 +6939,20 @@ class CatalystCategoryTests(unittest.TestCase):
         rows, _ = a.all_announcements(None, None, set())
         self.assertEqual(sorted({c for c, _ in calls}), ["Company Update", "Corp. Action"])
         self.assertEqual(len(rows), 2)
+
+
+class FillVsSignalTests(unittest.TestCase):
+    """2.9.125 (owner, 9 Dec): fill vs signal price on My trades, display only."""
+
+    def test_signal_recorded_and_shown(self):
+        from datetime import date
+        from pathlib import Path
+        import telegram_bot as tg
+        doc = {"positions": []}
+        tg.apply_action(doc, "bought|ABC|dv4", 100.0, date(2026, 12, 9), {"sl": 95.0})
+        self.assertEqual(doc["positions"][0]["signalPrice"], 100.0)
+        tg.apply_fill(doc, "ABC", 100.4, date(2026, 12, 9))
+        self.assertEqual((doc["positions"][0]["entryPrice"], doc["positions"][0]["signalPrice"]), (100.4, 100.0))
+        js = (Path(__file__).resolve().parents[1] / "intelligence.js").read_text(encoding="utf-8")
+        self.assertIn("${riskLine(list)}${slipLine(list)}", js)
+        self.assertIn('"signalPrice": _num(pos.get("signalPrice"))', (Path(__file__).resolve().parents[1] / "pead_plus.py").read_text(encoding="utf-8"))

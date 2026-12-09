@@ -131,6 +131,7 @@ def apply_action(doc: dict, action: str, price: float | None, today: date, plan:
         if price is None or sl is None or price <= sl:
             return f"{sym}: no live price or stop to record. Tell Claude the buy price."
         doc.setdefault("positions", []).append({"symbol": sym, "entryDate": today.isoformat(), "entryPrice": round(price, 2),
+                                                "signalPrice": round(price, 2),     # 2.9.125: the live price at the tap; /fill sets the fill
                                                 "stop": sl, "status": "OPEN", "entryVia": "telegram",
                                                 **({"strategy": "DARVAS"} if darvas else {}),
                                                 **({"entryKind": kind.upper()} if kind in BOARD_KINDS else {}),

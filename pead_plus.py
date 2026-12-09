@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.124"
+MODULE_VERSION = "2.9.125"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -2080,6 +2080,7 @@ def position_view(pos: dict[str, Any], item: dict[str, Any] | None, state: dict[
     last = _num(live.get("price")) or close
     view: dict[str, Any] = {"symbol": pos.get("symbol"), "entryDate": pos.get("entryDate"), "entryPrice": entry,
                             "setup": pos.get("setup"), "initialStop": stop0, "resultDayLow": low,
+                            "signalPrice": _num(pos.get("signalPrice")), "entryKind": pos.get("entryKind"),   # 2.9.125 fill vs signal
                             "last": last, "lastClose": close, "live": bool(live.get("price")), "at": live.get("at"),
                             "ema21": _num(px.get("ema21")), "ema63": _num(px.get("ema63")), "status": "NO_DATA",
                             "note": "Waiting for prices."}
