@@ -906,3 +906,10 @@ Full account, 10 seeds (darvas_rs_port.py / _port2.py), CAGR / worst fall / 2024
   RS 90+ 30.7% / 20% / 30.0% (worst seed 28.8%); RS 95+ 30.7% / 18% / 29.0%. At 0.9% cost: now 23.6% vs RS 90+ 27.5%.
 - RS 90+ as priority only (nothing dropped): 30.5% / 22% / 28.7%.
 Plateau from 85 to 95, so not a knife-edge. Top candidate for the Feb review (or earlier if the owner chooses).
+
+## 9 Dec 2026 — RS 90+ checked on the live Darvas watch lists, 30 Nov - 8 Dec (s8/live_rs_check.py)
+RS = the lab's RS percentile on the list date (no look-ahead). First appearance per stock, next 3 sessions:
+RS 90+ (10 stocks): max rise +3.1%, 20% rose 5%+, close change +1.8%, none fell 3%+.
+Under 90 (32 stocks): max rise +2.7%, 12% rose 5%+, close change -0.8%, 34% fell 3%+.
+Today (9 Dec) the big movers were under 90: ZENTEC +5.8% (RS 73), ETERNAL +6.0% (89), GESHIP +3.6% (84); ICICIBANK -0.2% (86), UDS -2.9% (69), IGIL +2.3% (93).
+One week, 42 stocks: too small to confirm or reject the 8-year result; it points the same way (RS 90+ held up better) but does not pick single-day pops.
