@@ -867,3 +867,15 @@ R per trade at 0.6% cost, 2019-23 / 2024-26.
 - Within 15% of the 52-week high: SUPPORTED in 2024-26 only. PEAD day 2 further than 15% below: +1.36R (2019-23, n=100) but -0.29R PF 0.60 (2024-26, n=101); Darvas 4% day further: -0.38R (n=41). Evidence score currently penalises only < -25%. Candidate for the Feb review: treat -15% to -25% as a minus too. Not evergreen (it helped 2024-26, hurt 2019-23), so do not change now.
 - Oscillators (RSI/MACD) as buy/sell signals: agrees with our Sumit RSI tests (no help).
 Script: scratchpad s8/gemini_check3.py.
+
+## 9 Dec 2026 — Gemini: "drop the Darvas setups as dead weight" tested (research only, no rule change)
+Full one-account sim, live rules, 10 seeds (drop_darvas.py). CAGR / worst fall / 2024-26 per year.
+| Variant | cost 0.6% | cost 0.9% |
+|---|---|---|
+| Now (PEAD + PEG + both Darvas) | 28.1% / 21% / 26.1% | 23.6% / 23% / 21.4% |
+| Drop Darvas 4% day | 24.2% / 32% / 22.2% | 20.6% / 34% / 18.5% |
+| Drop Darvas pullback | 25.9% / 15% / 26.1% | 22.1% / 17% / 22.1% |
+| Drop both (PEAD + PEG only) | 24.1% / 23% / 23.1% | 22.2% / 24% / 21.0% |
+| Darvas only in a Bull market | 20.7% / 27% / 14.9% | 17.0% / 28% / 11.4% |
+Reading: Darvas 4% day is NOT dead weight in the account. It keeps idle cash working when there are no earnings setups (earnings signals already take priority by score), and dropping it costs ~4%/yr and raises the worst fall by ~11 points. Darvas pullback is a real trade-off: -2.2%/yr long-run but worst fall 21%->15% and 2024-26 unchanged. Feb review candidate.
+52-week-high split by year (PEAD day 2, >15% below high vs near): 2019 +0.63/+0.27, 2020 +1.56/+1.22, 2021 +0.93/+1.11, 2022 0.00/-0.04, 2023 +3.42/+1.69, 2024 -0.45/+0.44, 2025 -0.17/0.00, 2026 -0.43/+0.33 (14-57 trades/yr far). Not a COVID-only effect; negative all 3 recent years. Small samples.
