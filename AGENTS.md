@@ -893,3 +893,16 @@ Almost all Humble/Ziddi profit came from 2021 (+86% to +121% that year). Concent
 - Page: sectorStocks has a Pattern column (PEAD / Darvas pullback / Darvas 4% day / Humble / Ziddi with trigger and stop)
   and an "In a pattern now" line. Humble / Ziddi are labelled reference only: they lost money in 2024-26 and never reach
   the Buy list or alerts. No trading rule changed.
+
+## 9 Dec 2026 — what separates Darvas winners (research; candidate rule, NOT adopted — rules frozen)
+darvas_winners.py on all Darvas pullback + 4% day signals, 0.6% cost (2019-23 / 2024-26):
+- Stock RS 90+: +0.62R / +0.32R (PF 1.52), positive 7 of 8 years incl. 2022; the rest +0.23R / +0.04R.
+- Calm (<2.5% daily range) or giant (Rs 500 Cr+/day turnover): +0.22R / -0.16R; only 6% reach +10% in 5 days.
+- Trending sector (industry RS top 15%): +0.54R / +0.05R (helped 2019-23, not 2024-26).
+- 15%+ below the 52-week high: -0.68R in 2024-26 (n=23).
+- Booking a fixed +5/+7/+10% target (else stop, else 10 sessions) is worse than the current exit in both periods.
+Full account, 10 seeds (darvas_rs_port.py / _port2.py), CAGR / worst fall / 2024-26:
+- now 28.1% / 21% / 26.1%; Darvas only RS 80+ 27.4% / 22% / 22.8%; RS 85+ 30.5% / 21% / 28.3%;
+  RS 90+ 30.7% / 20% / 30.0% (worst seed 28.8%); RS 95+ 30.7% / 18% / 29.0%. At 0.9% cost: now 23.6% vs RS 90+ 27.5%.
+- RS 90+ as priority only (nothing dropped): 30.5% / 22% / 28.7%.
+Plateau from 85 to 95, so not a knife-edge. Top candidate for the Feb review (or earlier if the owner chooses).
