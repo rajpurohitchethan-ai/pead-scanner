@@ -7035,3 +7035,14 @@ class DarvasStoryTests(unittest.TestCase):
         self.assertIn("label: 'In the buy zone: reversal possible'", js)
         self.assertIn("RS needs 6 months of prices", js)                             # why some stocks have no RS
         self.assertIn("const x = dvLive(r, dv); if (x.key === 'fail' || x.key === 'off') return;", js)
+
+
+class PatternBoardTests(unittest.TestCase):
+    """2.9.130 (owner, 9 Dec: "tell me where exactly they are"): all Humble / Ziddi stocks at the top of Sectors."""
+
+    def test_board(self):
+        from pathlib import Path
+        js = (Path(__file__).resolve().parents[1] / "intelligence.js").read_text(encoding="utf-8")
+        self.assertIn("return `${patternBoard()}${industryMovers()}${heatMap()}", js)
+        self.assertIn("data-act=\"patboard-all\"", js)
+        self.assertIn("S.open.add('patboard')", js)

@@ -935,3 +935,7 @@ One week, 42 stocks: too small to confirm or reject the 8-year result; it points
 - RS shown as a number on every Darvas row ("RS 74"); 85+ / 90+ coloured. "RS — new listing" when under 6 months of
   prices: rs_ratings needs the 3- and 6-month returns (935 of 5,182 stocks, 135 of them liquid, are new listings).
 - Display only; no rule changed.
+
+## 2.9.130 — "Humble & Ziddi today" list at the top of Records → Sectors (owner, 9 Dec: "tell me where exactly they are")
+- patternBoard(): every stock in darvas.json "patterns", entry today first, then last 3 sessions, then forming; RS
+  strongest first; 8 shown, "Show all". Tap opens the stock. Reference only (no Buy list, no alerts). Display only.
