@@ -2,7 +2,7 @@
   "schemaVersion": "pead-event-v2.1",
   "eventId": "INE0JM501013|2026-09-30",
   "createdAt": "2026-11-05T15:30:26Z",
-  "updatedAt": "2026-12-10T10:27:04Z",
+  "updatedAt": "2026-12-10T10:54:12Z",
   "security": {
     "symbol": "NRL",
     "nseSymbol": "NRL",
@@ -68,7 +68,7 @@
     "reaction_session": {
       "value": "2026-11-13",
       "source": "DERIVED",
-      "fetchedAt": "2026-12-08T10:17:55Z",
+      "fetchedAt": "2026-12-10T10:41:28Z",
       "status": "OK",
       "rank": 10,
       "rawRef": null,
@@ -77,7 +77,7 @@
     "filing_session": {
       "value": "AFTER_CLOSE",
       "source": "DERIVED",
-      "fetchedAt": "2026-12-08T10:17:55Z",
+      "fetchedAt": "2026-12-10T10:41:28Z",
       "status": "OK",
       "rank": 10,
       "rawRef": null,
@@ -410,7 +410,7 @@
     "trailing_pe": {
       "value": 52.53,
       "source": "NSE_QUOTE",
-      "fetchedAt": "2026-12-08T10:18:01Z",
+      "fetchedAt": "2026-12-10T10:41:28Z",
       "status": "OK",
       "rank": 90,
       "rawRef": null,
@@ -536,17 +536,17 @@
   },
   "fetch": {
     "PRICE_HISTORY": {
-      "lastAttempt": "2026-12-08T10:18:00Z",
-      "lastSuccess": "2026-12-08T10:18:00Z",
+      "lastAttempt": "2026-12-10T10:41:28Z",
+      "lastSuccess": "2026-12-10T10:41:28Z",
       "status": "OK",
       "error": null,
       "rawRef": "raw/nse_price/INE0JM501013_2026-09-30/equity_history-01e20651afecbe89.json"
     },
     "YAHOO_FUNDAMENTALS": {
-      "lastAttempt": "2026-12-08T10:18:01Z",
+      "lastAttempt": "2026-12-10T10:41:28Z",
       "lastSuccess": "2026-12-08T10:18:01Z",
-      "status": "OK",
-      "error": null,
+      "status": "FAILED",
+      "error": "Yahoo fundamentals budget exhausted for this run",
       "rawRef": null
     },
     "NSE_INTEGRATED_FILING": {
@@ -557,10 +557,10 @@
       "rawRef": "raw/nse/INE0JM501013_2026-09-30/integrated_filings-884769291ca2a7a4.json"
     },
     "NSE_RESULT_LISTING": {
-      "lastAttempt": "2026-12-08T10:17:53Z",
+      "lastAttempt": "2026-12-10T10:41:27Z",
       "lastSuccess": "2026-12-08T10:17:53Z",
-      "status": "OK",
-      "error": null,
+      "status": "FAILED",
+      "error": "HTTPStatusError: Client error '403 Forbidden' for url 'https://www.nseindia.in/option-chain'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403",
       "rawRef": "raw/nse/INE0JM501013_2026-09-30/integrated_filings-884769291ca2a7a4.json"
     },
     "NSE_XBRL": {
@@ -571,17 +571,17 @@
       "rawRef": "raw/nse_xbrl/INE0JM501013_2026-09-30/xbrl-0ce3d20f44d8242c.xml"
     },
     "NSE_RESULTS_COMPARISON": {
-      "lastAttempt": "2026-12-08T10:17:55Z",
+      "lastAttempt": "2026-12-10T10:41:28Z",
       "lastSuccess": null,
       "status": "FAILED",
-      "error": "no quarterly row for event period",
+      "error": "HTTPStatusError: Client error '403 Forbidden' for url 'https://www.nseindia.in/option-chain'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403",
       "rawRef": "raw/nse/INE0JM501013_2026-09-30/results_comparison-35190a89c6b0c58c.json"
     },
     "EXCHANGE_META": {
-      "lastAttempt": "2026-12-08T10:18:01Z",
+      "lastAttempt": "2026-12-10T10:41:28Z",
       "lastSuccess": "2026-12-08T10:18:01Z",
-      "status": "OK",
-      "error": null,
+      "status": "FAILED",
+      "error": "NSE quote: HTTPStatusError: Client error '403 Forbidden' for url 'https://www.nseindia.in/option-chain'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403",
       "rawRef": null
     },
     "CONCALL": {
@@ -642,13 +642,9 @@
           "Improving now: revenue and profit both up on last quarter."
         ]
       },
-      "relativeStrength": {
-        "indexReturnPct": 1.85,
-        "relativePct": 15.5,
-        "indexAsOf": "2026-12-09"
-      },
+      "relativeStrength": null,
       "hands": {
-        "sessions": 17,
+        "sessions": 18,
         "checks": [
           {
             "key": "held",
@@ -660,7 +656,7 @@
             "key": "volume",
             "label": "Volume on up days",
             "status": "ok",
-            "note": "Up days average 1.9x the volume of down days since the result."
+            "note": "Up days average 2.3x the volume of down days since the result."
           },
           {
             "key": "ema",
@@ -678,7 +674,7 @@
             "key": "closes",
             "label": "Closes in the upper half",
             "status": "bad",
-            "note": "30% of the last 10 sessions closed in the upper half of the day's range (needs 60%)."
+            "note": "40% of the last 10 sessions closed in the upper half of the day's range (needs 60%)."
           },
           {
             "key": "higherLows",
@@ -689,21 +685,15 @@
           {
             "key": "rs",
             "label": "Beats the index",
-            "status": "ok",
-            "note": "+15.5 pp against the NIFTY 500 since the result."
+            "status": "na",
+            "note": "Index data not current."
           }
         ],
-        "passed": 4,
-        "known": 6,
+        "passed": 3,
+        "known": 5,
         "label": "MIXED"
       },
-      "live": {
-        "price": 212.28,
-        "at": "2026-12-10T09:57:21Z",
-        "entry": 175.86,
-        "distancePct": 20.71,
-        "state": "ABOVE_TRIGGER"
-      },
+      "live": null,
       "strength": "STRONG",
       "q1Strength": "STRONG",
       "q1Setup": true,
@@ -714,11 +704,11 @@
       },
       "plan": {
         "signal": "ENTRY_TRIGGERED",
-        "why": "pullback entry triggered on 30 Nov above 175.86; now above the entry. Hold while the close stays above the trail 180.74 (+1R reached).",
+        "why": "pullback entry triggered on 30 Nov above 175.86; now above the entry. Hold while the close stays above the trail 183.50 (+1R reached).",
         "entry": 175.86,
         "sl": 164.59,
         "riskPct": 6.85,
-        "tslSwing": 180.74,
+        "tslSwing": 183.5,
         "tslPosition": 175.86,
         "rNow": 2.39,
         "style": "BREAKOUT",
@@ -761,8 +751,8 @@
       "sector": {
         "sector": "Metals & Mining",
         "stocks": 103,
-        "momentum63dMedian": -11.69,
-        "relativeToMarket": -4.22,
+        "momentum63dMedian": -12.14,
+        "relativeToMarket": -4.59,
         "declared": 43,
         "strongResults": 25,
         "avgReaction": -1.09,
@@ -777,37 +767,37 @@
         "bseGroup": null
       },
       "price": {
-        "ema10": 185.65,
-        "ema21": 180.74,
-        "ema63": 163.09,
-        "ema20": 181.15,
-        "ema50": 168.66,
+        "ema10": 190.45,
+        "ema21": 183.5,
+        "ema63": 164.21,
+        "ema20": 184.01,
+        "ema50": 170.03,
         "stage": {
           "stage": 2,
           "label": "Stage 2",
           "note": "Price above the 50-day, above the 150-day, above a rising 200-day average: an established uptrend.",
-          "sma50": 169.97,
-          "sma150": 122.49,
-          "sma200": 104.88,
+          "sma50": 170.8,
+          "sma150": 122.76,
+          "sma200": 105.08,
           "sma200Rising": true
         },
-        "prev_close": 189.22,
-        "prev_ema10": 181.83,
-        "prev_ema21": 178.54,
-        "ret_5d_pct": 14.19,
-        "d5_from": "2026-12-02",
-        "d21_from": "2026-11-08",
-        "ret_21d_pct": 18.8,
-        "ret_63d_pct": 52.75,
-        "ret_126d_pct": 166.2,
-        "high_52w": 202.82,
+        "prev_close": 202.82,
+        "prev_ema10": 185.63,
+        "prev_ema21": 180.63,
+        "ret_5d_pct": 18.93,
+        "d5_from": "2026-12-03",
+        "d21_from": "2026-11-09",
+        "ret_21d_pct": 25.31,
+        "ret_63d_pct": 59.78,
+        "ret_126d_pct": 178.45,
+        "high_52w": 212.15,
         "low_52w": 46.75,
-        "last_session": "2026-12-09",
-        "atr14": 10.14,
-        "high_52w_hl": 205.0,
+        "last_session": "2026-12-10",
+        "atr14": 10.28,
+        "high_52w_hl": 214.9,
         "hvq": false,
         "hvy": false,
-        "hve": null,
+        "hve": false,
         "hv_label": null,
         "reaction_window_sessions": 1,
         "reaction_close": 172.5,
@@ -815,15 +805,15 @@
         "gap_pct": -1.64,
         "gap_held": true,
         "close_in_range_pct": 69.83,
-        "sessions_since_reaction": 17,
-        "return_since_result_pct": 17.35,
+        "sessions_since_reaction": 18,
+        "return_since_result_pct": 22.74,
         "pre_result_session": "2026-11-12",
-        "post_result_high": 205.0,
+        "post_result_high": 214.9,
         "post_result_low": 166.25,
-        "prev_session_high": 205.0,
-        "day_before_high": 192.0,
+        "prev_session_high": 214.9,
+        "day_before_high": 205.0,
         "reclaimed_prev_high": true,
-        "drawdown_from_post_high_pct": -1.06,
+        "drawdown_from_post_high_pct": -1.28,
         "base_broken": false,
         "fwd_5d_pct": 6.67,
         "fwd_20d_pct": null,
@@ -840,21 +830,21 @@
         "nh52_prior": true,
         "rsi_weekly": {
           "timeframe": "weekly",
-          "rsi": 79.75,
-          "divergence": "BEARISH",
-          "note": "price made a higher high (205.00 on 2026-12 vs 200.00 on 2026-11) but RSI made a lower high (80 vs 83): momentum is fading",
-          "asOf": "2026-12-09"
+          "rsi": 81.37,
+          "divergence": null,
+          "note": "Overbought (RSI above 70).",
+          "asOf": "2026-12-10"
         },
         "pressure": {
           "label": "ACCUMULATION",
           "distributionDays": 5,
-          "accumulationDays": 8,
+          "accumulationDays": 9,
           "sessions": 25,
-          "upDownVolume": 2.25,
-          "lastCloseInRangePct": 85.47,
+          "upDownVolume": 2.81,
+          "lastCloseInRangePct": 81.54,
           "lastDownOnVolume": false,
-          "lastRvol": 3.61,
-          "asOf": "2026-12-09"
+          "lastRvol": 4.19,
+          "asOf": "2026-12-10"
         }
       },
       "deliveryPct": 69.88,
@@ -873,7 +863,7 @@
           {
             "key": "rs",
             "ok": true,
-            "text": "1 month +18.8% vs NIFTY 500 +3.5%"
+            "text": "1 month +25.3% vs NIFTY 500 +3.5%"
           },
           {
             "key": "vol",
@@ -898,7 +888,7 @@
           {
             "key": "nearHigh",
             "ok": true,
-            "text": "1.1% below the 52-week high (edge within 10%)"
+            "text": "5.6% below the 52-week high (edge within 10%)"
           }
         ]
       },
@@ -996,41 +986,46 @@
       "timestamp": "2026-12-08T10:18:00Z",
       "price": 184.74,
       "source": "NSE_PRICE"
+    },
+    {
+      "timestamp": "2026-12-10T10:41:28Z",
+      "price": 212.15,
+      "source": "YAHOO_PRICE"
     }
   ],
   "plus": {
     "price": {
-      "ema10": 185.65,
-      "ema21": 180.74,
-      "ema63": 163.09,
-      "ema20": 181.15,
-      "ema50": 168.66,
+      "ema10": 190.45,
+      "ema21": 183.5,
+      "ema63": 164.21,
+      "ema20": 184.01,
+      "ema50": 170.03,
       "stage": {
         "stage": 2,
         "label": "Stage 2",
         "note": "Price above the 50-day, above the 150-day, above a rising 200-day average: an established uptrend.",
-        "sma50": 169.97,
-        "sma150": 122.49,
-        "sma200": 104.88,
+        "sma50": 170.8,
+        "sma150": 122.76,
+        "sma200": 105.08,
         "sma200Rising": true
       },
-      "prev_close": 189.22,
-      "prev_ema10": 181.83,
-      "prev_ema21": 178.54,
-      "ret_5d_pct": 14.19,
-      "d5_from": "2026-12-02",
-      "d21_from": "2026-11-08",
-      "ret_21d_pct": 18.8,
-      "ret_63d_pct": 52.75,
-      "ret_126d_pct": 166.2,
-      "high_52w": 202.82,
+      "prev_close": 202.82,
+      "prev_ema10": 185.63,
+      "prev_ema21": 180.63,
+      "ret_5d_pct": 18.93,
+      "d5_from": "2026-12-03",
+      "d21_from": "2026-11-09",
+      "ret_21d_pct": 25.31,
+      "ret_63d_pct": 59.78,
+      "ret_126d_pct": 178.45,
+      "high_52w": 212.15,
       "low_52w": 46.75,
-      "last_session": "2026-12-09",
-      "atr14": 10.14,
-      "high_52w_hl": 205.0,
+      "last_session": "2026-12-10",
+      "atr14": 10.28,
+      "high_52w_hl": 214.9,
       "hvq": false,
       "hvy": false,
-      "hve": null,
+      "hve": false,
       "hv_label": null,
       "reaction_window_sessions": 1,
       "reaction_close": 172.5,
@@ -1038,21 +1033,21 @@
       "gap_pct": -1.64,
       "gap_held": true,
       "close_in_range_pct": 69.83,
-      "sessions_since_reaction": 17,
-      "return_since_result_pct": 17.35,
+      "sessions_since_reaction": 18,
+      "return_since_result_pct": 22.74,
       "pre_result_session": "2026-11-12",
-      "post_result_high": 205.0,
+      "post_result_high": 214.9,
       "post_result_low": 166.25,
-      "prev_session_high": 205.0,
-      "day_before_high": 192.0,
+      "prev_session_high": 214.9,
+      "day_before_high": 205.0,
       "reclaimed_prev_high": true,
-      "drawdown_from_post_high_pct": -1.06,
+      "drawdown_from_post_high_pct": -1.28,
       "base_broken": false,
       "fwd_5d_pct": 6.67,
       "fwd_20d_pct": null,
       "fwd_60d_pct": null,
       "hands": {
-        "sessions": 17,
+        "sessions": 18,
         "checks": [
           {
             "key": "held",
@@ -1064,7 +1059,7 @@
             "key": "volume",
             "label": "Volume on up days",
             "status": "ok",
-            "note": "Up days average 1.9x the volume of down days since the result."
+            "note": "Up days average 2.3x the volume of down days since the result."
           },
           {
             "key": "ema",
@@ -1082,7 +1077,7 @@
             "key": "closes",
             "label": "Closes in the upper half",
             "status": "bad",
-            "note": "30% of the last 10 sessions closed in the upper half of the day's range (needs 60%)."
+            "note": "40% of the last 10 sessions closed in the upper half of the day's range (needs 60%)."
           },
           {
             "key": "higherLows",
@@ -1107,26 +1102,26 @@
       "nh52_prior": true,
       "rsi_weekly": {
         "timeframe": "weekly",
-        "rsi": 79.75,
-        "divergence": "BEARISH",
-        "note": "price made a higher high (205.00 on 2026-12 vs 200.00 on 2026-11) but RSI made a lower high (80 vs 83): momentum is fading",
-        "asOf": "2026-12-09"
+        "rsi": 81.37,
+        "divergence": null,
+        "note": "Overbought (RSI above 70).",
+        "asOf": "2026-12-10"
       },
       "pressure": {
         "label": "ACCUMULATION",
         "distributionDays": 5,
-        "accumulationDays": 8,
+        "accumulationDays": 9,
         "sessions": 25,
-        "upDownVolume": 2.25,
-        "lastCloseInRangePct": 85.47,
+        "upDownVolume": 2.81,
+        "lastCloseInRangePct": 81.54,
         "lastDownOnVolume": false,
-        "lastRvol": 3.61,
-        "asOf": "2026-12-09"
+        "lastRvol": 4.19,
+        "asOf": "2026-12-10"
       }
     },
     "chart": {
       "from": "2026-08-21",
-      "to": "2026-12-09",
+      "to": "2026-12-10",
       "close": [
         117.66,
         120.01,
@@ -1181,7 +1176,6 @@
         170.09,
         167.18,
         166.88,
-        170.72,
         169.3,
         171.75,
         172.84,
@@ -1202,7 +1196,8 @@
         178.01,
         184.74,
         189.22,
-        202.82
+        202.82,
+        212.15
       ],
       "ema21": [
         111.98,
@@ -1258,30 +1253,30 @@
         160.7,
         161.29,
         161.8,
-        162.61,
-        163.22,
-        163.99,
-        164.8,
-        165.5,
-        166.49,
-        168.72,
-        171.27,
-        172.79,
-        173.84,
-        174.5,
-        175.01,
-        175.09,
-        174.82,
-        175.58,
-        176.32,
-        176.44,
-        176.61,
-        176.74,
-        177.47,
-        178.54,
-        180.74
+        162.48,
+        163.32,
+        164.19,
+        164.95,
+        165.99,
+        168.26,
+        170.86,
+        172.41,
+        173.5,
+        174.19,
+        174.73,
+        174.83,
+        174.58,
+        175.37,
+        176.13,
+        176.26,
+        176.45,
+        176.59,
+        177.33,
+        178.42,
+        180.63,
+        183.5
       ],
-      "reactionIndex": 57,
+      "reactionIndex": 56,
       "volume": [
         47883,
         96266,
@@ -1336,7 +1331,6 @@
         59038,
         49937,
         24423,
-        10642,
         36399,
         126872,
         30615,
@@ -1357,7 +1351,8 @@
         126855,
         298283,
         118284,
-        524203
+        524203,
+        710728
       ],
       "days": [
         0,
@@ -1413,7 +1408,6 @@
         75,
         76,
         77,
-        79,
         80,
         82,
         83,
@@ -1434,21 +1428,15 @@
         105,
         108,
         109,
-        110
+        110,
+        111
       ]
     },
-    "priceSource": "NSE_PRICE",
-    "computedAt": "2026-12-09T13:03:46Z",
-    "replayedFromRaw": true,
+    "priceSource": "YAHOO_PRICE",
+    "computedAt": "2026-12-10T10:41:28Z",
     "plusVersion": "2.9.48",
     "corporateActions": null,
-    "eodRev": "2.9.107",
-    "eod": {
-      "appended": 2,
-      "filled": 0
-    },
-    "eodTried": "2026-12-09+2026-11-08",
-    "eodProv": false
+    "eodRev": "2.9.107"
   },
   "nseResultListing": {
     "fetchedAt": "2026-12-08T10:17:53Z",
@@ -1579,7 +1567,7 @@
       "xbrlUrl": "https://nsearchives.nseindia.com/corporate/xbrl/INTEGRATED_FILING_INDAS_1756811_12112026065256_WEB.xml",
       "headline": "Integrated Filing - Financials Standalone Original",
       "rawRef": "raw/nse/INE0JM501013_2026-09-30/integrated_filings-4e7fe291658904f4.json",
-      "seenAt": "2026-12-10T10:25:06Z"
+      "seenAt": "2026-12-10T10:47:51Z"
     },
     {
       "source": "NSE_INTEGRATED_FILING",
@@ -1591,7 +1579,7 @@
       "xbrlUrl": "https://nsearchives.nseindia.in/corporate/xbrl/INTEGRATED_FILING_INDAS_1756811_12112026065256_WEB.xml",
       "headline": "Integrated Filing - Financials Standalone Original",
       "rawRef": "raw/nse/INE0JM501013_2026-09-30/integrated_filings-884769291ca2a7a4.json",
-      "seenAt": "2026-12-10T10:25:06Z"
+      "seenAt": "2026-12-10T10:47:51Z"
     },
     {
       "source": "NSE_INTEGRATED_FILING",
@@ -1603,7 +1591,7 @@
       "xbrlUrl": "https://nsearchives.nseindia.com/corporate/xbrl/INTEGRATED_FILING_INDAS_1756817_12112026065700_WEB.xml",
       "headline": "Integrated Filing - Financials Consolidated Original",
       "rawRef": "raw/nse/INE0JM501013_2026-09-30/integrated_filings-4e7fe291658904f4.json",
-      "seenAt": "2026-12-10T10:25:06Z"
+      "seenAt": "2026-12-10T10:47:51Z"
     },
     {
       "source": "NSE_INTEGRATED_FILING",
@@ -1615,7 +1603,7 @@
       "xbrlUrl": "https://nsearchives.nseindia.in/corporate/xbrl/INTEGRATED_FILING_INDAS_1756817_12112026065700_WEB.xml",
       "headline": "Integrated Filing - Financials Consolidated Original",
       "rawRef": "raw/nse/INE0JM501013_2026-09-30/integrated_filings-884769291ca2a7a4.json",
-      "seenAt": "2026-12-10T10:25:06Z"
+      "seenAt": "2026-12-10T10:47:51Z"
     }
   ],
   "lateDeclaredAt": "2026-11-12T15:04:44Z",
@@ -1844,7 +1832,7 @@
     }
   },
   "financialIntegrity": {
-    "checkedAt": "2026-12-10T10:25:06Z",
+    "checkedAt": "2026-12-10T10:47:51Z",
     "snapshotsConsidered": 1,
     "status": "VERIFIED",
     "issues": [],
