@@ -8899,7 +8899,7 @@ def event_nse_frame(event: dict[str, Any], days: list[dict[str, Any]], raw_root:
 
 DARVAS_PATH = MASTER_DIR / "darvas.json"
 HEAT_LOG_PATH = Path("master/heat_log.json")    # 2.9.133 industries heating up: every spark with its peers
-DARVAS_REV = "2.9.133"  # a new rev re-runs the scan on the same close (2.9.89: rules v2; 2.9.96: next-session zone;
+DARVAS_REV = "2.9.135"  # a new rev re-runs the scan on the same close (2.9.89: rules v2; 2.9.96: next-session zone;
                         # 2.9.105: the early-entry paper tests; 2.9.109: market gauge and tomorrow's buy board;
                         # 2.9.112: evidence score; 2.9.127: Humble / Ziddi patterns)
 EARLY_PATH = MASTER_DIR / "early_log.json"

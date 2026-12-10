@@ -7205,3 +7205,17 @@ class FilingTextTests(unittest.TestCase):
         self.assertEqual(pv._filing_url_variants("https://nsearchives.nseindia.in/c/x.pdf")[1],
                          "https://nsearchives.nseindia.com/c/x.pdf")
         self.assertEqual(pv.pdf_to_text(b"%PDF-1.4 garbage"), "")
+
+
+class DarvasZone25Tests(unittest.TestCase):
+    """2.9.135 (owner, 10 Dec 2026: change the 10 EMA zone from 2% to 2.5%)."""
+
+    def test_zone(self):
+        import pead_plus as pp
+        self.assertEqual(pp.DARVAS_ZONE_PCT, 2.5)
+        # a close 2.3% above the 10 EMA, touched, upper half, risk inside 5%: allowed now (was refused at 2%)
+        r = pp.darvas_v2_setup(100.0, 99.0, 95.0, 90.0, 110.0, 101.0, 102.6, 100.5, 102.3, True, True)
+        self.assertTrue(r["ok"], r)
+        r = pp.darvas_v2_setup(100.0, 99.0, 95.0, 90.0, 110.0, 101.0, 103.2, 100.5, 103.0, True, True)
+        self.assertFalse(r["ok"])
+        self.assertIn("3.0% above the 10 EMA (max 2.5%)", r["why"])

@@ -989,3 +989,11 @@ Sizing, one account 2019-26 (CAGR / worst fall / 2024-26): Darvas RS 85+ only: n
 - The news checks' sandbox cannot reach nsearchives.nseindia.in / bseindia.com (proxy 403), so filing PDFs were never read (the DYNAMATECH ransomware notice of 9 Dec 22:37 came from a third-party summary). GitHub's runner can reach them.
 - refresh_filing_texts (end of refresh_holdings_watch, every engine run): for open trades only, each non-routine filing PDF (holding_filings) is downloaded (fetch_filing_pdf: NSE .in / .com host variants, BSE AttachLive), turned into text (pdf_to_text: pypdf, else pdftotext; '' for a scanned PDF) and saved as master/filing_text/<SYMBOL>/<attachment>.txt with a header (symbol, filed, kind, headline, source URL); text cut at FILING_TEXT_MAX_CHARS 20,000. holdings_watch symbols[SYM].texts keeps {status OK | NO_TEXT | FAILED, file, chars, tries}; filing rows get textStatus / textFile. At most FILING_TEXT_MAX_PER_RUN 12 downloads a run, FILING_TEXT_MAX_TRIES 3 per file; texts older than 45 days and folders of symbols no longer held are deleted. scan.yml installs pypdf.
 - The morning / evening news checks read master/filing_text/ for a filing's content. Scanned PDFs (NO_TEXT) are still unread (no OCR). Display / news only; no rule changed. Tests: FilingTextTests.
+
+## 2.9.135 — RULE CHANGE (owner, 10 Dec 2026 9:34 am): Darvas 10 EMA zone 2% -> 2.5%
+- Owner's decision, ahead of the February review (Ather 9 Dec closed 2.1% above the 10 EMA; it also closed in the lower
+  half with 5.3% risk, so 2.5% alone would not have made it a buy - told the owner).
+- pead_plus.DARVAS_ZONE_PCT = 2.5: the touch (low within 2.5% of the 10 EMA), the max distance above it, the watch-list
+  lower bound and the next-session zone. The 3 pm list and 3:15 check use the same function. DARVAS_REV 2.9.135.
+- Engine backtest (s8/zone_test.py, engine cost 0.25%): 2% -> 2.5%: 2019-23 +0.26R n=370 -> +0.30R n=403;
+  2024-26 +0.17R n=277 -> +0.17R n=300; RS 85+ 2024-26 +0.50R n=56 -> +0.48R n=59. About 8% more trades, same quality.

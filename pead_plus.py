@@ -2891,7 +2891,7 @@ def closed_summary(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
 # daily prices, so no Chartink, TradingView or laptop is needed.
 # ---------------------------------------------------------------------------
 DARVAS_KEEP_SESSIONS = 8        # a screener hit stays on the radar this many sessions
-DARVAS_ZONE_PCT = 2.0           # 10 EMA zone: within 2%
+DARVAS_ZONE_PCT = 2.5           # 10 EMA zone: within 2.5% (owner, 10 Dec 2026: was 2%)
 DARVAS_MAX_RISK_PCT = 5.0       # entry only when PDH-to-stop risk is at most 5%
 DARVAS_MIN_MCAP_CR = 1000.0
 
@@ -4884,8 +4884,8 @@ def darvas_no_entry(row: dict[str, Any]) -> list[str]:
 # costs, positive in both halves):
 #   setup  = a 4% screen hit within DARVAS_KEEP_SESSIONS sessions; Stage 2 as before (above
 #            the 50-day, 50-day above the 200-day when known); close >= 20 EMA; the day's low
-#            touches the 10 EMA (within 2%); closes in the upper half, at or above the 10 EMA
-#            and at most 2% above it; within 15% of the 52-week high; NIFTY 500 above its
+#            touches the 10 EMA (within 2.5%; 2% until 10 Dec 2026); closes in the upper half, at or above the 10 EMA
+#            and at most 2.5% above it; within 15% of the 52-week high; NIFTY 500 above its
 #            50 EMA. Buy at the close (3:15-3:25 pm) of that day.
 #   stop   = the lower of the candle's low (-0.2%) and the 20 EMA -1%; risk at most 5%.
 #   exits  = sell half when the price reaches +2R; the rest keeps the stop until a close at
@@ -4917,7 +4917,7 @@ def darvas_v2_setup(e10: float, e20: float, s50: float | None, s200: float | Non
     if c < e10:
         why.append("closed below the 10 EMA")
     elif dist is not None and dist > DARVAS_ZONE_PCT:
-        why.append(f"{dist:.1f}% above the 10 EMA (max {DARVAS_ZONE_PCT:.0f}%)")
+        why.append(f"{dist:.1f}% above the 10 EMA (max {DARVAS_ZONE_PCT:g}%)")
     hi = max(x for x in (hi250, h) if x is not None)
     if c < hi * (1 - DARVAS_NEAR_HIGH_PCT / 100):
         why.append(f"more than {DARVAS_NEAR_HIGH_PCT:.0f}% below the 52-week high")
