@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.134"
+ENGINE_VERSION = "2.9.135"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -6446,6 +6446,153 @@ def _yahoo_news_multi(queries: Any = (), tickers: Any = (), count: int = 6) -> l
     return pead_plus.balanced_news(per_source, count)
 
 
+# 2.9.135: text of the exchange filings of open trades, saved in the repo so the
+# morning / evening news checks can read what a filing says (their sandbox cannot
+# reach nsearchives / bseindia; GitHub's runner can).
+FILING_TEXT_DIR = MASTER_DIR / "filing_text"
+FILING_TEXT_MAX_PER_RUN = 12          # PDFs downloaded a run
+FILING_TEXT_MAX_CHARS = 20000         # text kept per filing (the start of the document)
+FILING_PDF_MAX_BYTES = 15_000_000
+FILING_TEXT_KEEP_DAYS = 45
+FILING_TEXT_MAX_TRIES = 3
+
+
+def filing_doc_name(url: str | None) -> str | None:
+    """Safe file name for a filing's text, from the attachment's own name."""
+    if not url:
+        return None
+    base = str(url).split("?")[0].rstrip("/").rsplit("/", 1)[-1]
+    base = re.sub(r"[^A-Za-z0-9._-]", "_", base)[:120]
+    if not base or base in {"null", "None"} or "." not in base:
+        return None
+    return re.sub(r"\.pdf$", "", base, flags=re.I) + ".txt"
+
+
+def _filing_url_variants(url: str) -> list[str]:
+    out = [url]
+    for a, b in (("nseindia.in/", "nseindia.com/"), ("nseindia.com/", "nseindia.in/")):
+        if a in url:
+            out.append(url.replace(a, b))
+    return out
+
+
+def fetch_filing_pdf(url: str) -> bytes:
+    """Download a filing PDF (NSE archive host variants tried in turn)."""
+    last: Exception | None = None
+    for u in _filing_url_variants(url):
+        try:
+            ref = "https://www.bseindia.com/" if "bseindia" in u else "https://www.nseindia.com/"
+            resp = requests.get(u, headers={"User-Agent": EOD_UA, "Accept": "application/pdf,*/*",
+                                            "Referer": ref}, timeout=45)
+            resp.raise_for_status()
+            data = resp.content
+            if len(data) > FILING_PDF_MAX_BYTES:
+                raise ValueError(f"PDF too large ({len(data)} bytes)")
+            if not data.lstrip()[:5].startswith(b"%PDF"):
+                raise ValueError("not a PDF")
+            return data
+        except Exception as exc:
+            last = exc
+    raise last or ValueError("no URL")
+
+
+def pdf_to_text(data: bytes) -> str:
+    """Text of a PDF: pypdf, else poppler's pdftotext. '' for a scanned PDF (no text layer)."""
+    text = ""
+    try:
+        import io
+        from pypdf import PdfReader
+        reader = PdfReader(io.BytesIO(data))
+        parts = []
+        for page in reader.pages[:40]:
+            try:
+                parts.append(page.extract_text() or "")
+            except Exception:
+                continue
+        text = "\n".join(parts)
+    except Exception:
+        text = ""
+    if len(text.strip()) < 40:
+        try:
+            import subprocess
+            r = subprocess.run(["pdftotext", "-layout", "-l", "40", "-", "-"], input=data,
+                               capture_output=True, timeout=60)
+            if r.returncode == 0:
+                text = r.stdout.decode("utf-8", "replace")
+        except Exception:
+            pass
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n\s*\n+", "\n\n", text).strip()
+    return text if len(text) >= 40 else ""
+
+
+def refresh_filing_texts(cache: dict[str, Any], held: set[str], fetch=None, now: datetime | None = None) -> dict[str, int]:
+    """Save the text of each open trade's (non-routine) filings to
+    master/filing_text/<SYMBOL>/<attachment>.txt, record it in
+    holdings_watch symbols[SYM].texts {name: {status OK|NO_TEXT|FAILED, file, chars, at, tries}}
+    and on the filing row (textFile / textStatus). Symbols no longer held and texts
+    older than FILING_TEXT_KEEP_DAYS are removed. A failed download is retried on
+    later runs, at most FILING_TEXT_MAX_TRIES times."""
+    fetch = fetch or fetch_filing_pdf
+    now = now or now_ist()
+    stats = {"saved": 0, "noText": 0, "failed": 0, "removed": 0}
+    budget = FILING_TEXT_MAX_PER_RUN
+    cutoff = (now - timedelta(days=FILING_TEXT_KEEP_DAYS)).isoformat()
+    for sym, w in (cache.get("symbols") or {}).items():
+        if sym not in held:
+            continue
+        texts = w.setdefault("texts", {})
+        for f in w.get("filings") or []:
+            name = filing_doc_name(f.get("url"))
+            if not name:
+                continue
+            rec = texts.get(name) or {}
+            if rec.get("status") in ("OK", "NO_TEXT") or int(rec.get("tries") or 0) >= FILING_TEXT_MAX_TRIES:
+                pass
+            elif budget > 0:
+                budget -= 1
+                rec = {"tries": int(rec.get("tries") or 0) + 1, "at": now.isoformat(timespec="seconds"),
+                       "filedAt": f.get("at"), "kind": f.get("kind"), "url": f.get("url")}
+                try:
+                    text = pdf_to_text(fetch(f["url"]))
+                    if text:
+                        path = FILING_TEXT_DIR / sym / name
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        cut = text[:FILING_TEXT_MAX_CHARS]
+                        head = (f"Symbol: {sym}\nFiled: {f.get('at')}\nKind: {f.get('kind')}\n"
+                                f"Headline: {f.get('text')}\nSource: {f.get('url')}\n"
+                                f"Characters: {len(text)}{' (cut to ' + str(FILING_TEXT_MAX_CHARS) + ')' if len(text) > len(cut) else ''}\n\n")
+                        path.write_text(head + cut, encoding="utf-8")
+                        rec.update(status="OK", file=str(path.relative_to(MASTER_DIR.parent)), chars=len(text))
+                        stats["saved"] += 1
+                    else:
+                        rec["status"] = "NO_TEXT"          # scanned image, no text layer
+                        stats["noText"] += 1
+                except Exception as exc:
+                    rec.update(status="FAILED", error=f"{type(exc).__name__}: {str(exc)[:80]}")
+                    stats["failed"] += 1
+                texts[name] = rec
+            if rec.get("status"):
+                f["textStatus"] = rec["status"]
+                if rec.get("file"):
+                    f["textFile"] = rec["file"]
+        for name in list(texts):
+            if str(texts[name].get("filedAt") or texts[name].get("at") or "") < cutoff:
+                fp = FILING_TEXT_DIR / sym / name
+                if fp.exists():
+                    fp.unlink()
+                    stats["removed"] += 1
+                del texts[name]
+    if FILING_TEXT_DIR.exists():
+        for d in FILING_TEXT_DIR.iterdir():
+            if d.is_dir() and d.name not in held:
+                for fp in d.glob("*"):
+                    fp.unlink()
+                    stats["removed"] += 1
+                d.rmdir()
+    return stats
+
+
 def refresh_holdings_watch(store: EventStore, ctx: SourceContext) -> dict[str, Any]:
     """2.9.15: for the owner's open trades only - exchange filings (orders,
     deals, insider / pledge, legal, management), NSE bulk / block / short-
@@ -6603,6 +6750,10 @@ def refresh_holdings_watch(store: EventStore, ctx: SourceContext) -> dict[str, A
         except Exception as exc:
             print(f"Global markets skipped: {type(exc).__name__}: {exc}")
     cache["symbols"] = {k: v for k, v in syms.items() if k in held}
+    try:
+        print(f"Filing texts: {refresh_filing_texts(cache, held)}")   # 2.9.135
+    except Exception as exc:
+        print(f"Filing texts skipped: {type(exc).__name__}: {exc}")
     if NEWS_SOURCE_COUNTS:
         cache["newsSources"] = dict(NEWS_SOURCE_COUNTS)     # what each headline source returned last time
     cache["updatedAt"] = iso_now()

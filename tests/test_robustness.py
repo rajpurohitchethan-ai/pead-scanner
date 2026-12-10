@@ -7124,3 +7124,84 @@ class HeatDarvasOnlyTests(unittest.TestCase):
         self.assertIn("x.kind === 'Darvas pullback' || (x.kind === 'Darvas breakout' && x.c !== 'bad')", js)
         self.assertIn("Heating industries: Darvas stocks to watch", js)
         self.assertIn("if (!p.spark && r && r.watch && !L.some(x => x.p.symbol === p.symbol)) L.push({ p, h, r });", js)
+
+
+class FilingTextTests(unittest.TestCase):
+    """2.9.135: filing PDFs of open trades saved as text for the news checks."""
+
+    def _pdf(self, text):
+        # minimal one-page PDF with a text layer
+        stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode()
+        objs = [b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+                b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
+                b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+        out, offs = b"%PDF-1.4\n", []
+        for i, o in enumerate(objs, 1):
+            offs.append(len(out))
+            out += f"{i} 0 obj\n".encode() + o + b"\nendobj\n"
+        x = len(out)
+        out += f"xref\n0 {len(objs)+1}\n0000000000 65535 f \n".encode()
+        out += b"".join(f"{o:010d} 00000 n \n".encode() for o in offs)
+        out += f"trailer << /Size {len(objs)+1} /Root 1 0 R >>\nstartxref\n{x}\n%%EOF".encode()
+        return out
+
+    def test_saves_text_retries_and_prunes(self):
+        import tempfile, pead_v2 as pv
+        from pathlib import Path
+        from datetime import datetime
+        tmp = Path(tempfile.mkdtemp())
+        old_dir, old_master = pv.FILING_TEXT_DIR, pv.MASTER_DIR
+        pv.MASTER_DIR, pv.FILING_TEXT_DIR = tmp / "master", tmp / "master" / "filing_text"
+        try:
+            (pv.FILING_TEXT_DIR / "SOLD").mkdir(parents=True)
+            (pv.FILING_TEXT_DIR / "SOLD" / "x.txt").write_text("old")
+            good = "https://nsearchives.nseindia.in/corporate/DYN_Cyber_Incident.pdf"
+            bad = "https://nsearchives.nseindia.in/corporate/DYN_Other.pdf"
+            cache = {"symbols": {"DYN": {"filings": [
+                {"at": "2026-12-09T22:37:23+05:30", "kind": "OTHER", "text": "Cyber incident", "url": good},
+                {"at": "2026-12-08T10:00:00+05:30", "kind": "ORDER", "text": "Order", "url": bad},
+                {"at": "2026-12-08T10:00:00+05:30", "kind": "ORDER", "text": "No file", "url": "https://x/corporate/null"}]}}}
+            calls = []
+            def fetch(url):
+                calls.append(url)
+                if url == bad:
+                    raise ConnectionError("blocked")
+                return self._pdf("Ransomware attack on certain IT assets; operations continue without disruption.")
+            now = datetime(2026, 12, 10, 8, 0, tzinfo=pv.IST)
+            st = pv.refresh_filing_texts(cache, {"DYN"}, fetch=fetch, now=now)
+            self.assertEqual((st["saved"], st["failed"]), (1, 1))
+            self.assertFalse((pv.FILING_TEXT_DIR / "SOLD").exists())          # no longer held
+            f0 = cache["symbols"]["DYN"]["filings"][0]
+            self.assertEqual(f0["textStatus"], "OK")
+            body = (tmp / f0["textFile"]).read_text()
+            self.assertIn("Ransomware attack", body)
+            self.assertIn("Source: " + good, body)
+            # filings list rebuilt by the next watch refresh: the index restores the marks, no re-download
+            cache["symbols"]["DYN"]["filings"] = [dict(r) for r in cache["symbols"]["DYN"]["filings"]]
+            for r in cache["symbols"]["DYN"]["filings"]:
+                r.pop("textStatus", None); r.pop("textFile", None)
+            calls.clear()
+            pv.refresh_filing_texts(cache, {"DYN"}, fetch=fetch, now=now)
+            self.assertEqual(calls, [bad])                                     # only the failed one retried
+            self.assertEqual(cache["symbols"]["DYN"]["filings"][0]["textStatus"], "OK")
+            for _ in range(3):
+                pv.refresh_filing_texts(cache, {"DYN"}, fetch=fetch, now=now)
+            self.assertEqual(cache["symbols"]["DYN"]["texts"]["DYN_Other.txt"]["tries"], pv.FILING_TEXT_MAX_TRIES)
+            # 45 days later the text is removed
+            later = datetime(2027, 2, 1, 8, 0, tzinfo=pv.IST)
+            cache["symbols"]["DYN"]["filings"] = []
+            pv.refresh_filing_texts(cache, {"DYN"}, fetch=fetch, now=later)
+            self.assertEqual(cache["symbols"]["DYN"]["texts"], {})
+            self.assertFalse((tmp / f0["textFile"]).exists())
+        finally:
+            pv.FILING_TEXT_DIR, pv.MASTER_DIR = old_dir, old_master
+
+    def test_doc_name_and_hosts(self):
+        import pead_v2 as pv
+        self.assertEqual(pv.filing_doc_name("https://nsearchives.nseindia.in/corporate/A B(1).pdf"), "A_B_1_.txt")
+        self.assertIsNone(pv.filing_doc_name("https://nsearchives.nseindia.in/corporate/null"))
+        self.assertEqual(pv._filing_url_variants("https://nsearchives.nseindia.in/c/x.pdf")[1],
+                         "https://nsearchives.nseindia.com/c/x.pdf")
+        self.assertEqual(pv.pdf_to_text(b"%PDF-1.4 garbage"), "")

@@ -984,3 +984,8 @@ Sizing, one account 2019-26 (CAGR / worst fall / 2024-26): Darvas RS 85+ only: n
 - Sectors cards list only peers on the Darvas watch list or with a live (not failed) 4% day; others are counted.
 - Today: "Heating industries: Darvas stocks to watch", one line per Darvas-watch peer in a heating industry, RS
   strongest first (max 8): live status, the spark, distance from the 10 EMA, zone and stop. Display only.
+
+2.9.135 (owner, 10 Dec 2026: "what can we install so that you can open pdf" -> "Go for it")
+- The news checks' sandbox cannot reach nsearchives.nseindia.in / bseindia.com (proxy 403), so filing PDFs were never read (the DYNAMATECH ransomware notice of 9 Dec 22:37 came from a third-party summary). GitHub's runner can reach them.
+- refresh_filing_texts (end of refresh_holdings_watch, every engine run): for open trades only, each non-routine filing PDF (holding_filings) is downloaded (fetch_filing_pdf: NSE .in / .com host variants, BSE AttachLive), turned into text (pdf_to_text: pypdf, else pdftotext; '' for a scanned PDF) and saved as master/filing_text/<SYMBOL>/<attachment>.txt with a header (symbol, filed, kind, headline, source URL); text cut at FILING_TEXT_MAX_CHARS 20,000. holdings_watch symbols[SYM].texts keeps {status OK | NO_TEXT | FAILED, file, chars, tries}; filing rows get textStatus / textFile. At most FILING_TEXT_MAX_PER_RUN 12 downloads a run, FILING_TEXT_MAX_TRIES 3 per file; texts older than 45 days and folders of symbols no longer held are deleted. scan.yml installs pypdf.
+- The morning / evening news checks read master/filing_text/ for a filing's content. Scanned PDFs (NO_TEXT) are still unread (no OCR). Display / news only; no rule changed. Tests: FilingTextTests.
