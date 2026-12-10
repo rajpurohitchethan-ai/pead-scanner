@@ -1014,3 +1014,7 @@ Sizing, one account 2019-26 (CAGR / worst fall / 2024-26): Darvas RS 85+ only: n
   version, engine only): tolerant regex reader for RSS item / Atom entry (CDATA, stray '&', BOM, HTML around), News
   timeout 20 s, and when a feed answers 200 with 0 items its content-type and first 160 characters go into
   policy.json "feeds" to fix the reader.
+
+## 2.9.137 — Policy feeds confirmed working; headlines grouped by theme
+- First run after the tolerant reader: PIB 20, RBI 10, SEBI 30, News 100 items; 87 matched (83 trade: EU FTA signing 16 Dec, US deal talk).
+- One big story repeats in dozens of headlines, so the page now shows one card per theme (count, theme note, top 3 headlines in Sectors / 1 on Today, RS 90+ stocks once) instead of one card per headline.

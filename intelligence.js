@@ -1736,22 +1736,29 @@
     const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
     const ago = d => Math.round((Date.parse(today) - Date.parse(d)) / 864e5);
     const ev = (P_.events || []).filter(e => full || ago(e.date) >= -14);
-    const rows = (P_.rows || []).filter(r => full ? ago(r.date) <= 21 : ago(r.date) <= 3).slice(0, full ? 30 : 4);
-    if (!ev.length && !rows.length) return '';
+    const rows = (P_.rows || []).filter(r => full ? ago(r.date) <= 21 : ago(r.date) <= 3);
+    const G = [];          // one card per theme (a big story repeats in dozens of headlines), newest theme first
+    rows.forEach(r => { const k = (r.themes || [])[0]; if (!k) return; let g = G.find(x => x.k === k);
+      if (!g) { g = { k, rows: [] }; G.push(g); } g.rows.push(r); });
+    const groups = G.slice(0, full ? 12 : 3);
+    if (!ev.length && !groups.length) return '';
     const IT = {}; (S.data.items || []).forEach(it => { if (!(it.symbol in IT)) IT[it.symbol] = it; });
     const watch = keys => { const seen = new Set(), l = [];
       keys.forEach(k => ((P_.stocks || {})[k] || []).forEach(sym => { if (!seen.has(sym) && IT[sym]) { seen.add(sym); l.push(sym); } }));
       l.sort((a, b) => (patternTags(IT[b]).length ? 1 : 0) - (patternTags(IT[a]).length ? 1 : 0) || (rsOf(b) ?? 0) - (rsOf(a) ?? 0));
       return l.slice(0, full ? 6 : 4).map(sym => { const t = patternTags(IT[sym]);
         return `<span class="pol-stk" role="button" tabindex="0" data-act="open-stock" data-sym="${esc(sym)}"><b>${esc(sym)}</b>${rsBadge(sym, true)}${t.length ? ` <span class="tag ${t[0].c}">${esc(t[0].short)}</span>` : ''}</span>`; }).join(''); };
+    const head = r => `<div class="pol-h">${r.link ? `<a href="${esc(r.link)}" target="_blank" rel="noopener">${esc(r.title)}</a>` : esc(r.title)}</div>
+        <div class="meta">${esc(r.source || '')} · ${dt(r.date)}</div>`;
     return `<h${full ? 2 : 3} class="${full ? 'day' : ''}">Policy news &amp; events</h${full ? 2 : 3}>
       <p class="meta">Where to look, not a buy: a headline points at industries; buy only when one of their stocks gives your normal setup (Darvas pullback or PEAD). Every headline is logged to check in February whether this helps.</p>
       ${ev.length ? `<div class="heat-card"><div class="heat-h"><b>Coming up</b></div>${ev.map(e => `<div class="pol-ev"><b class="n">${dt(e.date)}</b> ${esc(e.label)}${e.confirmed ? '' : ' <span class="tag">expected</span>'}${(e.themes || []).length ? ` <span class="meta">· ${e.themes.map(k => esc((TH[k] || {}).label || k)).join(', ')}</span>` : ''}</div>`).join('')}</div>` : ''}
-      ${rows.map(r => `<div class="heat-card"><div class="pol-h">${r.link ? `<a href="${esc(r.link)}" target="_blank" rel="noopener">${esc(r.title)}</a>` : esc(r.title)}</div>
-        <div class="meta">${esc(r.source || '')} · ${dt(r.date)} · ${r.themes.map(k => `<span class="tag">${esc((TH[k] || {}).label || k)}</span>`).join(' ')}</div>
-        ${r.themes.map(k => TH[k] && TH[k].note ? `<div class="meta">${esc(TH[k].note)}</div>` : '').join('')}
-        <div class="pol-stks"><span class="meta">RS 90+ to watch:</span> ${watch(r.themes) || '<span class="meta">none liquid now</span>'}</div></div>`).join('')}
-      ${!rows.length ? `<p class="meta">No policy headline matched a theme ${full ? 'in the last 21 days' : 'in the last 3 days'}${P_.feeds ? '' : ' (the news scan starts with the next data run)'}.</p>` : ''}`;
+      ${groups.map(g => { const T = TH[g.k] || {}, n = g.rows.length, show = g.rows.slice(0, full ? 3 : 1);
+        return `<div class="heat-card"><div class="heat-h"><b>${esc(T.label || g.k)}</b> <span class="meta">· ${n} headline${n > 1 ? 's' : ''} ${full ? 'in 21 days' : 'in 3 days'}</span></div>
+        ${T.note ? `<div class="meta">${esc(T.note)}</div>` : ''}
+        ${show.map(head).join('')}${n > show.length ? `<div class="meta">+${n - show.length} more on the same theme</div>` : ''}
+        <div class="pol-stks"><span class="meta">RS 90+ to watch:</span> ${watch([g.k]) || '<span class="meta">none liquid now</span>'}</div></div>`; }).join('')}
+      ${!groups.length ? `<p class="meta">No policy headline matched a theme ${full ? 'in the last 21 days' : 'in the last 3 days'}${P_.feeds ? '' : ' (the news scan starts with the next data run)'}.</p>` : ''}`;
   }
   function heatCard(full) {
     const H = heatList(), sess = (S.data.darvas || {}).sessions || [], recent = sess.slice(-2);
@@ -2044,7 +2051,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.136';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.137';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';
