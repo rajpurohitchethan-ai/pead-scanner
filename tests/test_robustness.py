@@ -7113,3 +7113,14 @@ class IndustryHeatTests(unittest.TestCase):
         eng = (root / "pead_v2.py").read_text(encoding="utf-8")
         self.assertIn('"industryHeat": pead_plus.industry_heat(ih_states, ih_ind)', eng)
         self.assertIn('HEAT_LOG_PATH = Path("master/heat_log.json")', eng)
+
+
+class HeatDarvasOnlyTests(unittest.TestCase):
+    """2.9.134 (owner, 10 Dec: "consider the Darvas 4% rule only")."""
+
+    def test_only_darvas_peers(self):
+        from pathlib import Path
+        js = (Path(__file__).resolve().parents[1] / "intelligence.js").read_text(encoding="utf-8")
+        self.assertIn("x.kind === 'Darvas pullback' || (x.kind === 'Darvas breakout' && x.c !== 'bad')", js)
+        self.assertIn("Heating industries: Darvas stocks to watch", js)
+        self.assertIn("if (!p.spark && r && r.watch && !L.some(x => x.p.symbol === p.symbol)) L.push({ p, h, r });", js)

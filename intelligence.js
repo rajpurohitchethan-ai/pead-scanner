@@ -1717,7 +1717,7 @@
   // 2.9.133 (owner, 9 Dec: "when the sector leader is locked in UC the others get attention; make something like that"):
   // industries with a spark (a stock up 10%+ on 3x volume, or locked in its upper circuit on 3x volume) in the last 10
   // sessions. A where-to-look flag: the buy stays a peer's Darvas pullback (10 EMA reversal), best with RS 90+.
-  const HEAT_NOTE = 'Watch, not a buy. Buy only a peer\'s 10 EMA reversal (Darvas pullback) at 3:15-3:25 pm, best with RS 90+. Tested 2024-26: buying the spark stock next morning lost money (-0.07R a trade) and buying peers on the spark day was about break-even; a peer\'s Darvas pullback within 10 sessions with RS 90+ made +0.85R a trade, but on only 19 trades, so it is being tracked.';
+  const HEAT_NOTE = 'Watch, not a buy. Only peers with a Darvas 4% day are listed. Buy only a peer\'s 10 EMA reversal (Darvas pullback) at 3:15-3:25 pm, best with RS 90+. Tested 2024-26: buying the spark stock next morning lost money (-0.07R a trade) and buying peers on the spark day was about break-even; a peer\'s Darvas pullback within 10 sessions with RS 90+ made +0.85R a trade, but on only 19 trades, so it is being tracked.';
   const heatList = () => (S.data.darvas || {}).industryHeat || [];
   let HEATIND = null, HEATIND_OF = null;
   function heatOf(sym) {          // the heating industry of a stock, or null
@@ -1731,7 +1731,22 @@
   const heatTag = sym => heatOf(sym) ? ` <span class="tag heat" title="${esc(heatOf(sym))}: a stock in this industry jumped 10%+ or hit its upper circuit in the last 10 sessions">Heating industry</span>` : '';
   function heatCard(full) {
     const H = heatList(), sess = (S.data.darvas || {}).sessions || [], recent = sess.slice(-2);
-    const list = full ? H : H.filter(h => recent.includes(h.lastSpark)).slice(0, 3);
+    const DR = {}; ((S.data.darvas || {}).rows || []).forEach(r => { DR[r.symbol] = r; });
+    const dvScore = h => Math.max(0, ...h.peers.filter(p => !p.spark && DR[p.symbol] && DR[p.symbol].signal !== 'FAILED')
+      .map(p => DR[p.symbol].watch ? (rsLevel(p.symbol) === 2 ? 3 : 2) : 1));        // a watch-list peer with RS 90+ first
+    if (!full) {   // Today: one line per Darvas-watch peer in a heating industry, strongest RS first
+      const L = [];
+      H.forEach(h => h.peers.forEach(p => { const r = DR[p.symbol];
+        if (!p.spark && r && r.watch && !L.some(x => x.p.symbol === p.symbol)) L.push({ p, h, r }); }));
+      L.sort((a, b) => rsLevel(b.p.symbol) - rsLevel(a.p.symbol) || (rsOf(b.p.symbol) ?? 0) - (rsOf(a.p.symbol) ?? 0));
+      if (!L.length) return '';
+      return `<h3>Heating industries: Darvas stocks to watch <span class="meta">${L.length}</span></h3>
+        <p class="meta">On your Darvas watch list and in an industry where a stock jumped 10%+ or hit its upper circuit in the last 10 sessions. Buy only the 10 EMA reversal at 3:15-3:25 pm, best with RS 90+. All industries: Records &gt; Sectors.</p>
+        <div class="heat-card">${L.slice(0, 8).map(({ p, h, r }) => { const x = dvLive(r, S.data.darvas || {}), sp = h.sparks[0];
+          return `<div class="heat-peer" role="button" tabindex="0" data-act="open-stock" data-sym="${esc(p.symbol)}"><b>${esc(p.symbol)}</b>${rsBadge(p.symbol, true)} <span class="tag ${x.cls}">${esc(x.label)}</span>
+            <div class="meta">${esc(h.industry)}: ${esc(sp.symbol)} ${pct(sp.chgPct)}${sp.circuit ? ' circuit' : ''} on ${dt(sp.date)} · ${x.dist !== null ? `${Math.abs(x.dist).toFixed(1)}% ${x.dist >= 0 ? 'above' : 'below'} the 10 EMA` : ''}${x.z && x.z.ok ? ` · zone ${inr(x.z.low)}–${inr(x.z.high)}, stop ${inr(x.z.stop)}` : ''}</div></div>`; }).join('')}</div>`;
+    }
+    const list = H;
     if (!list.length) return '';
     const IT = {}; (S.data.items || []).forEach(it => { if (!(it.symbol in IT)) IT[it.symbol] = it; });
     const tagsOf = sym => IT[sym] ? patternTags(IT[sym]) : [];
@@ -1739,11 +1754,15 @@
       const dp = t.some(x => x.kind === 'Darvas pullback'); return (dp && rsLevel(p.symbol) === 2 ? 4 : 0) + (t.length ? 2 : 0) + rsLevel(p.symbol); };
     const open = S.open.has('heatall'), shown = full && !open ? list.slice(0, 6) : list;
     const card = h => {
-      const peers = h.peers.filter(p => !p.spark).map(p => ({ p, k: peerRank(p) })).sort((a, b) => b.k - a.k || (rsOf(b.p.symbol) ?? 0) - (rsOf(a.p.symbol) ?? 0)).slice(0, full ? 8 : 5);
+      // 2.9.134 (owner, 10 Dec: "consider the Darvas 4% rule only"): only peers in the Darvas system (on the pullback
+      // watch list, or a live 4% day); peers without one tested negative in 2024-26 (-0.10R at RS 90+), so they are counted, not listed
+      const dvOk = p => tagsOf(p.symbol).some(x => x.kind === 'Darvas pullback' || (x.kind === 'Darvas breakout' && x.c !== 'bad'));
+      const all_ = h.peers.filter(p => !p.spark), dv = all_.filter(dvOk), rest = all_.length - dv.length;
+      const peers = dv.map(p => ({ p, k: peerRank(p) })).sort((a, b) => b.k - a.k || (rsOf(b.p.symbol) ?? 0) - (rsOf(a.p.symbol) ?? 0)).slice(0, full ? 8 : 5);
       return `<div class="heat-card"><div class="heat-h"><b>${esc(h.industry)}</b> <span class="meta">heating since ${dt(h.sparks[h.sparks.length - 1].date)}</span></div>
         <div class="heat-sp">${h.sparks.map(x => `<span><b>${esc(x.symbol)}</b> ${pct(x.chgPct)}${x.circuit ? ' <span class="tag bad">circuit</span>' : ''} <span class="meta">${num(x.volX) ? num(x.volX).toFixed(1) + 'x vol · ' : ''}${dt(x.date)}</span></span>`).join('')}</div>
         ${peers.length ? `<div class="heat-peers">${peers.map(({ p }) => { const t = tagsOf(p.symbol);
-          return `<div class="heat-peer" role="button" tabindex="0" data-act="open-stock" data-sym="${esc(p.symbol)}"><b>${esc(p.symbol)}</b>${rsBadge(p.symbol, true)} <span class="n ${cls(p.chgPct)}">${pct(p.chgPct)}</span> <span class="meta">${num(p.dist10) !== null ? `${Math.abs(num(p.dist10)).toFixed(1)}% ${num(p.dist10) >= 0 ? 'above' : 'below'} the 10 EMA` : ''}</span> ${t.length ? t.map(x => `<span class="tag ${x.c}">${esc(x.short)}</span>`).join(' ') : '<span class="meta">no setup</span>'}</div>`; }).join('')}</div>` : '<p class="meta">No other liquid stock in this industry.</p>'}</div>`;
+          return `<div class="heat-peer" role="button" tabindex="0" data-act="open-stock" data-sym="${esc(p.symbol)}"><b>${esc(p.symbol)}</b>${rsBadge(p.symbol, true)} <span class="n ${cls(p.chgPct)}">${pct(p.chgPct)}</span> <span class="meta">${num(p.dist10) !== null ? `${Math.abs(num(p.dist10)).toFixed(1)}% ${num(p.dist10) >= 0 ? 'above' : 'below'} the 10 EMA` : ''}</span> ${t.length ? t.map(x => `<span class="tag ${x.c}">${esc(x.short)}</span>`).join(' ') : '<span class="meta">no setup</span>'}</div>`; }).join('')}</div>` : '<p class="meta">No peer has a Darvas 4% day yet: nothing to buy here. A peer shows up as soon as it makes one.</p>'}${rest ? `<p class="meta">${rest} other peer${rest === 1 ? '' : 's'} without a Darvas 4% day: not listed (a plain 10 EMA bounce without one lost money in 2024-26).</p>` : ''}</div>`;
     };
     return `<h${full ? 2 : 3} class="${full ? 'day' : ''}">Industries heating up <span class="meta">${list.length}</span></h${full ? 2 : 3}>
       <p class="meta">${HEAT_NOTE}</p>${shown.map(card).join('')}
@@ -2001,7 +2020,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.133';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.134';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';

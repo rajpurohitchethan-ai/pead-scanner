@@ -976,3 +976,11 @@ Sizing, one account 2019-26 (CAGR / worst fall / 2024-26): Darvas RS 85+ only: n
 - Research (s8/sympathy.py, spark_trade.py; 2024-26): spark stock bought next morning -0.07R; peers bought on the spark
   day about break-even (median ~0); peer's own 4% day after a spark +0.18R vs +0.30R without (RS 90+); peer's Darvas
   pullback within 10 sessions with RS 90+ +0.85R vs +0.39R without, 19 trades only. Display only; no rule changed.
+
+## 2.9.134 — heating industries: Darvas 4% rule only (owner, 10 Dec)
+- Research first (s8/ema_rev_no4.py): a 10 EMA reversal in a Stage 2 RS 90+ stock WITHOUT a 4% day lost money in
+  2024-26 (-0.10R; in a heating industry -0.17R; 2019-23 +0.31R / +0.70R). A loose "any 4% day" version also lost
+  (-0.15R); only the full Darvas rule (proper 4% day + market filter) earned +0.32R. So only Darvas peers are shown.
+- Sectors cards list only peers on the Darvas watch list or with a live (not failed) 4% day; others are counted.
+- Today: "Heating industries: Darvas stocks to watch", one line per Darvas-watch peer in a heating industry, RS
+  strongest first (max 8): live status, the spark, distance from the 10 EMA, zone and stop. Display only.
