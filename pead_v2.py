@@ -8921,9 +8921,12 @@ def policy_scan() -> dict[str, Any]:
     new, status = [], {}
     for name, url in pead_plus.POLICY_FEEDS:
         try:
-            r = requests.get(url, headers={"User-Agent": EOD_UA, "Accept": "application/rss+xml,application/xml,text/xml,*/*"}, timeout=8)
-            got = pead_plus.policy_parse_rss(r.text, name) if r.ok else []
+            r = requests.get(url, headers={"User-Agent": EOD_UA, "Accept": "application/rss+xml,application/xml,text/xml,*/*"},
+                             timeout=(6, 20 if name == "News" else 10))
+            got = pead_plus.policy_parse_rss(r.content, name) if r.ok else []
             status[name] = f"{r.status_code}:{len(got)}"
+            if r.ok and not got:                                  # what came back, to fix the reader
+                status[name] += " " + (r.headers.get("content-type") or "")[:40] + " | " + re.sub(r"\s+", " ", r.text[:160])
             new += got
         except Exception as exc:
             status[name] = type(exc).__name__

@@ -5522,27 +5522,39 @@ POLICY_EVENTS = [
 
 
 def policy_parse_rss(text: str, source: str) -> list[dict[str, Any]]:
-    """Title, link and date of each RSS item; bad XML gives []."""
-    import xml.etree.ElementTree as ET
+    """Title, link and date of each RSS <item> or Atom <entry>. Government feeds are often not valid XML (a stray '&',
+    a BOM, HTML around the feed), so a tolerant regex reader takes over when the XML parser fails or finds nothing."""
+    import html as _html
     from email.utils import parsedate_to_datetime
-    try:
-        root = ET.fromstring(text.encode("utf-8") if isinstance(text, str) else text)
-    except Exception:
-        return []
-    out = []
-    for it in root.iter("item"):
-        title = (it.findtext("title") or "").strip()
+    def _date(raw: str) -> str | None:
+        raw = (raw or "").strip()
+        if not raw:
+            return None
+        try:
+            return parsedate_to_datetime(raw).date().isoformat()
+        except Exception:
+            m = _re.match(r"(\d{4}-\d{2}-\d{2})", raw)
+            return m.group(1) if m else None
+    def _clean(x: str) -> str:
+        x = _re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", x or "", flags=_re.S)
+        x = _re.sub(r"<[^>]+>", " ", x)
+        return _re.sub(r"\s+", " ", _html.unescape(x)).strip()
+    if isinstance(text, bytes):
+        text = text.decode("utf-8", "replace")
+    text = (text or "").lstrip("\ufeff \r\n\t")
+    out: list[dict[str, Any]] = []
+    for block in _re.findall(r"<(?:\w+:)?(?:item|entry)\b[^>]*>(.*?)</(?:\w+:)?(?:item|entry)>", text, flags=_re.S | _re.I):
+        tm = _re.search(r"<(?:\w+:)?title\b[^>]*>(.*?)</(?:\w+:)?title>", block, flags=_re.S | _re.I)
+        title = _clean(tm.group(1)) if tm else ""
         if not title:
             continue
-        d = None
-        raw = (it.findtext("pubDate") or "").strip()
-        if raw:
-            try:
-                d = parsedate_to_datetime(raw).date().isoformat()
-            except Exception:
-                d = None
-        out.append({"title": _re.sub(r"\s+", " ", title)[:300], "link": (it.findtext("link") or "").strip()[:500],
-                    "date": d, "source": source})
+        lm = _re.search(r"<(?:\w+:)?link\b[^>]*>(.*?)</(?:\w+:)?link>", block, flags=_re.S | _re.I)
+        link = _clean(lm.group(1)) if lm else ""
+        if not link:
+            lh = _re.search(r"<(?:\w+:)?link\b[^>]*href=[\"']([^\"']+)", block, flags=_re.I)
+            link = _html.unescape(lh.group(1)) if lh else ""
+        dm = _re.search(r"<(?:\w+:)?(?:pubDate|published|updated|date)\b[^>]*>(.*?)</", block, flags=_re.S | _re.I)
+        out.append({"title": title[:300], "link": link[:500], "date": _date(_clean(dm.group(1))) if dm else None, "source": source})
     return out
 
 

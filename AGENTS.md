@@ -1010,3 +1010,7 @@ Sizing, one account 2019-26 (CAGR / worst fall / 2024-26): Darvas RS 85+ only: n
   Records > Sectors (all events, 21 days of headlines). RS 90+ stocks of the theme's industries, setups first.
 - Why light: news-spike buys lost in 2024-26, peers after a spark were break-even, a trending sector added nothing.
   Display only; no rule changed. Delete in February if the log shows it does not help.
+- 10 Dec first run: SEBI 30 headlines; PIB and RBI answered 200 with 0 items; Google News timed out (8 s). Fix (same
+  version, engine only): tolerant regex reader for RSS item / Atom entry (CDATA, stray '&', BOM, HTML around), News
+  timeout 20 s, and when a feed answers 200 with 0 items its content-type and first 160 characters go into
+  policy.json "feeds" to fix the reader.
