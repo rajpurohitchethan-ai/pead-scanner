@@ -1018,3 +1018,9 @@ Sizing, one account 2019-26 (CAGR / worst fall / 2024-26): Darvas RS 85+ only: n
 ## 2.9.137 — Policy feeds confirmed working; headlines grouped by theme
 - First run after the tolerant reader: PIB 20, RBI 10, SEBI 30, News 100 items; 87 matched (83 trade: EU FTA signing 16 Dec, US deal talk).
 - One big story repeats in dozens of headlines, so the page now shows one card per theme (count, theme note, top 3 headlines in Sectors / 1 on Today, RS 90+ stocks once) instead of one card per headline.
+
+## Research 10 Dec: "Trade Strength, Not Weakness" deck (tight base near the 52-week high), 0.6% cost
+- A = 10-session base <= 8% range, base high within 5% of the prior 52-week high, first close above both; B = new 52-week high 5-25 sessions ago, then a 7-session pause <= 8%, first close above the pause high. Stage 2, liquid, stop = base low (risk <= 10%).
+- Plain A / B: 2019-23 +0.13..+0.22R (Darvas exit), 2024-26 -0.03..-0.07R. RS 90+ alone or strong sector alone does not fix 2024-26.
+- Deck's full filter (A8 + RS 90+ + industry RS 67+ + market up), PEAD exit: +0.66R (n=56) / +0.36R (n=58); but 4 of 8 years negative and 2024-26 is +0.05R without its top 3 trades (BLISSGVS +10.8R, WELCORP +5.6R).
+- One-account sim (10 seeds): now 28.1% CAGR; + A8 full filter 28.2% (no change); + 12% base 27.3%; + B8 pause breakout 28.0%. Not added. Strength filter already lives in the Darvas rule (Stage 2, within 15% of the high, RS 90+ preference).
