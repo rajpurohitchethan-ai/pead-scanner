@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.135"
+MODULE_VERSION = "2.9.136"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -5445,3 +5445,166 @@ def heat_log_merge(log: list[dict[str, Any]], heat: list[dict[str, Any]], rs: di
                         "peers": [{"symbol": p["symbol"], "dist10": p["dist10"], "close": p["close"], "rs": rs.get(p["symbol"])}
                                   for p in h["peers"] if p["symbol"] != sp["symbol"]][:30]})
     return changed, log[-HEAT_LOG_MAX:]
+
+
+# 2.9.136 (owner, 10 Dec: "he goes through the news and knows which sector is next; why aren't you doing the same?").
+# Light version, display and logging only: policy headlines from official feeds and trade news, matched by keyword to a
+# theme, each theme mapped to the industries it moves; plus a calendar of known market events. Research context (9-10 Dec,
+# s8): news-spike buys lost in 2024-26, peers after a sector spark were break-even, a trending sector added nothing, so
+# this is a where-to-look aid. Every match is logged (master/policy_log.json) for the February check.
+POLICY_FEEDS = [
+    ("PIB", "https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3"),
+    ("RBI", "https://www.rbi.org.in/pressreleases_rss.xml"),
+    ("SEBI", "https://www.sebi.gov.in/sebirss.xml"),
+    ("News", "https://news.google.com/rss/search?q=India+(tariff+OR+%22free+trade%22+OR+%22trade+deal%22+OR+PLI+OR+"
+             "%22anti-dumping%22+OR+%22customs+duty%22+OR+%22export+ban%22+OR+%22repo+rate%22)+when:2d&hl=en-IN&gl=IN&ceid=IN:en"),
+]
+POLICY_KEEP_DAYS = 21
+POLICY_THEMES = [
+    {"key": "trade", "label": "Trade deal / tariffs",
+     "rx": r"free trade|\bfta\b|\bcepa\b|trade (deal|pact|agreement)|tariff|customs duty|duty cut|import duty|export duty",
+     "ind": r"textile|apparel|garment|yarn|leather|footwear|gems|jewel|seafood|marine|aquaculture|auto comp|chemical",
+     "note": "Exporters gain from lower duties abroad; domestic makers can lose from cheaper imports."},
+    {"key": "dumping", "label": "Anti-dumping / safeguard duty",
+     "rx": r"anti-dumping|safeguard duty|countervailing",
+     "ind": r"steel|iron|aluminium|chemical|glass|solar|paper|tyre",
+     "note": "Usually helps the Indian makers of the protected product."},
+    {"key": "defence", "label": "Defence orders / policy",
+     "rx": r"(defen[cs]e|\bdac\b|armed forces|drdo|navy|army|air force|missile).*(procure|acquisition|contract|order|approv|export|indigen)|(procure|acquisition|contract|order|approv|export|indigen).*(defen[cs]e|armed forces|drdo|navy|army|air force|missile)",
+     "ind": r"aerospace|defen[cs]e|shipbuild",
+     "note": "Order wins and approvals move defence stocks; the order size matters."},
+    {"key": "pli", "label": "PLI / manufacturing incentive",
+     "rx": r"\bpli\b|production linked incentive|semiconductor|electronics manufactur",
+     "ind": r"electronic|semiconductor|telecom equip|consumer durable|pharma|auto",
+     "note": "Incentives help named sectors; check which companies were approved."},
+    {"key": "rates", "label": "RBI / interest rates",
+     "rx": r"repo rate|monetary policy|\bcrr\b|rate (cut|hike)|policy rate",
+     "ind": r"bank|finance|nbfc|housing finance|realty|real estate|automobile|2/3 wheel",
+     "note": "Rate cuts help lenders, housing and autos; hikes do the opposite."},
+    {"key": "infra", "label": "Infrastructure / railways / capex",
+     "rx": r"railway|vande bharat|metro rail|highway|infrastructure|capex|national infrastructure",
+     "ind": r"railway|construction|civil|cement|capital goods|heavy electrical|industrial machinery|engineering",
+     "note": "Government capex and orders help builders and equipment makers."},
+    {"key": "power", "label": "Power / renewables",
+     "rx": r"solar|renewable|green hydrogen|transmission|power (sector|demand|generation)|battery storage|electricity",
+     "ind": r"power|electric|cable|solar|renewable|heavy electrical|transformer",
+     "note": "Grid and renewable spending helps power equipment, cables and transformers."},
+    {"key": "oil", "label": "Fuel / oil & gas",
+     "rx": r"crude|petrol|diesel|windfall|natural gas|\blpg\b|\bapm\b|oil marketing",
+     "ind": r"oil|gas|refiner|petroleum|paints|lubricant",
+     "note": "Fuel price moves change refiners', OMCs' and paint makers' costs."},
+    {"key": "pharma", "label": "Pharma regulation",
+     "rx": r"usfda|\bnppa\b|drug pric|pharmaceutical|medical device",
+     "ind": r"pharma|drug|healthcare|medical",
+     "note": "Plant inspections and price controls hit or help specific companies."},
+    {"key": "agri", "label": "Agri / commodities policy",
+     "rx": r"\bmsp\b|sugar|ethanol|fertili[sz]er|monsoon|export ban|rice export|wheat|edible oil",
+     "ind": r"sugar|fertili[sz]er|agro|agri|edible oil|alcohol|distiller|rice",
+     "note": "Export rules, ethanol prices and subsidies move these quickly."},
+    {"key": "ev", "label": "EV / auto policy",
+     "rx": r"electric vehicle|\bev\b|pm e-drive|fame|vehicle scrappage|emission norm",
+     "ind": r"automobile|2/3 wheel|auto comp|battery|electric",
+     "note": "Subsidies and norms shift demand between makers."},
+    {"key": "it", "label": "IT / visa / telecom",
+     "rx": r"h-1b|visa|outsourcing|spectrum|telecom tariff|data centre|data center",
+     "ind": r"software|it enabled|computers|telecom|data",
+     "note": "US visa and outsourcing rules matter for IT services."},
+]
+# Known market events (checked on 10 Dec 2026). "confirmed": False = expected, date not yet announced.
+POLICY_EVENTS = [
+    {"date": "2026-12-16", "label": "India-EU free trade agreement signing (Brussels)", "themes": ["trade"], "confirmed": True},
+    {"date": "2027-01-15", "label": "Q3 FY27 results season starts (about mid-January)", "themes": [], "confirmed": False},
+    {"date": "2027-01-27", "end": "2027-01-27", "label": "US Fed decision (FOMC 26-27 Jan)", "themes": ["rates"], "confirmed": True},
+    {"date": "2027-02-01", "label": "Union Budget 2027-28 (usually 1 Feb; not yet announced)", "themes": ["infra", "pli", "defence", "agri"], "confirmed": False},
+    {"date": "2027-02-05", "label": "RBI policy decision (MPC 3-5 Feb)", "themes": ["rates"], "confirmed": True},
+    {"date": "2027-03-17", "label": "US Fed decision (FOMC 16-17 Mar)", "themes": ["rates"], "confirmed": True},
+]
+
+
+def policy_parse_rss(text: str, source: str) -> list[dict[str, Any]]:
+    """Title, link and date of each RSS item; bad XML gives []."""
+    import xml.etree.ElementTree as ET
+    from email.utils import parsedate_to_datetime
+    try:
+        root = ET.fromstring(text.encode("utf-8") if isinstance(text, str) else text)
+    except Exception:
+        return []
+    out = []
+    for it in root.iter("item"):
+        title = (it.findtext("title") or "").strip()
+        if not title:
+            continue
+        d = None
+        raw = (it.findtext("pubDate") or "").strip()
+        if raw:
+            try:
+                d = parsedate_to_datetime(raw).date().isoformat()
+            except Exception:
+                d = None
+        out.append({"title": _re.sub(r"\s+", " ", title)[:300], "link": (it.findtext("link") or "").strip()[:500],
+                    "date": d, "source": source})
+    return out
+
+
+def policy_match(title: str) -> list[str]:
+    t = title.lower()
+    return [th["key"] for th in POLICY_THEMES if _re.search(th["rx"], t)]
+
+
+def policy_merge(rows: list[dict[str, Any]], new: list[dict[str, Any]], today: str) -> list[dict[str, Any]]:
+    """Keep matched headlines of the last POLICY_KEEP_DAYS days, one per title, newest first."""
+    from datetime import date as _d, timedelta as _td
+    cut = (_d.fromisoformat(today) - _td(days=POLICY_KEEP_DAYS)).isoformat()
+    seen, out = set(), []
+    for r in list(new) + list(rows):
+        th = r.get("themes") or policy_match(r.get("title") or "")
+        if not th:
+            continue
+        k = _re.sub(r"[^a-z0-9]", "", (r.get("title") or "").lower())[:120]
+        d = r.get("date") or today
+        if k in seen or d < cut or d > today:
+            continue
+        seen.add(k)
+        out.append({**r, "date": d, "themes": th})
+    out.sort(key=lambda r: r["date"], reverse=True)
+    return out[:200]
+
+
+def events_view(today: str, horizon_days: int = 75) -> list[dict[str, Any]]:
+    from datetime import date as _d, timedelta as _td
+    end = (_d.fromisoformat(today) + _td(days=horizon_days)).isoformat()
+    return [e for e in POLICY_EVENTS if today <= (e.get("end") or e["date"]) <= end]
+
+
+def policy_log_merge(log: list[dict[str, Any]], rows: list[dict[str, Any]], stocks: dict[str, list[dict[str, Any]]]) -> tuple[bool, list[dict[str, Any]]]:
+    """Append each matched headline once with the RS 90+ stocks of its themes' industries (for the February check)."""
+    seen = {(x.get("date"), x.get("title")) for x in log}
+    changed = False
+    for r in rows:
+        if (r["date"], r["title"]) in seen:
+            continue
+        seen.add((r["date"], r["title"]))
+        changed = True
+        log.append({"date": r["date"], "title": r["title"], "source": r.get("source"), "themes": r["themes"],
+                    "stocks": [s for k in r["themes"] for s in stocks.get(k, [])][:40]})
+    return changed, log[-1500:]
+
+
+def policy_theme_stocks(items: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """For each theme: liquid stocks in its industries with RS 90+ (symbol, industry, RS, close)."""
+    out: dict[str, list[dict[str, Any]]] = {}
+    for th in POLICY_THEMES:
+        rx = _re.compile(th["ind"], _re.I)
+        rows = []
+        for it in items:
+            p = it.get("plus") or {}
+            rs = p.get("rsRating")
+            if not it.get("industry") or not rx.search(str(it["industry"])) or rs is None or rs < 90:
+                continue
+            if not (p.get("liquidity") or {}).get("pass"):
+                continue
+            rows.append({"symbol": it.get("symbol"), "industry": it.get("industry"), "rs": rs,
+                         "close": (p.get("price") or {}).get("last") or (p.get("price") or {}).get("close")})
+        rows.sort(key=lambda r: -(r["rs"] or 0))
+        out[th["key"]] = rows[:30]
+    return out

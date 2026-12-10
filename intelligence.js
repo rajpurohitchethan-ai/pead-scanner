@@ -1331,7 +1331,7 @@
     const watchSec2 = grp(3, 'v-held', 'Watching', watchL, 'Nothing else within 8%.') + `<p class="meta">${dv4.length ? `Plus ${dv4.length} Stage 2 stocks for the Darvas 4% day${dv4.some(x => rsLevel(x.symbol) === 2) ? ` (<b>${dv4.filter(x => rsLevel(x.symbol) === 2).length}</b> of them <span class="tag rs90">RS 90+</span>)` : ''}: any that closes 4%+ up on higher volume above its 20-day high becomes ready to buy${dvOff ? ' once NIFTY 500 is back above its 50 EMA' : ''}; the board checks from 2:30 pm. ` : ''}${!((bb && bb.d2) || []).length ? 'Day-2 and gap buys need fresh results; the next results season starts in mid-January.' : ''}</p>`;
     const cats = reactingNews();
     const newsGrp = `<div class="bl-grp"><h4><span class="vpill v-held">N</span> News the market is acting on <span class="meta">${cats.length || ''}</span></h4>${cats.length ? `<div class="dv-list wlist">${cats.slice(0, 6).map(catRow).join('')}</div>` : `<p class="meta">No stock with fresh news is up ${REACT_PCT}%+ on ${REACT_VOL}x volume right now.</p>`}<p class="meta">Business news from the last two days where the stock is up ${REACT_PCT}%+ today on ${REACT_VOL}x+ its usual volume. Information, not a buy signal. ${goLink('news', 'All news')}.</p></div>`;
-    const buyList = `<section class="td-sec buylist"><h3>Buy list</h3>${bear ? '<p class="note warn-t">Bear market: no new trades until the gauge turns. The list is for watching only.</p>' : ''}${buySec}${nearSec}${watchSec2}${nearL.concat(watchL).some(x => x.k === 'Darvas' && x.rs) ? `<p class="meta">${RS_NOTE}</p>` : ''}${zoneGroup()}${heatCard(false)}${newsGrp}${driverGroup()}</section>`;
+    const buyList = `<section class="td-sec buylist"><h3>Buy list</h3>${bear ? '<p class="note warn-t">Bear market: no new trades until the gauge turns. The list is for watching only.</p>' : ''}${buySec}${nearSec}${watchSec2}${nearL.concat(watchL).some(x => x.k === 'Darvas' && x.rs) ? `<p class="meta">${RS_NOTE}</p>` : ''}${zoneGroup()}${heatCard(false)}${policyCard(false)}${newsGrp}${driverGroup()}</section>`;
     const more = `<p class="td-more">Details: ${goLink('record', 'Market gauge and the rules')} · ${goLink('record', 'The board\'s live record')} · ${goLink('radar', 'All PEAD setups')} · ${goLink('darvas', 'Darvas')}</p>`;
     // 2.9.116 (owner, 8 Dec): when the live prices are from, with a refresh button; amber when older than 6 minutes
     // in the 3:05-3:25 pm buy window (they come every 5 minutes, so 6 avoids a false alarm just before each one)
@@ -1729,6 +1729,30 @@
     return HEATIND[sym] || null;
   }
   const heatTag = sym => heatOf(sym) ? ` <span class="tag heat" title="${esc(heatOf(sym))}: a stock in this industry jumped 10%+ or hit its upper circuit in the last 10 sessions">Heating industry</span>` : '';
+  // 2.9.136 (owner, 10 Dec: "he goes through the news and knows which sector is next"): policy headlines matched to
+  // themes and their industries' RS 90+ stocks, plus known market events. Where to look, not a buy signal.
+  function policyCard(full) {
+    const P_ = S.data.policy || {}, TH = {}; (P_.themes || []).forEach(t => { TH[t.key] = t; });
+    const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+    const ago = d => Math.round((Date.parse(today) - Date.parse(d)) / 864e5);
+    const ev = (P_.events || []).filter(e => full || ago(e.date) >= -14);
+    const rows = (P_.rows || []).filter(r => full ? ago(r.date) <= 21 : ago(r.date) <= 3).slice(0, full ? 30 : 4);
+    if (!ev.length && !rows.length) return '';
+    const IT = {}; (S.data.items || []).forEach(it => { if (!(it.symbol in IT)) IT[it.symbol] = it; });
+    const watch = keys => { const seen = new Set(), l = [];
+      keys.forEach(k => ((P_.stocks || {})[k] || []).forEach(sym => { if (!seen.has(sym) && IT[sym]) { seen.add(sym); l.push(sym); } }));
+      l.sort((a, b) => (patternTags(IT[b]).length ? 1 : 0) - (patternTags(IT[a]).length ? 1 : 0) || (rsOf(b) ?? 0) - (rsOf(a) ?? 0));
+      return l.slice(0, full ? 6 : 4).map(sym => { const t = patternTags(IT[sym]);
+        return `<span class="pol-stk" role="button" tabindex="0" data-act="open-stock" data-sym="${esc(sym)}"><b>${esc(sym)}</b>${rsBadge(sym, true)}${t.length ? ` <span class="tag ${t[0].c}">${esc(t[0].short)}</span>` : ''}</span>`; }).join(''); };
+    return `<h${full ? 2 : 3} class="${full ? 'day' : ''}">Policy news &amp; events</h${full ? 2 : 3}>
+      <p class="meta">Where to look, not a buy: a headline points at industries; buy only when one of their stocks gives your normal setup (Darvas pullback or PEAD). Every headline is logged to check in February whether this helps.</p>
+      ${ev.length ? `<div class="heat-card"><div class="heat-h"><b>Coming up</b></div>${ev.map(e => `<div class="pol-ev"><b class="n">${dt(e.date)}</b> ${esc(e.label)}${e.confirmed ? '' : ' <span class="tag">expected</span>'}${(e.themes || []).length ? ` <span class="meta">· ${e.themes.map(k => esc((TH[k] || {}).label || k)).join(', ')}</span>` : ''}</div>`).join('')}</div>` : ''}
+      ${rows.map(r => `<div class="heat-card"><div class="pol-h">${r.link ? `<a href="${esc(r.link)}" target="_blank" rel="noopener">${esc(r.title)}</a>` : esc(r.title)}</div>
+        <div class="meta">${esc(r.source || '')} · ${dt(r.date)} · ${r.themes.map(k => `<span class="tag">${esc((TH[k] || {}).label || k)}</span>`).join(' ')}</div>
+        ${r.themes.map(k => TH[k] && TH[k].note ? `<div class="meta">${esc(TH[k].note)}</div>` : '').join('')}
+        <div class="pol-stks"><span class="meta">RS 90+ to watch:</span> ${watch(r.themes) || '<span class="meta">none liquid now</span>'}</div></div>`).join('')}
+      ${!rows.length ? `<p class="meta">No policy headline matched a theme ${full ? 'in the last 21 days' : 'in the last 3 days'}${P_.feeds ? '' : ' (the news scan starts with the next data run)'}.</p>` : ''}`;
+  }
   function heatCard(full) {
     const H = heatList(), sess = (S.data.darvas || {}).sessions || [], recent = sess.slice(-2);
     const DR = {}; ((S.data.darvas || {}).rows || []).forEach(r => { DR[r.symbol] = r; });
@@ -1939,7 +1963,7 @@
     if (!rows.length) return '<div class="empty">Sector data appears once prices are tracked.</div>';
     const max = Math.max(10, ...rows.map(r => Math.abs(num(r.relativeToMarket) ?? 0)));
     const bar = v => { const n = num(v); if (n === null) return '—'; const w = Math.abs(n) / max * 50; return `<div class="bar" title="${pct(n)} vs market"><i style="left:${n >= 0 ? 50 : 50 - w}%;width:${w}%;background:${n >= 0 ? 'var(--gain)' : 'var(--loss)'}"></i><i style="left:50%;width:1px;background:var(--ink-3)"></i></div>`; };
-    return `${heatCard(true)}${patternBoard()}${industryMovers()}${heatMap()}${industryTable()}<h2 class="day">Sector checklist</h2><p class="note">Tailwind combines how tracked peers moved over 3 months versus the whole universe, and how many peers that already reported had strong earnings. Checklist: five sector questions (demand, orders &amp; capex, earnings, peer confirmation, market strength), scored only where the data exists. Favour: five signs a sector is losing favour (relative weakness, poor reaction to good results, failed breakouts, shrinking participation, paying less for growth); "out of favour" with growing results is sentiment, "deteriorating" means results are weakening too. Tap a sector for details.</p>
+    return `${heatCard(true)}${policyCard(true)}${patternBoard()}${industryMovers()}${heatMap()}${industryTable()}<h2 class="day">Sector checklist</h2><p class="note">Tailwind combines how tracked peers moved over 3 months versus the whole universe, and how many peers that already reported had strong earnings. Checklist: five sector questions (demand, orders &amp; capex, earnings, peer confirmation, market strength), scored only where the data exists. Favour: five signs a sector is losing favour (relative weakness, poor reaction to good results, failed breakouts, shrinking participation, paying less for growth); "out of favour" with growing results is sentiment, "deteriorating" means results are weakening too. Tap a sector for details.</p>
       <div class="tscroll"><table class="sectbl"><thead><tr><th>Sector</th><th class="hide-sm">3-month vs market</th><th class="r">Relative</th><th>Favour</th><th class="r hide-sm">Reported</th><th class="r hide-sm">Strong</th><th class="r">Checklist</th><th class="hide-sm">Tailwind</th></tr></thead><tbody>
       ${rows.map(r => `<tr class="srow" role="button" tabindex="0" data-sector="${esc(r.sector)}" aria-expanded="${S.open.has('sector:' + r.sector)}"><td><span class="chev-s" aria-hidden="true">${S.open.has('sector:' + r.sector) ? '▾' : '▸'}</span> ${esc(r.sector)} <span class="meta">(${r.stocks})</span></td><td class="hide-sm">${bar(r.relativeToMarket)}</td><td class="r n ${cls(r.relativeToMarket)}">${pct(r.relativeToMarket)}</td><td>${favTag(r.favour)}</td><td class="r n hide-sm">${r.declared}</td><td class="r n hide-sm">${r.strongResults}</td><td class="r n">${r.checklist && r.checklist.measured ? `${r.checklist.score}/${r.checklist.measured}` : '—'}</td><td class="hide-sm">${r.tailwind ? `<span class="tag ${TAIL_TONE[r.tailwind] || ''}">${r.tailwind.toLowerCase()}</span>` : '—'}</td></tr>${S.open.has('sector:' + r.sector) ? `<tr class="sdetail"><td colspan="8"><p class="meta">${r.index ? `<b>${esc(r.index.name)}</b> 1W ${pct(r.index.ret1w)} · 1M ${pct(r.index.ret1m)}${num((S.data.regime || {}).index1w) !== null ? ` (NIFTY 500 1W ${pct(S.data.regime.index1w)})` : ''}. ` : ''}<button type="button" data-act="sector-results" data-sector="${esc(r.sector)}">Show its ${r.declared} declared results</button></p>${favourBlock(r.favour)}${r.checklist ? `<div class="td"><div class="td-h"><b>Sector checklist</b> <span class="meta">${r.checklist.score} of ${r.checklist.measured} measured pass</span></div>${checklistChips(r.checklist)}</div>` : ''}${sectorStocks(r.sector, S.open.has('secall:' + r.sector))}</td></tr>` : ''}`).join('')}
       </tbody></table></div>`;
@@ -2020,7 +2044,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.135';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.136';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';

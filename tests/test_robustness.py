@@ -6866,7 +6866,7 @@ class NewsWatchlistTests(unittest.TestCase):
         js = (root / "intelligence.js").read_text(encoding="utf-8")
         self.assertIn("['news', 'News']", js)
         self.assertIn("news: viewNews", js)
-        self.assertIn("${zoneGroup()}${heatCard(false)}${newsGrp}", js)
+        self.assertIn("${zoneGroup()}${heatCard(false)}${policyCard(false)}${newsGrp}", js)
         self.assertIn("News is information, not a buy signal.", js)
         wf = (root / ".github/workflows/live.yml").read_text(encoding="utf-8")
         self.assertIn("master/watchlist.json", wf)
@@ -7107,7 +7107,7 @@ class IndustryHeatTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         js = (root / "intelligence.js").read_text(encoding="utf-8")
         self.assertIn("${zoneGroup()}${heatCard(false)}", js)
-        self.assertIn("return `${heatCard(true)}${patternBoard()}", js)
+        self.assertIn("return `${heatCard(true)}${policyCard(true)}${patternBoard()}", js)
         self.assertIn("rsBadge(sym, true) + heatTag(sym)", js)
         self.assertIn("Watch, not a buy.", js)
         eng = (root / "pead_v2.py").read_text(encoding="utf-8")
@@ -7219,3 +7219,39 @@ class DarvasZone25Tests(unittest.TestCase):
         r = pp.darvas_v2_setup(100.0, 99.0, 95.0, 90.0, 110.0, 101.0, 103.2, 100.5, 103.0, True, True)
         self.assertFalse(r["ok"])
         self.assertIn("3.0% above the 10 EMA (max 2.5%)", r["why"])
+
+
+class PolicyNewsTests(unittest.TestCase):
+    """2.9.136 (owner, 10 Dec: read policy news and point at the industries it moves; light version)."""
+
+    def test_match_parse_merge(self):
+        import pead_plus as pp
+        self.assertEqual(pp.policy_match("EU Council authorises signature of the India-EU free trade agreement"), ["trade"])
+        self.assertEqual(pp.policy_match("DAC approves capital acquisition proposals for the armed forces"), ["defence"])
+        self.assertEqual(pp.policy_match("Defence Minister attends Navy Day celebrations"), [])
+        self.assertEqual(pp.policy_match("RBI keeps repo rate unchanged"), ["rates"])
+        x = ("<rss><channel><item><title>Govt imposes anti-dumping duty on steel</title><link>http://a</link>"
+             "<pubDate>Wed, 09 Dec 2026 10:00:00 +0530</pubDate></item><item><title>Sports meet</title></item></channel></rss>")
+        r = pp.policy_parse_rss(x, "PIB")
+        self.assertEqual(len(r), 2)
+        m = pp.policy_merge([], r, "2026-12-10")
+        self.assertEqual([(y["title"], y["themes"]) for y in m], [("Govt imposes anti-dumping duty on steel", ["dumping"])])
+        self.assertEqual(pp.policy_merge(m, r, "2026-12-10"), m)               # no duplicates
+        self.assertEqual(pp.policy_merge(m, [], "2027-01-05"), [])            # older than 21 days drops
+        self.assertEqual(pp.policy_parse_rss("not xml", "X"), [])
+        ch, log = pp.policy_log_merge([], m, {"dumping": [{"symbol": "A", "rs": 95}]})
+        self.assertTrue(ch)
+        self.assertEqual(log[0]["stocks"], [{"symbol": "A", "rs": 95}])
+        self.assertFalse(pp.policy_log_merge(log, m, {})[0])
+        self.assertEqual([e["date"] for e in pp.events_view("2026-12-10")][:1], ["2026-12-16"])
+
+    def test_wiring(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        eng = (root / "pead_v2.py").read_text(encoding="utf-8")
+        self.assertIn('"policy": policy,', eng)
+        self.assertIn("policy_scan()", eng)
+        js = (root / "intelligence.js").read_text(encoding="utf-8")
+        self.assertIn("${heatCard(false)}${policyCard(false)}", js)
+        self.assertIn("${heatCard(true)}${policyCard(true)}", js)
+        self.assertIn("Where to look, not a buy", js)

@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.135"
+ENGINE_VERSION = "2.9.136"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -8907,6 +8907,34 @@ BOARD_LOG_PATH = MASTER_DIR / "board_log.json"          # 2.9.112 the buy board'
 CATALYST_PATH = MASTER_DIR / "catalysts.json"            # 2.9.120 business news from the exchange, last 7 days
 DRIVERS_PATH = MASTER_DIR / "drivers.json"               # 2.9.122 global drivers' daily closes (10 years)
 DRIVER_LINKS_PATH = MASTER_DIR / "driver_links.json"     # 2.9.122 measured stock <-> driver links
+POLICY_PATH = MASTER_DIR / "policy.json"                 # 2.9.136 policy headlines matched to themes, last 21 days
+POLICY_LOG_PATH = MASTER_DIR / "policy_log.json"         # 2.9.136 every matched headline with its RS 90+ stocks
+
+
+def policy_scan() -> dict[str, Any]:
+    """2.9.136: read the policy feeds (pead_plus.POLICY_FEEDS), keep headlines that match a theme. About 8 s a feed at
+    most; never stops the run, a failed feed is skipped and the old file kept."""
+    try:
+        old = json.loads(POLICY_PATH.read_text(encoding="utf-8")) if POLICY_PATH.exists() else {}
+    except (OSError, ValueError):
+        old = {}
+    new, status = [], {}
+    for name, url in pead_plus.POLICY_FEEDS:
+        try:
+            r = requests.get(url, headers={"User-Agent": EOD_UA, "Accept": "application/rss+xml,application/xml,text/xml,*/*"}, timeout=8)
+            got = pead_plus.policy_parse_rss(r.text, name) if r.ok else []
+            status[name] = f"{r.status_code}:{len(got)}"
+            new += got
+        except Exception as exc:
+            status[name] = type(exc).__name__
+    rows = pead_plus.policy_merge(old.get("rows") or [], new, now_ist().date().isoformat())
+    out = {"updatedAt": iso_now(), "feeds": status, "rows": rows}
+    try:
+        POLICY_PATH.write_text(json.dumps(out, separators=(",", ":")) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+    print(f"Policy news: {len(rows)} matched, feeds {status}", flush=True)
+    return out
 
 
 def refresh_drivers() -> dict[str, Any]:
@@ -10078,8 +10106,23 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
     except Exception as exc:   # the audit must never block publishing
         health["selfAudit"] = {"status": "FAIL", "checks": [{"check": "Self-audit ran", "status": "FAIL", "count": 1,
                                                             "examples": [f"{type(exc).__name__}: {exc}"], "note": ""}]}
+    policy = {"rows": [], "events": [], "themes": [], "stocks": {}}
+    try:                                                                # 2.9.136 policy & events (display + log)
+        prow = ((_eod_read(POLICY_PATH) or {}).get("rows") or []) if POLICY_PATH.exists() else []
+        pst = pead_plus.policy_theme_stocks(items)
+        policy = {"rows": prow[:60], "events": pead_plus.events_view(now_ist().date().isoformat()),
+                  "themes": [{k: th[k] for k in ("key", "label", "ind", "note")} for th in pead_plus.POLICY_THEMES],
+                  "stocks": {k: [s["symbol"] for s in v[:12]] for k, v in pst.items()},
+                  "feeds": ((_eod_read(POLICY_PATH) or {}).get("feeds")) if POLICY_PATH.exists() else None}
+        plog = json.loads(POLICY_LOG_PATH.read_text(encoding="utf-8")) if POLICY_LOG_PATH.exists() else []
+        ch_, plog = pead_plus.policy_log_merge(plog, prow, pst)
+        if ch_ or not POLICY_LOG_PATH.exists():
+            POLICY_LOG_PATH.write_text(json.dumps(plog, separators=(",", ":")), encoding="utf-8")
+    except Exception as exc:
+        print(f"Policy view skipped: {type(exc).__name__}: {exc}")
     intel_payload = {
         "schemaVersion": SCHEMA_VERSION,
+        "policy": policy,                                              # 2.9.136
         "generatedAt": iso_now(),
         "version": f"PEAD Intelligence v2 {ENGINE_VERSION}",
         "health": health,
@@ -10520,6 +10563,10 @@ def run(*, skip_network: bool = False, force_publish: bool = False, approved_sig
             refresh_drivers()
         except Exception as exc:
             print(f"Drivers: skipped ({type(exc).__name__})", flush=True)
+        try:                                                              # 2.9.136 policy headlines
+            policy_scan()
+        except Exception as exc:
+            print(f"Policy news: skipped ({type(exc).__name__})", flush=True)
         try:                                                              # 2.9.120 business news for the page
             RUN_GUARD.deadline = RUN_GUARD.elapsed() + 120          # a phase limit is in run-elapsed seconds
             catalyst_scan(store, ctx)

@@ -997,3 +997,16 @@ Sizing, one account 2019-26 (CAGR / worst fall / 2024-26): Darvas RS 85+ only: n
   lower bound and the next-session zone. The 3 pm list and 3:15 check use the same function. DARVAS_REV 2.9.135.
 - Engine backtest (s8/zone_test.py, engine cost 0.25%): 2% -> 2.5%: 2019-23 +0.26R n=370 -> +0.30R n=403;
   2024-26 +0.17R n=277 -> +0.17R n=300; RS 85+ 2024-26 +0.50R n=56 -> +0.48R n=59. About 8% more trades, same quality.
+
+## 2.9.136 — Policy news & events (owner, 10 Dec: "he goes through the news and knows which sector is next"; light version)
+- pead_v2.policy_scan() each run: RSS from PIB, RBI, SEBI and a Google News trade/policy query (8 s a feed, never
+  blocks), headlines matched by keyword to pead_plus.POLICY_THEMES (trade, anti-dumping, defence, PLI, rates, infra,
+  power, oil, pharma, agri, EV, IT/visa), last 21 days -> master/policy.json. The feeds are not reachable from Claude's
+  sandbox; check the "Policy news:" line in the run log after the first run.
+- Payload "policy": rows, events (pead_plus.POLICY_EVENTS, dates checked 10 Dec: FTA signing 16 Dec; FOMC 26-27 Jan and
+  16-17 Mar 2027; RBI MPC 3-5 Feb 2027; Budget about 1 Feb, not announced; Q3 results from about mid-Jan), theme
+  notes, and each theme's liquid RS 90+ stocks. master/policy_log.json logs every matched headline with those stocks.
+- Page: "Policy news & events" on Today (events in the next 14 days, headlines of the last 3 days, top 4) and in
+  Records > Sectors (all events, 21 days of headlines). RS 90+ stocks of the theme's industries, setups first.
+- Why light: news-spike buys lost in 2024-26, peers after a spark were break-even, a trending sector added nothing.
+  Display only; no rule changed. Delete in February if the log shows it does not help.
