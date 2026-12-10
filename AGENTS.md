@@ -1024,3 +1024,8 @@ Sizing, one account 2019-26 (CAGR / worst fall / 2024-26): Darvas RS 85+ only: n
 - Plain A / B: 2019-23 +0.13..+0.22R (Darvas exit), 2024-26 -0.03..-0.07R. RS 90+ alone or strong sector alone does not fix 2024-26.
 - Deck's full filter (A8 + RS 90+ + industry RS 67+ + market up), PEAD exit: +0.66R (n=56) / +0.36R (n=58); but 4 of 8 years negative and 2024-26 is +0.05R without its top 3 trades (BLISSGVS +10.8R, WELCORP +5.6R).
 - One-account sim (10 seeds): now 28.1% CAGR; + A8 full filter 28.2% (no change); + 12% base 27.3%; + B8 pause breakout 28.0%. Not added. Strength filter already lives in the Darvas rule (Stage 2, within 15% of the high, RS 90+ preference).
+
+## Research 10 Dec: ATR-based stop for the Darvas pullback (ChatGPT review), 0.6% cost
+- Same entry (darvas_v2_setup, zone 2.5%), only the stop / cap changed; Darvas v2 exit; one trade per stock at a time (scratchpad s8/atr_stop.py, atr_port.py).
+- Per trade 2024-26: every variant ~0R (now +0.03R n=254; ATR x1 -0.03R; x1.5 +0.02R; x2 +0.04R; x2.5 +0.01R; wider caps 7/10% +0.02-0.03R). 2019-23 wider ATR stops look better per trade (+0.26..+0.34R vs +0.15R) but R is a bigger rupee loss per share.
+- One account (10 seeds, the regenerated pullback set in place of the old one): now 25.1% CAGR / 19% fall / 2024-26 20.9%; cap 7% 20.9%; cap 10% 20.7%; ATR x1 21.7%; x1.5 21.7%; x2 22.1%; x2.5 24.3%; wider of now/1.5 ATR 22.3%; tighter of now/1.5 ATR 23.3%; now but at least 1 ATR 26.0% (2024-26 20.2%) - inside the noise. ATR% thirds (calm / middle / volatile) flip sign between periods. NOT changed: the current stop (day's low or 1% under the 20 EMA, risk <= 5%) is as good as any.
