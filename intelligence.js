@@ -1212,7 +1212,7 @@
   }
   const drvStock = (z, m) => { const ch = dayChg(z.sym), exp = m.chgPct !== null ? Math.sign(m.chgPct) * Math.sign(z.beta) : 0;
     const moved = ch === null ? null : Math.sign(ch) === exp && Math.abs(ch) >= 1;
-    return `<span class="drv-st"><b>${esc(z.sym)}</b> ${ch !== null ? `<span class="n ${cls(ch)}">${pct(ch)}</span>` : ''}${moved === false && exp ? ' <span class="tag warn">not moved yet</span>' : ''}</span>`; };
+    return `<span class="drv-st"><b>${esc(z.sym)}</b>${rsBadge(z.sym)} ${ch !== null ? `<span class="n ${cls(ch)}">${pct(ch)}</span>` : ''}${moved === false && exp ? ' <span class="tag warn">not moved yet</span>' : ''}</span>`; };
   function driverCard(m, short) {
     const l = m.linked.slice(0, short ? 6 : 20);
     const up = l.filter(z => Math.sign(z.beta) * Math.sign(m.chgPct || 0) > 0), dn = l.filter(z => Math.sign(z.beta) * Math.sign(m.chgPct || 0) < 0);
@@ -1241,6 +1241,11 @@
   }
   const goLink = (tab, label) => `<a href="#${tab}" data-go="${tab}">${label}</a>`;
   // 2.9.138 (owner, 11 Dec: "clean, professional"): long explanations fold into a small "How this works"
+  // 2.9.139 (owner, 11 Dec: "can't switch ... not segregated"): Today and My trades get their own section pills
+  function segs(key, list, def) {
+    const cur = store.get('seg.' + key, def), k = list.some(x => x[0] === cur) ? cur : def;
+    return [k, `<div class="subtabs segs" role="tablist">${list.map(([v, l, c]) => `<button type="button" class="stab" data-seg="${key}" data-v="${v}" aria-pressed="${v === k}">${l}${c ? ` <span class="c">${c}</span>` : ''}</button>`).join('')}</div>`];
+  }
   function hint(html, label) { return html ? `<details class="hint"><summary>${label || 'How this works'}</summary><div class="hint-b">${html}</div></details>` : ''; }
   function viewToday() {
     const d = S.data, g = d.market || null, lv = S.liveRaw || {}, today = istDate(), hm = istHM();
@@ -1333,9 +1338,8 @@
     const watchSec2 = grp(3, 'v-held', 'Watching', watchL, 'Nothing else within 8%.') + hint(`${dv4.length ? `Plus ${dv4.length} Stage 2 stocks for the Darvas 4% day${dv4.some(x => rsLevel(x.symbol) === 2) ? ` (<b>${dv4.filter(x => rsLevel(x.symbol) === 2).length}</b> of them <span class="tag rs90">RS 90+</span>)` : ''}: any that closes 4%+ up on higher volume above its 20-day high becomes ready to buy${dvOff ? ' once NIFTY 500 is back above its 50 EMA' : ''}; the board checks from 2:30 pm. ` : ''}${!((bb && bb.d2) || []).length ? 'Day-2 and gap buys need fresh results; the next results season starts in mid-January.' : ''}`, 'Darvas 4% day watch and results season');
     const cats = reactingNews();
     const newsGrp = `<div class="bl-grp"><h4><span class="vpill v-held">N</span> News the market is acting on <span class="meta">${cats.length || ''}</span></h4>${cats.length ? `<div class="dv-list wlist">${cats.slice(0, 6).map(catRow).join('')}</div>` : `<p class="meta">No stock with fresh news is up ${REACT_PCT}%+ on ${REACT_VOL}x volume right now.</p>`}${hint(`Business news from the last two days where the stock is up ${REACT_PCT}%+ today on ${REACT_VOL}x+ its usual volume. Information, not a buy signal. ${goLink('news', 'All news')}.`)}</div>`;
-    const buyList = `<section class="td-sec buylist"><h3>Buy list</h3>${bear ? '<p class="note warn-t">Bear market: no new trades until the gauge turns. The list is for watching only.</p>' : ''}${buySec}${nearSec}${watchSec2}${nearL.concat(watchL).some(x => x.k === 'Darvas' && x.rs) ? hint(RS_NOTE, 'What RS 90+ / RS 85+ means') : ''}</section>`;
-    // 2.9.138: on a wide screen the context (watchlist, heating industries, policy, news, global) sits in a side column
-    const side = `<section class="td-sec td-ctx">${zoneGroup()}${heatCard(false)}${policyCard(false)}${newsGrp}${driverGroup()}</section>`;
+    const buyList = `<section class="td-sec buylist">${bear ? '<p class="note warn-t">Bear market: no new trades until the gauge turns. The list is for watching only.</p>' : ''}${buySec}${nearSec}${watchSec2}${nearL.concat(watchL).some(x => x.k === 'Darvas' && x.rs) ? hint(RS_NOTE, 'What RS 90+ / RS 85+ means') : ''}</section>`;
+    // 2.9.139: Today in four sections; your trades sit beside them on a wide screen (on a phone: the glance tile)
     const more = `<p class="td-more">Details: ${goLink('record', 'Market gauge and the rules')} · ${goLink('record', 'The board\'s live record')} · ${goLink('radar', 'All PEAD setups')} · ${goLink('darvas', 'Darvas')}</p>`;
     // 2.9.116 (owner, 8 Dec): when the live prices are from, with a refresh button; amber when older than 6 minutes
     // in the 3:05-3:25 pm buy window (they come every 5 minutes, so 6 avoids a false alarm just before each one)
@@ -1345,12 +1349,17 @@
     // 2.9.138 (owner, 11 Dec): the day at a glance, one tile each: market, trades, buys, near entry, next event
     const nextEv = ((d.policy || {}).events || []).filter(e => String(e.date) >= today).sort((a, b) => String(a.date).localeCompare(String(b.date)))[0];
     const tile = (lbl, val, sub, c, go) => `<div class="gl-t${c ? ' ' + c : ''}"${go ? ` role="button" tabindex="0" data-go="${go}"` : ''}><span class="gl-l">${lbl}</span><b class="gl-v">${val}</b><span class="gl-s">${sub}</span></div>`;
-    const glance = `<div class="glance">${tile('Market', g ? esc(g.label || g.regime) : '—', `${bear ? 'no new buys' : `${(riskSet().rk * f).toFixed(2).replace(/\.?0+$/, '')}% risk`} · max ${maxT}`, bear ? 'bad' : g && g.regime === 'BULL' ? 'good' : 'warn', 'record')}`
+    const glance = `<div class="glance">`   // the market sits in the banner above
       + tile('Your trades', `${pos.length}<small>/${maxT}</small>`, pos.length ? (todo ? `${todo} need${todo === 1 ? 's' : ''} a look` : 'all on hold') : 'none open', todo ? 'warn' : '', 'trades')
       + tile(closed ? 'Were buys today' : 'Ready to buy', String(open.length), closed ? 'at the close' : 'buy 3:15-3:25 pm', open.length ? 'go' : '')
       + tile('Near entry', String(nearL.length), `${watchL.length} more watching`, '')
       + (nextEv ? tile('Next event', dt(nextEv.date), esc(nextEv.label), '') : '') + '</div>';
-    return pxbar + glance + `<div class="td-cols"><div class="td-main">${todo ? trades + buyList : buyList}</div><aside class="td-side">${todo ? '' : trades}${side}</aside></div>` + more;   // a trade that needs action comes first
+    const [seg, segBar] = segs('today', [['buy', 'Buy list', open.length + nearL.length], ['heat', 'Hot industries'], ['news', 'News'], ['mine', 'Watchlist']], 'buy');
+    const hot = heatCard(false);
+    const body = seg === 'heat' ? `<section class="td-sec">${hot || '<p class="empty">No Darvas watch stock is in a heating industry right now. All industries: Records &gt; Sectors.</p>'}</section>`
+      : seg === 'news' ? `<section class="td-sec">${policyCard(false)}${newsGrp}${driverGroup()}</section>`
+      : seg === 'mine' ? `<section class="td-sec">${zoneGroup()}</section>` : buyList;
+    return pxbar + glance + (todo ? trades : '') + `<div class="td-cols"><div class="td-main">${segBar}${body}</div><aside class="td-side">${todo ? '' : trades}</aside></div>` + more;   // a trade that needs action comes first
   }
   function viewIntraday() {
     const note = '<p class="paper-note"><b>Separate paper test, not your swing rules.</b> These are day trades tracked on paper (in at the 9:20 breakout, out by 3:15). They are not buys for your account under the 3:15-3:25 pm rules; the record below shows how the test is doing.</p>';   // 2.9.116
@@ -1400,8 +1409,11 @@
   function viewTrades() {
     const list = S.data.positions || [];
     if (!list.length) return journalBlock() + closedBlock() + `<div class="empty">No open trades. Tell Claude when you buy, and the trade is tracked here against the screener's plan.</div>`;
-    return `<p class="note">Your open trades, checked every hour against the screener's plan: stop 1% under the result-day low until a close at +1R, then the stop moves to cost. After that, half is sold on a close below the 10 EMA and the rest on a close below the 20 EMA. From a close at +3R the trail widens: half below the 20 EMA, the rest below the 50 EMA (owner, 5 Dec: lets big winners run). Everything is judged on daily closing prices. Quantity stays on this device only.</p>
-      ${blotter(list)}${riskLine(list)}${slipLine(list)}${tradesRisk(list)}${heatBlock(list)}<div class="grid">${list.map(p => {
+    const [seg, segBar] = segs('trades', [['open', 'Open trades', list.length], ['risk', 'Risk'], ['journal', 'Journal']], 'open');
+    if (seg === 'risk') return segBar + riskLine(list) + tradesRisk(list) + heatBlock(list) + slipLine(list) + globalBlock();
+    if (seg === 'journal') return segBar + journalBlock() + moneyBlock() + closedBlock();
+    return segBar + hint(`Your open trades, checked every hour against the screener's plan: stop 1% under the result-day low until a close at +1R, then the stop moves to cost. After that, half is sold on a close below the 10 EMA and the rest on a close below the 20 EMA. From a close at +3R the trail widens: half below the 20 EMA, the rest below the 50 EMA (owner, 5 Dec: lets big winners run). Everything is judged on daily closing prices. Quantity stays on this device only.`, 'How your exits work') + `
+      ${blotter(list)}<div class="grid">${list.map(p => {
         const st = POS[p.status] || [p.status, ''];
         let qty = null; try { qty = num(localStorage.getItem('qty:' + p.symbol)); } catch (e) { /* storage blocked */ }
         const money = v => v === null ? '—' : `${v >= 0 ? '+' : '−'}₹${Math.abs(Math.round(v)).toLocaleString('en-IN')}`;
@@ -1425,7 +1437,7 @@
         <p class="meta">Quantities stay in this browser only (the repo is public). Copy them here and paste them on your other phone or laptop.</p>
         <button type="button" data-act="qty-copy">Copy my quantities</button>
         <p><input id="qty-in" class="n" placeholder="HCLTECH=114;GROWW=750" autocomplete="off"> <button type="button" data-act="qty-apply">Apply</button></p>
-        <p class="meta" id="qty-msg"></p></details>${journalBlock()}${moneyBlock()}${closedBlock()}${globalBlock()}`;
+        <p class="meta" id="qty-msg"></p></details>`;
   }
   // 2.9.115 (owner, 7 Dec: "total risk on My trades"): what is lost if every stop hits, at a glance. The stop each trade
   // has now: Darvas = its trail (or stop); PEAD before +1R = the stop; after +1R = the last line (the rest: cost or the
@@ -1720,9 +1732,10 @@
   // 2.9.128 (owner, 9 Dec: "mention RS 90 vibrant so my eyes focus on those"): Darvas signals in stocks with RS 90+
   // made +0.32R a trade in 2024-26 against +0.04R for the rest (8-year account test: 30.7% vs 28.1% a year; RS 85+ about
   // the same, 30.5%). Display only: nothing is dropped and no rule changed.
-  let RSMAP = null, RSMAP_OF = null;
+  let RSMAP = null, RSMAP_OF = null, RSMAP_N = -1;
   function rsOf(sym) {
-    if (RSMAP_OF !== S.data) { RSMAP = {}; (S.data.items || []).forEach(it => { if (!(it.symbol in RSMAP)) RSMAP[it.symbol] = num(P(it).rsRating); }); RSMAP_OF = S.data; }
+    const nIt = (S.data.items || []).length;   // 2.9.139: rebuilt when page-more's items arrive too
+    if (RSMAP_OF !== S.data || RSMAP_N !== nIt) { RSMAP = {}; (S.data.items || []).forEach(it => { if (!(it.symbol in RSMAP)) RSMAP[it.symbol] = num(P(it).rsRating); }); RSMAP_OF = S.data; RSMAP_N = nIt; }
     return RSMAP[sym] ?? null;
   }
   const rsLevel = sym => { const v = rsOf(sym); return v === null ? 0 : v >= 90 ? 2 : v >= 85 ? 1 : 0; };
@@ -1803,7 +1816,7 @@
       const all_ = h.peers.filter(p => !p.spark), dv = all_.filter(dvOk), rest = all_.length - dv.length;
       const peers = dv.map(p => ({ p, k: peerRank(p) })).sort((a, b) => b.k - a.k || (rsOf(b.p.symbol) ?? 0) - (rsOf(a.p.symbol) ?? 0)).slice(0, full ? 8 : 5);
       return `<div class="heat-card"><div class="heat-h"><b>${esc(h.industry)}</b> <span class="meta">heating since ${dt(h.sparks[h.sparks.length - 1].date)}</span></div>
-        <div class="heat-sp">${h.sparks.map(x => `<span><b>${esc(x.symbol)}</b> ${pct(x.chgPct)}${x.circuit ? ' <span class="tag bad">circuit</span>' : ''} <span class="meta">${num(x.volX) ? num(x.volX).toFixed(1) + 'x vol · ' : ''}${dt(x.date)}</span></span>`).join('')}</div>
+        <div class="heat-sp">${h.sparks.map(x => `<span><b>${esc(x.symbol)}</b>${rsBadge(x.symbol)} ${pct(x.chgPct)}${x.circuit ? ' <span class="tag bad">circuit</span>' : ''} <span class="meta">${num(x.volX) ? num(x.volX).toFixed(1) + 'x vol · ' : ''}${dt(x.date)}</span></span>`).join('')}</div>
         ${peers.length ? `<div class="heat-peers">${peers.map(({ p }) => { const t = tagsOf(p.symbol);
           return `<div class="heat-peer" role="button" tabindex="0" data-act="open-stock" data-sym="${esc(p.symbol)}"><b>${esc(p.symbol)}</b>${rsBadge(p.symbol, true)} <span class="n ${cls(p.chgPct)}">${pct(p.chgPct)}</span> <span class="meta">${num(p.dist10) !== null ? `${Math.abs(num(p.dist10)).toFixed(1)}% ${num(p.dist10) >= 0 ? 'above' : 'below'} the 10 EMA` : ''}</span> ${t.length ? t.map(x => `<span class="tag ${x.c}">${esc(x.short)}</span>`).join(' ') : '<span class="meta">no setup</span>'}</div>`; }).join('')}</div>` : '<p class="meta">No peer has a Darvas 4% day yet: nothing to buy here. A peer shows up as soon as it makes one.</p>'}${rest ? `<p class="meta">${rest} other peer${rest === 1 ? '' : 's'} without a Darvas 4% day: not listed (a plain 10 EMA bounce without one lost money in 2024-26).</p>` : ''}</div>`;
     };
@@ -1815,7 +1828,7 @@
     const v = rsOf(sym), l = rsLevel(sym);
     return l === 2 ? ` <span class="tag rs90" title="RS ${Math.round(v)}: Darvas signals at RS 90+ made the most in the 8-year test">RS ${Math.round(v)}</span>`
       : l === 1 ? ` <span class="tag rs85" title="RS ${Math.round(v)}">RS ${Math.round(v)}</span>`
-      : !always ? '' : v === null ? ' <span class="tag" title="RS needs 6 months of prices">RS — new listing</span>' : ` <span class="tag">RS ${Math.round(v)}</span>`;
+      : v === null ? (always ? ' <span class="tag" title="RS needs 6 months of prices">RS — new listing</span>' : ' <span class="tag" title="No RS rating yet (new listing)">RS —</span>') : ` <span class="tag" title="RS ${Math.round(v)}">RS ${Math.round(v)}</span>`;   // 2.9.139: RS on every stock
   }
   // 2.9.129 (owner, 9 Dec: "clumsy ... I don't know when the breakout happened ... make it like a 10 EMA reversal"):
   // one Darvas pullback stock as a story: the 4% breakout, where the price is now against the 10 EMA (the live price
@@ -1857,7 +1870,7 @@
   const RS_NOTE = '<b>RS 90+</b> / <b>RS 85+</b> mark Darvas stocks with the strongest RS rating: in the 8-year test their Darvas signals made about 8 times more a trade (2024-26: +0.32R against +0.04R) and fell less. Look at these first; the others stay on the list.';
   // 2.9.132 (owner, 9 Dec: "sectors show 'Darvas 4%', 'PEAD': no sense; give pattern options"): every pattern says in
   // plain words where the stock is and what would make it a buy; the sector view gets pattern filter chips.
-  const PAT_KINDS = ['PEAD', 'Darvas pullback', 'Darvas breakout', 'Humble', 'Ziddi'];
+  const PAT_KINDS = ['PEAD', 'Darvas pullback', 'Darvas breakout'];   // 2.9.139: Humble / Ziddi removed (lost money in 2024-26; owner: confusing)
   const PAT_NOTE = {
     'PEAD': 'Results setups are your main edge: earnings gap +0.52R a trade in 2024-26, day 2 +0.21R.',
     'Darvas pullback': 'Buy is a 10 EMA reversal at 3:15-3:25 pm. RS 90+ made +0.32R a trade in 2024-26; under 90, about +0.04R.',
@@ -1876,7 +1889,7 @@
         text: dr.stage2 ? `Up 4%+ on ${dt(dr.lastHit)}, then closed below the 20 EMA: no Darvas buy unless it recovers.` : `Up 4%+ on ${dt(dr.lastHit)}, but the stock is not in a Stage 2 uptrend (50-day average under the 200-day): your Darvas rule does not buy it.` });
       else t.push({ kind: 'Darvas breakout', c: 'go', short: `4% breakout ${dt(dr.lastHit)}`, text: `Up 4%+ on ${dt(dr.lastHit)}; now ${far}. Not a buy yet: wait for the pullback to the 10 EMA.` });
     }
-    ((D.patterns || {})[it.symbol] || []).forEach(p => t.push({ kind: p.pattern, c: '', p, short: `${p.pattern} ${p.state}`,
+    if (false) ((D.patterns || {})[it.symbol] || []).forEach(p => t.push({ kind: p.pattern, c: '', p, short: `${p.pattern} ${p.state}`,
       text: `${p.state === 'forming' ? 'Forming: a buy only on a close above' : p.state === 'today' ? 'Entry closed today at' : 'Triggered in the last 3 sessions at'} ${inr(p.trigger)}, stop ${inr(p.stop)} (risk ${num(p.riskPct).toFixed(1)}%). Reference only.` }));
     return t;
   }
@@ -1918,7 +1931,7 @@
         <p class="meta">Tap a stock to open its card. Buy only what shows in your Buy list.</p>`;
     }
     const shown = all ? list : list.slice(0, 15);
-    return `${chips}<p class="meta">${Object.keys(cnt).length ? 'Tap a pattern to see only those stocks, with what would make each a buy.' : 'No stock here is in a PEAD, Darvas, Humble or Ziddi pattern right now.'}</p><div class="tscroll"><table class="sectbl secstk"><thead><tr><th>Stock</th><th>Your system</th><th class="r">RS</th><th>Stage</th><th class="r">1 month</th><th class="r">3 months</th><th class="r">Price</th></tr></thead><tbody>
+    return `${chips}<p class="meta">${Object.keys(cnt).length ? 'Tap a pattern to see only those stocks, with what would make each a buy.' : 'No stock here is in a PEAD or Darvas pattern right now.'}</p><div class="tscroll"><table class="sectbl secstk"><thead><tr><th>Stock</th><th>Your system</th><th class="r">RS</th><th>Stage</th><th class="r">1 month</th><th class="r">3 months</th><th class="r">Price</th></tr></thead><tbody>
       ${shown.map(it => { const v = setupStatus(it), st = px(it).stage?.stage;
         return `<tr class="secstk-row" role="button" tabindex="0" data-act="open-stock" data-sym="${esc(it.symbol)}"><td><b>${esc(it.symbol)}</b>${patternCell(it)}</td><td><span class="vpill ${v[1]}">${v[0]}</span></td><td class="r n">${num(P(it).rsRating) ?? '—'}</td><td>${st ? `<span class="tag ${st === 2 ? 'good' : st === 4 ? 'bad' : ''}">Stage ${st}</span>` : '—'}</td><td class="r n ${cls(px(it).ret_21d_pct)}">${pct(px(it).ret_21d_pct)}</td><td class="r n ${cls(px(it).ret_63d_pct)}">${pct(px(it).ret_63d_pct)}</td><td class="r n">${inr(scrLast(it))}</td></tr>`; }).join('')}
       </tbody></table></div>${list.length > shown.length ? `<p class="meta"><button type="button" data-act="sector-all" data-sector="${esc((byIndustry ? 'ind:' : '') + sector)}">Show all ${list.length}</button></p>` : ''}
@@ -1982,7 +1995,12 @@
     if (!rows.length) return '<div class="empty">Sector data appears once prices are tracked.</div>';
     const max = Math.max(10, ...rows.map(r => Math.abs(num(r.relativeToMarket) ?? 0)));
     const bar = v => { const n = num(v); if (n === null) return '—'; const w = Math.abs(n) / max * 50; return `<div class="bar" title="${pct(n)} vs market"><i style="left:${n >= 0 ? 50 : 50 - w}%;width:${w}%;background:${n >= 0 ? 'var(--gain)' : 'var(--loss)'}"></i><i style="left:50%;width:1px;background:var(--ink-3)"></i></div>`; };
-    return `${heatCard(true)}${policyCard(true)}${patternBoard()}${industryMovers()}${heatMap()}${industryTable()}<h2 class="day">Sector checklist</h2><p class="note">Tailwind combines how tracked peers moved over 3 months versus the whole universe, and how many peers that already reported had strong earnings. Checklist: five sector questions (demand, orders &amp; capex, earnings, peer confirmation, market strength), scored only where the data exists. Favour: five signs a sector is losing favour (relative weakness, poor reaction to good results, failed breakouts, shrinking participation, paying less for growth); "out of favour" with growing results is sentiment, "deteriorating" means results are weakening too. Tap a sector for details.</p>
+    // 2.9.139: Sectors in three sections instead of one long page
+    const [seg, segBar] = segs('sectors', [['ind', 'Industries'], ['hot', 'Hot industries'], ['policy', 'Policy news'], ['check', 'Sector checklist']], 'ind');
+    if (seg === 'hot') return segBar + heatCard(true);
+    if (seg === 'policy') return segBar + policyCard(true);
+    if (seg === 'ind') return segBar + industryMovers() + heatMap() + industryTable();
+    return `${segBar}<h2 class="day">Sector checklist</h2><p class="note">Tailwind combines how tracked peers moved over 3 months versus the whole universe, and how many peers that already reported had strong earnings. Checklist: five sector questions (demand, orders &amp; capex, earnings, peer confirmation, market strength), scored only where the data exists. Favour: five signs a sector is losing favour (relative weakness, poor reaction to good results, failed breakouts, shrinking participation, paying less for growth); "out of favour" with growing results is sentiment, "deteriorating" means results are weakening too. Tap a sector for details.</p>
       <div class="tscroll"><table class="sectbl"><thead><tr><th>Sector</th><th class="hide-sm">3-month vs market</th><th class="r">Relative</th><th>Favour</th><th class="r hide-sm">Reported</th><th class="r hide-sm">Strong</th><th class="r">Checklist</th><th class="hide-sm">Tailwind</th></tr></thead><tbody>
       ${rows.map(r => `<tr class="srow" role="button" tabindex="0" data-sector="${esc(r.sector)}" aria-expanded="${S.open.has('sector:' + r.sector)}"><td><span class="chev-s" aria-hidden="true">${S.open.has('sector:' + r.sector) ? '▾' : '▸'}</span> ${esc(r.sector)} <span class="meta">(${r.stocks})</span></td><td class="hide-sm">${bar(r.relativeToMarket)}</td><td class="r n ${cls(r.relativeToMarket)}">${pct(r.relativeToMarket)}</td><td>${favTag(r.favour)}</td><td class="r n hide-sm">${r.declared}</td><td class="r n hide-sm">${r.strongResults}</td><td class="r n">${r.checklist && r.checklist.measured ? `${r.checklist.score}/${r.checklist.measured}` : '—'}</td><td class="hide-sm">${r.tailwind ? `<span class="tag ${TAIL_TONE[r.tailwind] || ''}">${r.tailwind.toLowerCase()}</span>` : '—'}</td></tr>${S.open.has('sector:' + r.sector) ? `<tr class="sdetail"><td colspan="8"><p class="meta">${r.index ? `<b>${esc(r.index.name)}</b> 1W ${pct(r.index.ret1w)} · 1M ${pct(r.index.ret1m)}${num((S.data.regime || {}).index1w) !== null ? ` (NIFTY 500 1W ${pct(S.data.regime.index1w)})` : ''}. ` : ''}<button type="button" data-act="sector-results" data-sector="${esc(r.sector)}">Show its ${r.declared} declared results</button></p>${favourBlock(r.favour)}${r.checklist ? `<div class="td"><div class="td-h"><b>Sector checklist</b> <span class="meta">${r.checklist.score} of ${r.checklist.measured} measured pass</span></div>${checklistChips(r.checklist)}</div>` : ''}${sectorStocks(r.sector, S.open.has('secall:' + r.sector))}</td></tr>` : ''}`).join('')}
       </tbody></table></div>`;
@@ -2063,7 +2081,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.138';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.139';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';
@@ -2218,6 +2236,7 @@
   ['cap', 'risk', 'pcap'].forEach(id => $(id).addEventListener('change', e => { store.set(id, num(e.target.value)); render(); }));
   $('view').addEventListener('click', e => {
     const dg = e.target.closest('[data-go]'); if (dg) { e.preventDefault(); go(dg.dataset.go); return; }      // 2.9.114
+    const sg = e.target.closest('[data-seg]'); if (sg) { store.set('seg.' + sg.dataset.seg, sg.dataset.v); render(); window.scrollTo(0, Math.min(window.scrollY, $('view').offsetTop)); return; }   // 2.9.139
     const rf = e.target.closest('[data-act="refresh-now"]');                // 2.9.116: skips every cache
     if (rf) { rf.disabled = true; rf.textContent = 'Refreshing…'; loadFresh(false, true); pullLive(false, true).finally(() => render()); return; }
     const tl = e.target.closest('a[href^="#t-"]');                       // 2.9.114: a trade on Today opens it in My trades

@@ -1036,3 +1036,11 @@ Sizing, one account 2019-26 (CAGR / worst fall / 2024-26): Darvas RS 85+ only: n
 - Long explanations fold into a small "How this works" (hint()) on Today, the Darvas tab and Sectors; tags never break inside (nowrap); "Heating industry" tag shortened to "Heating"; calmer heat/policy cards (no orange stripe, no glow on RS 90+).
 - Policy feed: sports "trade deal" headlines (IPL, cricket, captaincy...) are excluded (POLICY_SPORTS), also from stored rows.
 - Handover for a new chat: research/lab/ now holds every backtest script (README explains rebuilding the data).
+
+## 2.9.139 — Page split into sections; RS on every stock; Humble/Ziddi removed (owner, 11 Dec evening: "can't switch, too much info, not segregated, Humble/Ziddi confusing, so many RS missing"); no rule changed
+- segs(key, list, def): section pills (same look as the sub-tabs), choice remembered per device (localStorage seg.*).
+  - Today: Buy list | Hot industries | News (policy, market-moving news, global) | Watchlist. Your trades on Today only when one needs a look (phone) or in the side column (wide screens); the glance tile links to My trades. The Market tile was dropped (the banner above already shows it).
+  - My trades: Open trades (table + cards + quantity transfer) | Risk (if every stop hits, open risk, portfolio heat, fill vs signal, global) | Journal (journal, money, closed trades).
+  - Records > Sectors: Industries | Hot industries | Policy news | Sector checklist.
+- RS: rsBadge() now always shows the rating (neutral pill under 85, "RS —" when none); added to global-driver stocks and spark stocks; the RS map is rebuilt when page-more.json's items arrive (it was built once from page.json only).
+- Humble / Ziddi removed from the page (PAT_KINDS, pattern tags, the "Humble & Ziddi today" board). The engine still computes them for the February review.

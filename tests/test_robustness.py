@@ -6707,7 +6707,7 @@ console.log(JSON.stringify({ stops: list.map(stopNow), r: riskNow(list) }));
         block = js[js.index("  function tradesRisk(list) {"):js.index("  // 2.9.15: filings, deals, selling pressure")]
         self.assertNotIn("no new PEAD trades", block)                         # it compared ALL trades with one trade's cap
         self.assertIn("x.q * num(x.p.last) > cap * capPct / 100", block)
-        self.assertIn("${riskLine(list)}", js)
+        self.assertIn("segBar + riskLine(list)", js)
         self.assertIn("${riskLine(pos, true)}", js)
 
 
@@ -6725,7 +6725,7 @@ class BuyWindowUiTests(unittest.TestCase):
     def test_price_bar_and_refresh(self):
         _, js, _ = self._src()
         self.assertIn("const win = tradingDay && hm >= 905 && hm <= 925, stale = win && (ageM === null || ageM > 6);", js)  # istHM = minutes
-        self.assertIn("return pxbar + glance + `<div class=\"td-cols\"><div class=\"td-main\">${todo ? trades + buyList : buyList}</div><aside class=\"td-side\">${todo ? '' : trades}${side}</aside></div>` + more;", js)   # 2.9.118 order
+        self.assertIn("return pxbar + glance + (todo ? trades : '') + `<div class=\"td-cols\"><div class=\"td-main\">${segBar}${body}</div><aside class=\"td-side\">${todo ? '' : trades}</aside></div>` + more;", js)   # 2.9.118 order
         self.assertIn("loadFresh(false, true); pullLive(false, true)", js)
         self.assertIn("cache: bust ? 'reload' : 'no-cache'", js)                # the button skips every cache
 
@@ -6767,7 +6767,7 @@ class BuyListTests(unittest.TestCase):
         self.assertIn("grp(3, 'v-held', 'Watching'", js)
         self.assertIn("(gap <= 2 ? nearL : watchL)", js)                       # Darvas: in the zone or within 2%
         self.assertIn("(gap <= 3 ? nearL : watchL)", js)                       # PEAD: within 3% under the trigger
-        self.assertIn("return pxbar + glance + `<div class=\"td-cols\"><div class=\"td-main\">${todo ? trades + buyList : buyList}</div><aside class=\"td-side\">${todo ? '' : trades}${side}</aside></div>` + more;", js)
+        self.assertIn("return pxbar + glance + (todo ? trades : '') + `<div class=\"td-cols\"><div class=\"td-main\">${segBar}${body}</div><aside class=\"td-side\">${todo ? '' : trades}</aside></div>` + more;", js)
 
 
 class BuyListPeadTests(unittest.TestCase):
@@ -6866,7 +6866,7 @@ class NewsWatchlistTests(unittest.TestCase):
         js = (root / "intelligence.js").read_text(encoding="utf-8")
         self.assertIn("['news', 'News']", js)
         self.assertIn("news: viewNews", js)
-        self.assertIn("${zoneGroup()}${heatCard(false)}${policyCard(false)}${newsGrp}", js)
+        self.assertIn("seg === 'news' ? `<section class=\"td-sec\">${policyCard(false)}${newsGrp}${driverGroup()}</section>`", js)
         self.assertIn("News is information, not a buy signal.", js)
         wf = (root / ".github/workflows/live.yml").read_text(encoding="utf-8")
         self.assertIn("master/watchlist.json", wf)
@@ -6954,7 +6954,7 @@ class FillVsSignalTests(unittest.TestCase):
         tg.apply_fill(doc, "ABC", 100.4, date(2026, 12, 9))
         self.assertEqual((doc["positions"][0]["entryPrice"], doc["positions"][0]["signalPrice"]), (100.4, 100.0))
         js = (Path(__file__).resolve().parents[1] / "intelligence.js").read_text(encoding="utf-8")
-        self.assertIn("${riskLine(list)}${slipLine(list)}", js)
+        self.assertIn("if (seg === 'risk') return segBar + riskLine(list) + tradesRisk(list) + heatBlock(list) + slipLine(list) + globalBlock();", js)
         self.assertIn('"signalPrice": _num(pos.get("signalPrice"))', (Path(__file__).resolve().parents[1] / "pead_plus.py").read_text(encoding="utf-8"))
 
 
@@ -6965,7 +6965,7 @@ class SectorStocksTests(unittest.TestCase):
         from pathlib import Path
         js = (Path(__file__).resolve().parents[1] / "intelligence.js").read_text(encoding="utf-8")
         self.assertIn("${sectorStocks(r.sector, S.open.has('secall:' + r.sector))}</td></tr>` : ''}`).join('')}", js)   # rotation rows open
-        self.assertIn("${industryMovers()}${heatMap()}${industryTable()}", js)
+        self.assertIn("segBar + industryMovers() + heatMap() + industryTable()", js)
         self.assertIn('data-act="open-stock"', js)
         self.assertIn("return ['No setup now', 'v-avoid'];", js)                         # not "Avoid" for strong stocks
 
@@ -7043,7 +7043,7 @@ class PatternBoardTests(unittest.TestCase):
     def test_board(self):
         from pathlib import Path
         js = (Path(__file__).resolve().parents[1] / "intelligence.js").read_text(encoding="utf-8")
-        self.assertIn("${patternBoard()}${industryMovers()}${heatMap()}", js)
+        self.assertNotIn("${patternBoard()}", js)   # 2.9.139: Humble & Ziddi list removed (owner)
         self.assertIn("data-act=\"patboard-all\"", js)
         self.assertIn("S.open.add('patboard')", js)
 
@@ -7065,7 +7065,7 @@ class SectorPatternChipsTests(unittest.TestCase):
     def test_chips_and_plain_words(self):
         from pathlib import Path
         js = (Path(__file__).resolve().parents[1] / "intelligence.js").read_text(encoding="utf-8")
-        self.assertIn("const PAT_KINDS = ['PEAD', 'Darvas pullback', 'Darvas breakout', 'Humble', 'Ziddi'];", js)
+        self.assertIn("const PAT_KINDS = ['PEAD', 'Darvas pullback', 'Darvas breakout'];", js)
         self.assertIn("S.patF = pf_.dataset.v; render();", js)
         self.assertIn("Not a buy yet: wait for the pullback to the 10 EMA.", js)
         self.assertIn("even in trending sectors with RS 90+", js)
@@ -7106,8 +7106,8 @@ class IndustryHeatTests(unittest.TestCase):
         from pathlib import Path
         root = Path(__file__).resolve().parents[1]
         js = (root / "intelligence.js").read_text(encoding="utf-8")
-        self.assertIn("${zoneGroup()}${heatCard(false)}", js)
-        self.assertIn("return `${heatCard(true)}${policyCard(true)}${patternBoard()}", js)
+        self.assertIn("const hot = heatCard(false);", js)
+        self.assertIn("if (seg === 'hot') return segBar + heatCard(true);", js)
         self.assertIn("rsBadge(sym, true) + heatTag(sym)", js)
         self.assertIn("Watch, not a buy.", js)
         eng = (root / "pead_v2.py").read_text(encoding="utf-8")
@@ -7252,8 +7252,8 @@ class PolicyNewsTests(unittest.TestCase):
         self.assertIn('"policy": policy,', eng)
         self.assertIn("policy_scan()", eng)
         js = (root / "intelligence.js").read_text(encoding="utf-8")
-        self.assertIn("${heatCard(false)}${policyCard(false)}", js)
-        self.assertIn("${heatCard(true)}${policyCard(true)}", js)
+        self.assertIn("${policyCard(false)}${newsGrp}", js)
+        self.assertIn("if (seg === 'policy') return segBar + policyCard(true);", js)
         self.assertIn("Where to look, not a buy", js)
 
 
@@ -7274,5 +7274,9 @@ class DashboardCleanupTests(unittest.TestCase):
         self.assertIn('class="glance"', js)
         self.assertIn("function hint(", js)
         self.assertIn("td-cols", js)
+        self.assertIn("function segs(key, list, def)", js)                 # 2.9.139: section pills
+        self.assertIn("segs('today', [['buy', 'Buy list'", js)
+        self.assertIn("segs('trades', [['open', 'Open trades'", js)
+        self.assertIn("RSMAP_N !== nIt", js)                               # RS map rebuilt when page-more arrives
         self.assertIn(".glance{", html)
         self.assertIn("details.hint", html)
