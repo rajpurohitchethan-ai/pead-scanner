@@ -1044,3 +1044,8 @@ Sizing, one account 2019-26 (CAGR / worst fall / 2024-26): Darvas RS 85+ only: n
   - Records > Sectors: Industries | Hot industries | Policy news | Sector checklist.
 - RS: rsBadge() now always shows the rating (neutral pill under 85, "RS —" when none); added to global-driver stocks and spark stocks; the RS map is rebuilt when page-more.json's items arrive (it was built once from page.json only).
 - Humble / Ziddi removed from the page (PAT_KINDS, pattern tags, the "Humble & Ziddi today" board). The engine still computes them for the February review.
+
+## Research 11 Dec: long-base breakout (BananaPatterns ad, Divi's year-long base), 0.6% cost — NOT added
+- Breakout = first close above the high of the prior 200 sessions, base depth <= 40%, base high set >= 60 sessions earlier; above the 50/200-day; liquid; stop 8%. 440 breakouts 2019-26 (research/lab/s8/long_base.py, long_base_port.py).
+- Per trade (20 EMA exit): 2019-23 +0.58R (n=243), 2024-26 +0.17R (n=197); RS 80+ +0.52 / +0.50R (n=37 / 45). 35 sessions later: median +1-2%, only 3% of breakouts rose 35%+ (the ad's Divi's case), 44% were lower.
+- One account (10 seeds): now 28.1% / 2024-26 26.1%; + all long-base breakouts 27.0% / 20.3% (worse); + RS 80+ only 29.2% overall but 2024-26 23.1% (worse recently), PEAD exit 28.5% / 24.8%. Not added.
