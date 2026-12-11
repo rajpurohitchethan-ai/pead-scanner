@@ -1003,7 +1003,7 @@
         <p><b>${formed.length}</b> setup${formed.length === 1 ? '' : 's'} formed at ${closeWord} · <b>${possible.length}</b> stock${possible.length === 1 ? '' : 's'} can give a buy next session${possible.filter(w => w.ord === 0).length ? ` (${possible.filter(w => w.ord === 0).length} closed inside their zone)` : ''}.</p></section>
       ${liveBlock}${formedBlock}
       <h2 class="day">Darvas watch list: where each stock is (${watch.length})</h2>
-      <p class="meta">Each stock had a 4% breakout and is pulling back. The buy is a <b>10 EMA reversal</b>: the price dips to the 10 EMA and closes back up in its buy zone at 3:15-3:25 pm. "Now" is the live price during market hours. Your phone gets the 3 pm list and the 3:15 confirmation with the exact stop. ${RS_NOTE}</p>
+      ${hint(`Each stock had a 4% breakout and is pulling back. The buy is a <b>10 EMA reversal</b>: the price dips to the 10 EMA and closes back up in its buy zone at 3:15-3:25 pm. "Now" is the live price during market hours. Your phone gets the 3 pm list and the 3:15 confirmation with the exact stop. ${RS_NOTE}`, 'How the Darvas pullback works')}
       ${zoneTable}
       ${darvasRecord(dv.backtest, dv.oldRule)}${earlyPaper(['DV_4PCT'])}
       ${darvasSessions(dv, rows)}
@@ -1240,6 +1240,8 @@
     return `<div class="bl-grp"><h4><span class="vpill v-held">★</span> Your watchlist <span class="meta">${rows.length}</span></h4><div class="dv-list wlist">${rows.map(x => x.h).join('')}</div><p class="meta">Your own picks, not rule signals. Manage with /watch, /unwatch, /watchlist in Telegram.</p></div>`;
   }
   const goLink = (tab, label) => `<a href="#${tab}" data-go="${tab}">${label}</a>`;
+  // 2.9.138 (owner, 11 Dec: "clean, professional"): long explanations fold into a small "How this works"
+  function hint(html, label) { return html ? `<details class="hint"><summary>${label || 'How this works'}</summary><div class="hint-b">${html}</div></details>` : ''; }
   function viewToday() {
     const d = S.data, g = d.market || null, lv = S.liveRaw || {}, today = istDate(), hm = istHM();
     const pos = d.positions || [], bear = !!g && g.regime === 'BEAR', f = num(g && g.riskFactor) ?? 1;
@@ -1328,17 +1330,27 @@
     const grp = (n, cls, title, list, empty) => `<div class="bl-grp"><h4><span class="vpill ${cls}">${n}</span> ${title} <span class="meta">${list.length || ''}</span></h4>
       ${list.length ? ['PEAD', 'Darvas'].map(k => { const l = list.filter(x => x.k === k); if (k === 'Darvas') l.sort((a, b) => (b.rs || 0) - (a.rs || 0) || a.g - b.g); return `<div class="bl-kind">${k} <span class="meta">${l.length || ''}</span></div>` + (l.length ? `<div class="dv-list wlist">${l.slice(0, CAP).map(x => x.h).join('')}</div>${l.length > CAP ? `<p class="meta">${l.length - CAP} more in ${k === 'PEAD' ? goLink('radar', 'Stocks → Radar') : goLink('darvas', 'Stocks → Darvas')}.</p>` : ''}` : `<p class="meta">No ${k} stock here now.</p>`); }).join('') : `<p class="meta">${empty}</p>`}</div>`;
     const nearSec = grp(2, 'v-watch', `Near entry, ${when}`, nearL, 'Nothing within 2-3% of a buy.');
-    const watchSec2 = grp(3, 'v-held', 'Watching', watchL, 'Nothing else within 8%.') + `<p class="meta">${dv4.length ? `Plus ${dv4.length} Stage 2 stocks for the Darvas 4% day${dv4.some(x => rsLevel(x.symbol) === 2) ? ` (<b>${dv4.filter(x => rsLevel(x.symbol) === 2).length}</b> of them <span class="tag rs90">RS 90+</span>)` : ''}: any that closes 4%+ up on higher volume above its 20-day high becomes ready to buy${dvOff ? ' once NIFTY 500 is back above its 50 EMA' : ''}; the board checks from 2:30 pm. ` : ''}${!((bb && bb.d2) || []).length ? 'Day-2 and gap buys need fresh results; the next results season starts in mid-January.' : ''}</p>`;
+    const watchSec2 = grp(3, 'v-held', 'Watching', watchL, 'Nothing else within 8%.') + hint(`${dv4.length ? `Plus ${dv4.length} Stage 2 stocks for the Darvas 4% day${dv4.some(x => rsLevel(x.symbol) === 2) ? ` (<b>${dv4.filter(x => rsLevel(x.symbol) === 2).length}</b> of them <span class="tag rs90">RS 90+</span>)` : ''}: any that closes 4%+ up on higher volume above its 20-day high becomes ready to buy${dvOff ? ' once NIFTY 500 is back above its 50 EMA' : ''}; the board checks from 2:30 pm. ` : ''}${!((bb && bb.d2) || []).length ? 'Day-2 and gap buys need fresh results; the next results season starts in mid-January.' : ''}`, 'Darvas 4% day watch and results season');
     const cats = reactingNews();
-    const newsGrp = `<div class="bl-grp"><h4><span class="vpill v-held">N</span> News the market is acting on <span class="meta">${cats.length || ''}</span></h4>${cats.length ? `<div class="dv-list wlist">${cats.slice(0, 6).map(catRow).join('')}</div>` : `<p class="meta">No stock with fresh news is up ${REACT_PCT}%+ on ${REACT_VOL}x volume right now.</p>`}<p class="meta">Business news from the last two days where the stock is up ${REACT_PCT}%+ today on ${REACT_VOL}x+ its usual volume. Information, not a buy signal. ${goLink('news', 'All news')}.</p></div>`;
-    const buyList = `<section class="td-sec buylist"><h3>Buy list</h3>${bear ? '<p class="note warn-t">Bear market: no new trades until the gauge turns. The list is for watching only.</p>' : ''}${buySec}${nearSec}${watchSec2}${nearL.concat(watchL).some(x => x.k === 'Darvas' && x.rs) ? `<p class="meta">${RS_NOTE}</p>` : ''}${zoneGroup()}${heatCard(false)}${policyCard(false)}${newsGrp}${driverGroup()}</section>`;
+    const newsGrp = `<div class="bl-grp"><h4><span class="vpill v-held">N</span> News the market is acting on <span class="meta">${cats.length || ''}</span></h4>${cats.length ? `<div class="dv-list wlist">${cats.slice(0, 6).map(catRow).join('')}</div>` : `<p class="meta">No stock with fresh news is up ${REACT_PCT}%+ on ${REACT_VOL}x volume right now.</p>`}${hint(`Business news from the last two days where the stock is up ${REACT_PCT}%+ today on ${REACT_VOL}x+ its usual volume. Information, not a buy signal. ${goLink('news', 'All news')}.`)}</div>`;
+    const buyList = `<section class="td-sec buylist"><h3>Buy list</h3>${bear ? '<p class="note warn-t">Bear market: no new trades until the gauge turns. The list is for watching only.</p>' : ''}${buySec}${nearSec}${watchSec2}${nearL.concat(watchL).some(x => x.k === 'Darvas' && x.rs) ? hint(RS_NOTE, 'What RS 90+ / RS 85+ means') : ''}</section>`;
+    // 2.9.138: on a wide screen the context (watchlist, heating industries, policy, news, global) sits in a side column
+    const side = `<section class="td-sec td-ctx">${zoneGroup()}${heatCard(false)}${policyCard(false)}${newsGrp}${driverGroup()}</section>`;
     const more = `<p class="td-more">Details: ${goLink('record', 'Market gauge and the rules')} · ${goLink('record', 'The board\'s live record')} · ${goLink('radar', 'All PEAD setups')} · ${goLink('darvas', 'Darvas')}</p>`;
     // 2.9.116 (owner, 8 Dec): when the live prices are from, with a refresh button; amber when older than 6 minutes
     // in the 3:05-3:25 pm buy window (they come every 5 minutes, so 6 avoids a false alarm just before each one)
     const lat = (S.liveRaw || {}).generatedAt ? new Date(S.liveRaw.generatedAt) : null, ageM = lat ? (Date.now() - lat) / 60000 : null;
     const win = tradingDay && hm >= 905 && hm <= 925, stale = win && (ageM === null || ageM > 6);
     const pxbar = `<div class="pxbar${stale ? ' stale' : ''}"><span>${lat ? `Prices ${lat.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}${ageM >= 1 && ageM < 600 ? ` (${Math.round(ageM)} min ago)` : ''}` : 'No live prices yet'}${stale ? ': <b>old for the buy window, refresh</b>' : marketOpenIST() ? '; they update every 5 minutes' : ''}</span><button type="button" data-act="refresh-now">Refresh</button></div>`;
-    return pxbar + (todo ? trades + buyList : buyList + trades) + more;   // a trade that needs action comes first
+    // 2.9.138 (owner, 11 Dec): the day at a glance, one tile each: market, trades, buys, near entry, next event
+    const nextEv = ((d.policy || {}).events || []).filter(e => String(e.date) >= today).sort((a, b) => String(a.date).localeCompare(String(b.date)))[0];
+    const tile = (lbl, val, sub, c, go) => `<div class="gl-t${c ? ' ' + c : ''}"${go ? ` role="button" tabindex="0" data-go="${go}"` : ''}><span class="gl-l">${lbl}</span><b class="gl-v">${val}</b><span class="gl-s">${sub}</span></div>`;
+    const glance = `<div class="glance">${tile('Market', g ? esc(g.label || g.regime) : '—', `${bear ? 'no new buys' : `${(riskSet().rk * f).toFixed(2).replace(/\.?0+$/, '')}% risk`} · max ${maxT}`, bear ? 'bad' : g && g.regime === 'BULL' ? 'good' : 'warn', 'record')}`
+      + tile('Your trades', `${pos.length}<small>/${maxT}</small>`, pos.length ? (todo ? `${todo} need${todo === 1 ? 's' : ''} a look` : 'all on hold') : 'none open', todo ? 'warn' : '', 'trades')
+      + tile(closed ? 'Were buys today' : 'Ready to buy', String(open.length), closed ? 'at the close' : 'buy 3:15-3:25 pm', open.length ? 'go' : '')
+      + tile('Near entry', String(nearL.length), `${watchL.length} more watching`, '')
+      + (nextEv ? tile('Next event', dt(nextEv.date), esc(nextEv.label), '') : '') + '</div>';
+    return pxbar + glance + `<div class="td-cols"><div class="td-main">${todo ? trades + buyList : buyList}</div><aside class="td-side">${todo ? '' : trades}${side}</aside></div>` + more;   // a trade that needs action comes first
   }
   function viewIntraday() {
     const note = '<p class="paper-note"><b>Separate paper test, not your swing rules.</b> These are day trades tracked on paper (in at the 9:20 breakout, out by 3:15). They are not buys for your account under the 3:15-3:25 pm rules; the record below shows how the test is doing.</p>';   // 2.9.116
@@ -1728,7 +1740,7 @@
     }
     return HEATIND[sym] || null;
   }
-  const heatTag = sym => heatOf(sym) ? ` <span class="tag heat" title="${esc(heatOf(sym))}: a stock in this industry jumped 10%+ or hit its upper circuit in the last 10 sessions">Heating industry</span>` : '';
+  const heatTag = sym => heatOf(sym) ? ` <span class="tag heat" title="${esc(heatOf(sym))}: a stock in this industry jumped 10%+ or hit its upper circuit in the last 10 sessions">Heating</span>` : '';
   // 2.9.136 (owner, 10 Dec: "he goes through the news and knows which sector is next"): policy headlines matched to
   // themes and their industries' RS 90+ stocks, plus known market events. Where to look, not a buy signal.
   function policyCard(full) {
@@ -1751,11 +1763,11 @@
     const head = r => `<div class="pol-h">${r.link ? `<a href="${esc(r.link)}" target="_blank" rel="noopener">${esc(r.title)}</a>` : esc(r.title)}</div>
         <div class="meta">${esc(r.source || '')} · ${dt(r.date)}</div>`;
     return `<h${full ? 2 : 3} class="${full ? 'day' : ''}">Policy news &amp; events</h${full ? 2 : 3}>
-      <p class="meta">Where to look, not a buy: a headline points at industries; buy only when one of their stocks gives your normal setup (Darvas pullback or PEAD). Every headline is logged to check in February whether this helps.</p>
+      ${hint('Where to look, not a buy: a headline points at industries; buy only when one of their stocks gives your normal setup (Darvas pullback or PEAD). Every headline is logged to check in February whether this helps.')}
       ${ev.length ? `<div class="heat-card"><div class="heat-h"><b>Coming up</b></div>${ev.map(e => `<div class="pol-ev"><b class="n">${dt(e.date)}</b> ${esc(e.label)}${e.confirmed ? '' : ' <span class="tag">expected</span>'}${(e.themes || []).length ? ` <span class="meta">· ${e.themes.map(k => esc((TH[k] || {}).label || k)).join(', ')}</span>` : ''}</div>`).join('')}</div>` : ''}
       ${groups.map(g => { const T = TH[g.k] || {}, n = g.rows.length, show = g.rows.slice(0, full ? 3 : 1);
         return `<div class="heat-card"><div class="heat-h"><b>${esc(T.label || g.k)}</b> <span class="meta">· ${n} headline${n > 1 ? 's' : ''} ${full ? 'in 21 days' : 'in 3 days'}</span></div>
-        ${T.note ? `<div class="meta">${esc(T.note)}</div>` : ''}
+        ${T.note && full ? `<div class="meta">${esc(T.note)}</div>` : ''}
         ${show.map(head).join('')}${n > show.length ? `<div class="meta">+${n - show.length} more on the same theme</div>` : ''}
         <div class="pol-stks"><span class="meta">RS 90+ to watch:</span> ${watch([g.k]) || '<span class="meta">none liquid now</span>'}</div></div>`; }).join('')}
       ${!groups.length ? `<p class="meta">No policy headline matched a theme ${full ? 'in the last 21 days' : 'in the last 3 days'}${P_.feeds ? '' : ' (the news scan starts with the next data run)'}.</p>` : ''}`;
@@ -1772,7 +1784,7 @@
       L.sort((a, b) => rsLevel(b.p.symbol) - rsLevel(a.p.symbol) || (rsOf(b.p.symbol) ?? 0) - (rsOf(a.p.symbol) ?? 0));
       if (!L.length) return '';
       return `<h3>Heating industries: Darvas stocks to watch <span class="meta">${L.length}</span></h3>
-        <p class="meta">On your Darvas watch list and in an industry where a stock jumped 10%+ or hit its upper circuit in the last 10 sessions. Buy only the 10 EMA reversal at 3:15-3:25 pm, best with RS 90+. All industries: Records &gt; Sectors.</p>
+        ${hint('On your Darvas watch list and in an industry where a stock jumped 10%+ or hit its upper circuit in the last 10 sessions. Buy only the 10 EMA reversal at 3:15-3:25 pm, best with RS 90+. All industries: Records &gt; Sectors.')}
         <div class="heat-card">${L.slice(0, 8).map(({ p, h, r }) => { const x = dvLive(r, S.data.darvas || {}), sp = h.sparks[0];
           return `<div class="heat-peer" role="button" tabindex="0" data-act="open-stock" data-sym="${esc(p.symbol)}"><b>${esc(p.symbol)}</b>${rsBadge(p.symbol, true)} <span class="tag ${x.cls}">${esc(x.label)}</span>
             <div class="meta">${esc(h.industry)}: ${esc(sp.symbol)} ${pct(sp.chgPct)}${sp.circuit ? ' circuit' : ''} on ${dt(sp.date)} · ${x.dist !== null ? `${Math.abs(x.dist).toFixed(1)}% ${x.dist >= 0 ? 'above' : 'below'} the 10 EMA` : ''}${x.z && x.z.ok ? ` · zone ${inr(x.z.low)}–${inr(x.z.high)}, stop ${inr(x.z.stop)}` : ''}</div></div>`; }).join('')}</div>`;
@@ -1796,7 +1808,7 @@
           return `<div class="heat-peer" role="button" tabindex="0" data-act="open-stock" data-sym="${esc(p.symbol)}"><b>${esc(p.symbol)}</b>${rsBadge(p.symbol, true)} <span class="n ${cls(p.chgPct)}">${pct(p.chgPct)}</span> <span class="meta">${num(p.dist10) !== null ? `${Math.abs(num(p.dist10)).toFixed(1)}% ${num(p.dist10) >= 0 ? 'above' : 'below'} the 10 EMA` : ''}</span> ${t.length ? t.map(x => `<span class="tag ${x.c}">${esc(x.short)}</span>`).join(' ') : '<span class="meta">no setup</span>'}</div>`; }).join('')}</div>` : '<p class="meta">No peer has a Darvas 4% day yet: nothing to buy here. A peer shows up as soon as it makes one.</p>'}${rest ? `<p class="meta">${rest} other peer${rest === 1 ? '' : 's'} without a Darvas 4% day: not listed (a plain 10 EMA bounce without one lost money in 2024-26).</p>` : ''}</div>`;
     };
     return `<h${full ? 2 : 3} class="${full ? 'day' : ''}">Industries heating up <span class="meta">${list.length}</span></h${full ? 2 : 3}>
-      <p class="meta">${HEAT_NOTE}</p>${shown.map(card).join('')}
+      ${hint(HEAT_NOTE)}${shown.map(card).join('')}
       ${full && list.length > shown.length ? `<p class="meta"><button type="button" data-act="heat-all">Show all ${list.length}</button></p>` : ''}`;
   }
   function rsBadge(sym, always) {
@@ -2051,7 +2063,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.137';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.138';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';

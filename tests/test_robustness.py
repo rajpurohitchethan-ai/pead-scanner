@@ -6725,7 +6725,7 @@ class BuyWindowUiTests(unittest.TestCase):
     def test_price_bar_and_refresh(self):
         _, js, _ = self._src()
         self.assertIn("const win = tradingDay && hm >= 905 && hm <= 925, stale = win && (ageM === null || ageM > 6);", js)  # istHM = minutes
-        self.assertIn("return pxbar + (todo ? trades + buyList : buyList + trades) + more;", js)   # 2.9.118 order
+        self.assertIn("return pxbar + glance + `<div class=\"td-cols\"><div class=\"td-main\">${todo ? trades + buyList : buyList}</div><aside class=\"td-side\">${todo ? '' : trades}${side}</aside></div>` + more;", js)   # 2.9.118 order
         self.assertIn("loadFresh(false, true); pullLive(false, true)", js)
         self.assertIn("cache: bust ? 'reload' : 'no-cache'", js)                # the button skips every cache
 
@@ -6767,7 +6767,7 @@ class BuyListTests(unittest.TestCase):
         self.assertIn("grp(3, 'v-held', 'Watching'", js)
         self.assertIn("(gap <= 2 ? nearL : watchL)", js)                       # Darvas: in the zone or within 2%
         self.assertIn("(gap <= 3 ? nearL : watchL)", js)                       # PEAD: within 3% under the trigger
-        self.assertIn("return pxbar + (todo ? trades + buyList : buyList + trades) + more;", js)
+        self.assertIn("return pxbar + glance + `<div class=\"td-cols\"><div class=\"td-main\">${todo ? trades + buyList : buyList}</div><aside class=\"td-side\">${todo ? '' : trades}${side}</aside></div>` + more;", js)
 
 
 class BuyListPeadTests(unittest.TestCase):
@@ -7255,3 +7255,24 @@ class PolicyNewsTests(unittest.TestCase):
         self.assertIn("${heatCard(false)}${policyCard(false)}", js)
         self.assertIn("${heatCard(true)}${policyCard(true)}", js)
         self.assertIn("Where to look, not a buy", js)
+
+
+class DashboardCleanupTests(unittest.TestCase):
+    """2.9.138 (owner, 11 Dec): cleaner page; sports trade headlines are not policy news."""
+    def test_sports_trade_deal_is_not_policy(self):
+        import pead_plus as pp
+        self.assertEqual(pp.policy_match("DC-RR Jaiswal trade deal 'unlikely' to go through, Rahul offered captaincy"), [])
+        self.assertIn("trade", pp.policy_match("EU Council clears India trade deal for signing on December 16"))
+        rows = pp.policy_merge([], [{"title": "IPL trade deal: Jaiswal to DC", "date": "2026-12-10", "themes": ["trade"]}], "2026-12-11")
+        self.assertEqual(rows, [])
+
+    def test_page_has_glance_and_hints(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        js = (root / "intelligence.js").read_text(encoding="utf-8")
+        html = (root / "index.html").read_text(encoding="utf-8")
+        self.assertIn('class="glance"', js)
+        self.assertIn("function hint(", js)
+        self.assertIn("td-cols", js)
+        self.assertIn(".glance{", html)
+        self.assertIn("details.hint", html)

@@ -532,6 +532,43 @@ details.td>summary .vpill{margin-right:4px}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .tag.rs85{color:#FDBA74}}
 :root[data-theme="dark"] .tag.rs85{color:#FDBA74}
 .secstk td{white-space:nowrap}
+
+/* 2.9.138 (owner, 11 Dec: "very clean, professional dashboard"): calmer tags, folded explanations, the day at a glance */
+.tag{white-space:nowrap}
+.dv-row .dv-top .tag{white-space:nowrap;text-align:left}
+.wtop{flex-wrap:wrap;row-gap:4px}
+.tag.rs90{box-shadow:none;font-weight:700}
+.tag.heat{background:var(--watch-bg);color:var(--watch);border-color:transparent}
+.heat-card{border-left:1px solid var(--line)}
+.pol-h{font-size:14px}
+.pol-h a{text-decoration:none}
+.pol-h a:hover{text-decoration:underline}
+details.hint{margin:4px 0 12px}
+details.hint>summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-3);font-weight:500}
+details.hint>summary::-webkit-details-marker{display:none}
+details.hint>summary::before{content:"i";display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;border:1px solid currentColor;font:italic 700 10px/1 Georgia,serif}
+details.hint[open]>summary{color:var(--ink-2)}
+.hint-b{font-size:13px;color:var(--ink-2);line-height:1.5;margin-top:6px;padding:8px 10px;border-radius:8px;background:var(--sheet-2);max-width:780px}
+.glance{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 18px;max-width:780px}
+.glance .gl-t:last-child:nth-child(odd){grid-column:1/-1}
+@media (min-width:620px){.glance{grid-template-columns:repeat(5,minmax(0,1fr))}.glance .gl-t:last-child:nth-child(odd){grid-column:auto}}
+.gl-t{background:var(--sheet);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.gl-t[role=button]{cursor:pointer}
+.gl-l{font-size:12px;color:var(--ink-3);font-weight:600}
+.gl-v{font-family:var(--num);font-size:22px;font-weight:600;line-height:1.15}
+.gl-v small{font-size:14px;color:var(--ink-3);font-weight:500}
+.gl-s{font-size:12px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gl-t.go{border-color:var(--gain)}.gl-t.go .gl-v,.gl-t.good .gl-v{color:var(--gain)}
+.gl-t.warn .gl-v{color:var(--watch)}
+.heat-card>.heat-peer:first-child{border-top:0}.gl-t.bad .gl-v{color:var(--loss)}
+
+.dv-row .dv-top .tag{margin-left:0}
+.dv-row .dv-top .dv-px{margin-left:auto}
+@media (min-width:1060px){
+  .td-cols{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:28px;align-items:start}
+  .td-cols .td-sec{max-width:none}
+  .glance{max-width:none}
+}
 </style>
 </head>
 <body>
@@ -586,6 +623,6 @@ details.td>summary .vpill{margin-right:4px}
 
   <p class="foot" id="foot">A mechanical screen, not advice. Levels appear only when a rule-based setup exists; missing data shows as —, never as zero.</p>
 </main>
-<script src="intelligence.js?v=179"></script>
+<script src="intelligence.js?v=180"></script>
 </body>
 </html>

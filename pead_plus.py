@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.137"
+MODULE_VERSION = "2.9.138"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -5558,8 +5558,14 @@ def policy_parse_rss(text: str, source: str) -> list[dict[str, Any]]:
     return out
 
 
+# 2.9.138: sports "trade deal" headlines (IPL player trades) are not policy news
+POLICY_SPORTS = r"\b(ipl|cricket|captaincy|captain|wicket|franchise|squad|odi|t20|fifa|football)\b"
+
+
 def policy_match(title: str) -> list[str]:
     t = title.lower()
+    if _re.search(POLICY_SPORTS, t):
+        return []
     return [th["key"] for th in POLICY_THEMES if _re.search(th["rx"], t)]
 
 
@@ -5570,7 +5576,7 @@ def policy_merge(rows: list[dict[str, Any]], new: list[dict[str, Any]], today: s
     seen, out = set(), []
     for r in list(new) + list(rows):
         th = r.get("themes") or policy_match(r.get("title") or "")
-        if not th:
+        if not th or _re.search(POLICY_SPORTS, (r.get("title") or "").lower()):
             continue
         k = _re.sub(r"[^a-z0-9]", "", (r.get("title") or "").lower())[:120]
         d = r.get("date") or today
