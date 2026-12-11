@@ -1,0 +1,21 @@
+from playwright.sync_api import sync_playwright
+SD='/tmp/claude-0/-home-claude/a01df051-1efc-51e6-9924-e2b0f9614f76/scratchpad'
+with sync_playwright() as p:
+    b=p.chromium.launch(); pg=b.new_page(viewport={'width':390,'height':1100}, device_scale_factor=2)
+    errs=[]; pg.on('pageerror',lambda e: errs.append(str(e)))
+    pg.route('**/page-more.json', lambda r: r.fulfill(status=404, body=''))
+    pg.goto('http://localhost:8765/index.html'); pg.wait_for_timeout(6000)
+    pg.locator('[data-tab=screen]').first.click(); pg.wait_for_timeout(800)
+    print(pg.locator('.scr-pick').inner_text()[:300])
+    pg.select_option('select[data-scrsel=sec]', 'Healthcare'); pg.wait_for_timeout(600)
+    print(pg.locator('.scr-secnote').inner_text())
+    print(pg.locator('.scr-pick select[data-scrsel=ind] option').all_inner_texts()[:6])
+    pg.select_option('select[data-scrsel=ind]', 'Pharmaceuticals'); pg.wait_for_timeout(600)
+    print(pg.locator('.view .note, #view .note').first.inner_text())
+    pg.locator('#view').screenshot(path=SD+'/scr_sector.png', clip=None) if False else pg.screenshot(path=SD+'/scr_sector.png', full_page=False)
+    pg.reload(); pg.wait_for_timeout(5000); pg.locator('[data-tab=screen]').first.click(); pg.wait_for_timeout(500)
+    print('persist', pg.locator('select[data-scrsel=sec]').input_value(), pg.locator('select[data-scrsel=ind]').input_value())
+    pg.locator('[data-scr=freesec]').click(); pg.wait_for_timeout(400)
+    pg.select_option('select[data-scrsel=sec]', ''); pg.wait_for_timeout(400)
+    print([o for o in pg.locator('select[data-scrsel=sec] option').all_inner_texts() if 'held' in o])
+    print('errors',errs)
