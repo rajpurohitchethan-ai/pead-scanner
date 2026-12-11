@@ -588,13 +588,20 @@ details.hint[open]>summary{color:var(--ink-2)}
 .glance .gl-t:nth-child(5){grid-column:auto}
 .glance .gl-t:nth-child(4){grid-column:1/-1}
 @media (min-width:620px){.glance{grid-template-columns:repeat(4,minmax(0,1fr))}.glance .gl-t:nth-child(4){grid-column:auto}}
+
+/* 2.9.140 final pass: one-line phone header, icon buttons */
+.appbar-btns{flex-wrap:nowrap;align-items:center}
+.appbar .theme-btn{min-width:36px;height:34px;padding:0 10px;font-size:15px;line-height:1}
+#sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:62vw}
+.brand{gap:1px}
+#regime{line-height:1.45}
 </style>
 </head>
 <body>
 <main class="wrap">
   <header class="appbar">
     <div class="brand"><h1>PEAD radar</h1><span id="sub">Loading results season…</span><button type="button" class="hdot" id="hdot" hidden></button></div>
-    <div class="appbar-btns"><button class="theme-btn" id="gear" type="button" aria-expanded="false" aria-controls="sizing" title="Capital and risk">⚙ Capital</button><button class="theme-btn" id="theme" type="button">Dark mode</button></div>
+    <div class="appbar-btns"><button class="theme-btn" id="gear" type="button" aria-expanded="false" aria-controls="sizing" title="Capital and risk" aria-label="Capital and risk">⚙ <span class="hide-sm">Capital</span></button><button class="theme-btn" id="theme" type="button" title="Dark mode" aria-label="Dark mode">☾</button></div>
   </header>
   <details class="mkt"><summary><span id="regime"></span></summary><div class="internals" id="internals"></div></details>
   <p class="season" id="season"></p>
@@ -642,6 +649,6 @@ details.hint[open]>summary{color:var(--ink-2)}
 
   <p class="foot" id="foot">A mechanical screen, not advice. Levels appear only when a rule-based setup exists; missing data shows as —, never as zero.</p>
 </main>
-<script src="intelligence.js?v=181"></script>
+<script src="intelligence.js?v=182"></script>
 </body>
 </html>

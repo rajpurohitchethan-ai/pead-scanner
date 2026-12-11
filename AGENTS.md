@@ -1049,3 +1049,9 @@ Sizing, one account 2019-26 (CAGR / worst fall / 2024-26): Darvas RS 85+ only: n
 - Breakout = first close above the high of the prior 200 sessions, base depth <= 40%, base high set >= 60 sessions earlier; above the 50/200-day; liquid; stop 8%. 440 breakouts 2019-26 (research/lab/s8/long_base.py, long_base_port.py).
 - Per trade (20 EMA exit): 2019-23 +0.58R (n=243), 2024-26 +0.17R (n=197); RS 80+ +0.52 / +0.50R (n=37 / 45). 35 sessions later: median +1-2%, only 3% of breakouts rose 35%+ (the ad's Divi's case), 44% were lower.
 - One account (10 seeds): now 28.1% / 2024-26 26.1%; + all long-base breakouts 27.0% / 20.3% (worse); + RS 80+ only 29.2% overall but 2024-26 23.1% (worse recently), PEAD exit 28.5% / 24.8%. Not added.
+
+## 2.9.140 — Final pass before the owner's plan ends (11 Dec night): every tab checked on a phone (light + dark) and desktop; no rule changed
+- Header: one line on a phone; Capital (⚙) and theme (☾ / ☀) are icon buttons, "Capital" label from 600px up; status line ellipsized.
+- Market banner: one short line ("0.75% risk a trade · max 5 trades · 54% above the 50-day (bull at 55%)").
+- Stocks > Results: 15 cards a page (each card is ~3,300 px on a phone; 60 made the tab 165,000 px), "Show 15 more".
+- Audit notes for later: Results cards are long by design (chart, valuation, filings); the Screener is the overview. Data health, Scorecard and Global are dense but correct.

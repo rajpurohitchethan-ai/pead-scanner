@@ -1659,8 +1659,8 @@
     if (S.liquid) list = list.filter(liquidOk);
     if (!list.length) return emptyHidden(all, 0, 'declared results');
     // 2.9.94: 1,589 full cards at once made the tab ~3.7 million pixels tall and slow on a phone; draw them in pages
-    const sl = sorted(list), shown = sl.slice(0, S.setupsShown || 60), left = sl.length - shown.length;
-    return copyBar(sl, 'setups') + `<div class="grid">${shown.map(card).join('')}</div>${left > 0 ? `<p class="foot"><button type="button" class="more-btn" data-act="more-setups">Show ${Math.min(60, left)} more (${left} left)</button></p>` : ''}${all > list.length ? `<p class="foot">${all - list.length} illiquid results hidden.</p>` : ''}`;
+    const sl = sorted(list), shown = sl.slice(0, S.setupsShown || 15), left = sl.length - shown.length;
+    return copyBar(sl, 'setups') + `<div class="grid">${shown.map(card).join('')}</div>${left > 0 ? `<p class="foot"><button type="button" class="more-btn" data-act="more-setups">Show ${Math.min(15, left)} more (${left} left)</button></p>` : ''}${all > list.length ? `<p class="foot">${all - list.length} illiquid results hidden.</p>` : ''}`;
   }
 
   function ledgerRow(it) {
@@ -2081,7 +2081,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.139';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.140';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';
@@ -2126,7 +2126,7 @@
     const g = d.market || null;                                    // 2.9.109: the market gauge leads
     if (g && GZ[g.regime]) {
       const f = num(g.riskFactor) ?? 0, rk = num(store.get('risk', 1)) ?? 1;
-      $('regime').innerHTML = `<span class="dot ${GZ[g.regime][1]}"></span><b>${GZ[g.regime][0]} market</b>: ${g.regime === 'BEAR' ? 'no new trades' : `risk ${(rk * f).toFixed(2).replace(/\.?0+$/, '')}% a trade, up to ${g.maxTrades} trades`}. ${num(g.above50Pct) !== null ? `${num(g.above50Pct).toFixed(0)}% of stocks above their 50-day (bull at ${g.bullAbove50 ?? 55}%).` : ''}`;
+      $('regime').innerHTML = `<span class="dot ${GZ[g.regime][1]}"></span><b>${GZ[g.regime][0]} market</b>: ${g.regime === 'BEAR' ? 'no new trades' : `${(rk * f).toFixed(2).replace(/\.?0+$/, '')}% risk a trade · max ${g.maxTrades} trades`}${num(g.above50Pct) !== null ? ` · ${num(g.above50Pct).toFixed(0)}% above the 50-day (bull at ${g.bullAbove50 ?? 55}%)` : ''}`;   // 2.9.140: one short line
       if (r.label) internals.unshift(`Older regime read: ${r.label.toLowerCase()}. ${r.note || ''}`);
       $('internals').innerHTML = internals.map(t => `<span>${esc(t)}</span>`).join('') + '<span><a href="#record" data-go="record">Gauge details and the rules</a></span>';
     } else
@@ -2215,7 +2215,7 @@
   // 2.9.114: go(tab) opens any inner view; a top tab reopens the sub-tab last used under it
   function go(tab, keepScroll) {
     if (!TOP_OF[tab]) tab = 'today';
-    S.tab = tab; S.bucket = 'ALL'; S.setupsShown = 60;
+    S.tab = tab; S.bucket = 'ALL'; S.setupsShown = 15;
     store.set('tab', tab); if (SUBS[TOP_OF[tab]]) store.set('sub:' + TOP_OF[tab], tab);
     render(); if (!keepScroll) window.scrollTo(0, 0);
   }
@@ -2243,7 +2243,7 @@
     if (tl && S.tab !== 'trades') { e.preventDefault(); S.hashTarget = tl.getAttribute('href').slice(1); go('trades'); return; }
     if (e.target.closest('[data-act="show-illiquid"]')) { S.liquid = false; $('liquid').checked = false; render(); return; }
     if (e.target.closest('[data-act="issues-only"]')) { S.issuesOnly = !S.issuesOnly; render(); return; }
-    if (e.target.closest('[data-act="more-setups"]')) { const y = window.scrollY; S.setupsShown = (S.setupsShown || 60) + 60; render(); window.scrollTo(0, y); return; }
+    if (e.target.closest('[data-act="more-setups"]')) { const y = window.scrollY; S.setupsShown = (S.setupsShown || 15) + 15; render(); window.scrollTo(0, y); return; }
     const sr = e.target.closest('[data-act="sector-results"]');
     if (sr) { S.tab = 'setups'; S.q = sr.dataset.sector; $('q').value = S.q; S.bucket = 'ALL'; render(); window.scrollTo(0, 0); return; }
     const cp = e.target.closest('[data-copy]');
@@ -2307,7 +2307,7 @@
     }
   });
   $('view').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && (e.target.classList.contains('row') || e.target.classList.contains('srow') || e.target.classList.contains('hrow') || e.target.classList.contains('secstk-row') || e.target.dataset.act === 'open-stock')) { e.preventDefault(); e.target.click(); } });
-  const applyTheme = t => { if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; $('theme').textContent = (t || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark' ? 'Light mode' : 'Dark mode'; };
+  const applyTheme = t => { if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; const dk = (t || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark'; $('theme').textContent = dk ? '☀' : '☾'; $('theme').title = dk ? 'Light mode' : 'Dark mode'; $('theme').setAttribute('aria-label', $('theme').title); };   // 2.9.140: icon
   $('theme').addEventListener('click', () => { const cur = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); const next = cur === 'dark' ? 'light' : 'dark'; store.set('theme', next); applyTheme(next); });
 
   // ---------- boot ----------
