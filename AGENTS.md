@@ -1055,3 +1055,10 @@ Sizing, one account 2019-26 (CAGR / worst fall / 2024-26): Darvas RS 85+ only: n
 - Market banner: one short line ("0.75% risk a trade · max 5 trades · 54% above the 50-day (bull at 55%)").
 - Stocks > Results: 15 cards a page (each card is ~3,300 px on a phone; 60 made the tab 165,000 px), "Show 15 more".
 - Audit notes for later: Results cards are long by design (chart, valuation, filings); the Screener is the overview. Data health, Scorecard and Global are dense but correct.
+
+## 2.9.141 — ScreeningMantis-style restyle (owner, 13 Dec: "make like this our webpage too", "also use content which is useful"); look and display only, no rule changed
+- Ideas taken from ScreeningMantis's public pages only (no sign-in): layout and look, not their name, logo, wording or code.
+- Look: deep-green brand (--brand, --mint tokens, light and dark), white app bar with a small mark and two-tone name, top tabs as one segmented control (green when picked, still sticky), sub-tabs green when picked, quick filters as tinted pills, cards and tiles with a thin coloured top edge, mint table heads in small capitals, theme-color #0F5E45.
+- Content from our own data (page.json): a market strip under the bar (NIFTY 500 level with 1-week and 20-day change, then S&P 500, Nasdaq, Nikkei, Hang Seng, VIX, US 10Y, DXY, USD/INR, Brent, Gold with 1-day change; swipes sideways on a phone); market-health tiles inside the market line's Details (advance/decline, above 50-day vs the 55% bull line, above 21-day, above 63-day, new highs/lows 10 days, 4% up/down days, NIFTY 500 trend, FII net); screener group band (Stock | Setup quality | Levels | Result), reaction % as a tinted pill, a "N stocks match · sorted by" line.
+- Not buildable from current data (left for later if wanted): Nifty 50 / Midcap / Smallcap index levels, per-stock 10/20/50/200 EMA chips, RS rank history, mutual-fund activity, pivots, a daily/weekly switch, the day-before / day-after result reaction.
+- Tile colours are visual only (green at or above 50%, the gauge's own 55% line for above-50-day); the gauge, sizing and every rule are unchanged.

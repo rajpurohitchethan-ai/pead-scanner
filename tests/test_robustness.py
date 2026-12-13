@@ -7280,3 +7280,22 @@ class DashboardCleanupTests(unittest.TestCase):
         self.assertIn("RSMAP_N !== nIt", js)                               # RS map rebuilt when page-more arrives
         self.assertIn(".glance{", html)
         self.assertIn("details.hint", html)
+
+
+class ScreenerLookTests(unittest.TestCase):
+    """2.9.141 (owner, 13 Dec): ScreeningMantis-style look; display only, no rule reads it."""
+    def test_look_and_content(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        js = (root / "intelligence.js").read_text(encoding="utf-8")
+        html = (root / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(html, (root / "intelligence.html").read_text(encoding="utf-8"))
+        self.assertIn('id="istrip"', html)                                 # market strip under the bar
+        self.assertIn("--brand:#0F5E45", html)
+        self.assertIn(".tabs.top4 .tab[aria-selected=\"true\"]{background:var(--brand)", html)
+        self.assertIn(".scr tr.scr-grp th{top:auto", html)                 # group band does not stick over the column heads
+        self.assertIn("$('istrip').innerHTML", js)
+        self.assertIn("class=\"mh\"", js)                                  # market-health tiles
+        self.assertIn("<thead>${scrGroups()}<tr>", js)
+        self.assertIn("<b class=\"mv ${cls(it.priceContext?.resultDayPct)}\">", js)
+        self.assertIn('<a href="#record" data-go="record">Gauge details and the rules</a>', js)

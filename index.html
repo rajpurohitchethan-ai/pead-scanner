@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PEAD Radar</title>
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#15233F">
+<meta name="theme-color" content="#0F5E45">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -595,14 +595,109 @@ details.hint[open]>summary{color:var(--ink-2)}
 #sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:62vw}
 .brand{gap:1px}
 #regime{line-height:1.45}
+
+/* ===== 2.9.141 (owner, 13 Dec: "make like this our webpage too", "also use content which is useful"):
+   ScreeningMantis-style look. Deep-green brand, white app bar, segmented tabs, mint table heads with group
+   bands, tinted move pills, market strip and market-health tiles. Look and display only; no rule changed. ===== */
+:root{
+  --paper:#F2F4F3; --sheet:#FFFFFF; --sheet-2:#F4F7F5; --line:#DCE3DF; --line-2:#E9EEEB;
+  --ink:#0F1F19; --ink-2:#4A5A53; --ink-3:#77857E;
+  --act:#0F5E45; --act-bg:#E1F1E9;
+  --brand:#0F5E45; --brand-2:#0B4A37; --mint:#E7F4ED; --mint-2:#CFE8DB; --mint-ink:#0B4A37; --on-brand:#FFFFFF;
+  --shadow:0 1px 2px rgba(15,31,25,.05),0 1px 1px rgba(15,31,25,.03);
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --paper:#0D1210; --sheet:#141B18; --sheet-2:#18211D; --line:#27332E; --line-2:#1F2925;
+  --ink:#E4EEE9; --ink-2:#A5B4AD; --ink-3:#7A8983; --grid:#1F2925; --price:#E4EEE9;
+  --act:#4FC496; --act-bg:#163229;
+  --brand:#1C8862; --brand-2:#14694B; --mint:#15251F; --mint-2:#1D3329; --mint-ink:#8ED9BA; --on-brand:#FFFFFF;
+  --shadow:none; } }
+:root[data-theme="dark"]{
+  --paper:#0D1210; --sheet:#141B18; --sheet-2:#18211D; --line:#27332E; --line-2:#1F2925;
+  --ink:#E4EEE9; --ink-2:#A5B4AD; --ink-3:#7A8983; --grid:#1F2925; --price:#E4EEE9;
+  --act:#4FC496; --act-bg:#163229;
+  --brand:#1C8862; --brand-2:#14694B; --mint:#15251F; --mint-2:#1D3329; --mint-ink:#8ED9BA; --on-brand:#FFFFFF;
+  --shadow:none; }
+/* app bar: white bar, two-tone name, small mark */
+.appbar{background:var(--sheet);border-bottom:1px solid var(--line);margin:0 -16px;padding:9px 16px}
+.brand h1{display:flex;align-items:center;gap:7px;font-size:20px;letter-spacing:-.015em}
+.brand h1::before{content:"";flex:none;width:20px;height:20px;border-radius:6px;background:linear-gradient(135deg,var(--brand) 0 55%,var(--mint-2) 55%)}
+.brand h1 .b2{color:var(--brand);margin-left:-3px}
+:root[data-theme="dark"] .brand h1 .b2{color:var(--act)}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .brand h1 .b2{color:var(--act)}}
+.appbar .theme-btn{border:1px solid var(--line);background:var(--sheet);border-radius:8px;color:var(--ink-2)}
+.appbar .theme-btn[aria-expanded="true"]{border-color:var(--brand);color:var(--brand);background:var(--mint)}
+/* market strip under the bar: one thin row, swipes sideways on a phone */
+.istrip{display:flex;gap:0;margin:0 -16px;padding:0 10px;background:var(--sheet);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none;white-space:nowrap;font-size:12.5px}
+.istrip::-webkit-scrollbar{display:none}
+.istrip:empty{display:none}
+.ix{display:inline-flex;align-items:baseline;gap:6px;padding:7px 10px;border-right:1px solid var(--line-2)}
+.ix:last-child{border-right:0}
+.ix b{font-weight:600;color:var(--ink-2)}
+.ix .v{font-family:var(--num);font-weight:600;color:var(--ink)}
+.ix .up,.ix .down{font-family:var(--num);font-weight:600}
+.ix small{color:var(--ink-3);font-size:11px}
+.ix.lead b{color:var(--ink)}
+/* market line + health tiles */
+.mkt{margin:12px 0 10px;box-shadow:var(--shadow)}
+.mkt summary::after{color:var(--brand)}
+.mh{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:2px 0 8px}
+@media (min-width:620px){.mh{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.mh-t{border:1px solid var(--line);border-top:3px solid var(--line);border-radius:8px;padding:7px 9px;background:var(--sheet);min-width:0}
+.mh-t.good{border-top-color:var(--gain)}.mh-t.bad{border-top-color:var(--loss)}.mh-t.warn{border-top-color:var(--watch)}
+.mh-l{font-size:11px;font-weight:600;color:var(--ink-3);text-transform:uppercase;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mh-v{font-family:var(--num);font-size:19px;font-weight:700;line-height:1.2;color:var(--ink)}
+.mh-t.good .mh-v{color:var(--gain)}.mh-t.bad .mh-v{color:var(--loss)}.mh-t.warn .mh-v{color:var(--watch)}
+.mh-s{font-size:11.5px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mkt .internals .mh-cap{font-size:11.5px;color:var(--ink-3)}
+/* top tabs: one segmented control, green when picked */
+.tabs.top4{top:6px;margin:10px 0 12px;padding:3px;gap:3px;background:var(--sheet);border:1px solid var(--line);border-radius:10px;box-shadow:0 0 0 6px var(--paper),var(--shadow);backdrop-filter:none;-webkit-backdrop-filter:none}
+@media (max-width:640px){.tabs.top4{top:6px}}
+.tabs.top4 .tab{border:0;border-radius:7px;margin:0;padding:8px 4px;font-size:14px;color:var(--ink-2)}
+.tabs.top4 .tab:hover{background:var(--sheet-2);color:var(--ink)}
+.tabs.top4 .tab[aria-selected="true"]{background:var(--brand);color:var(--on-brand);border:0}
+.tabs.top4 .tab[aria-selected="true"] .c{color:var(--on-brand);opacity:.85}
+/* sub-tabs and section pills: outlined buttons, green when picked */
+.stab{border-radius:8px;background:var(--sheet);border-color:var(--line);color:var(--ink-2)}
+.stab[aria-pressed="true"]{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
+/* quick filters: small tinted pills, like a row of suggested filters */
+.chip,.scr-chip{border-radius:999px;background:var(--mint);border-color:var(--mint-2);color:var(--mint-ink);font-weight:500}
+.chip[aria-pressed="true"],.scr-chip[aria-pressed="true"]{background:var(--brand);border-color:var(--brand);color:var(--on-brand);font-weight:600}
+.scr-chip.clear{background:var(--sheet);border-color:var(--line);color:var(--ink-2)}
+.chip .n{opacity:.8}
+/* inputs and plain buttons */
+.scr-pick label span{font-size:11px;text-transform:uppercase;letter-spacing:.03em;font-weight:600;color:var(--ink-3)}
+.scr-pick select,.controls input,.controls select{border-radius:8px;border-color:var(--line)}
+.copybar button,.scr-more,.more-btn{border-radius:999px;border:1px solid var(--brand);background:var(--sheet);color:var(--brand);font-weight:600}
+.scr-more{padding:8px 14px}
+/* cards and panels */
+.card{border-radius:12px;box-shadow:var(--shadow)}
+.ledger,.scr-wrap,.gl-t{box-shadow:var(--shadow)}
+.gl-t{border-top:3px solid var(--line)}
+.gl-t.go,.gl-t.good{border-color:var(--line);border-top-color:var(--gain)}
+.gl-t.warn{border-top-color:var(--watch)}.gl-t.bad{border-top-color:var(--loss)}
+.gl-l{text-transform:uppercase;letter-spacing:.03em;font-size:11px}
+/* tables: mint heads, small capitals, group band on the screener */
+.scr th,table.sectbl th{background:var(--mint);color:var(--mint-ink);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid var(--mint-2)}
+.scr th:first-child{background:var(--mint)}
+.scr th[aria-sort="ascending"],.scr th[aria-sort="descending"]{color:var(--brand-2);background:var(--mint-2)}
+.scr tr.scr-grp th{top:auto;cursor:default;background:var(--brand-2);color:#fff;font-size:10.5px;letter-spacing:.06em;padding:5px 10px;border-bottom:0;border-left:1px solid rgba(255,255,255,.18)}
+.scr tr.scr-grp th:first-child{border-left:0;background:var(--brand-2)}
+.scr-row:hover td,.scr-row[aria-expanded="true"] td{background:var(--mint)}
+.scr .mv{display:inline-block;font-family:var(--num);font-weight:700;padding:1px 6px;border-radius:6px;background:var(--line-2);color:var(--ink-2)}
+.scr .mv.up{background:var(--gain-bg);color:var(--gain)}.scr .mv.down{background:var(--loss-bg);color:var(--loss)}
+.scr-status{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12.5px;color:var(--ink-3);margin:0 0 6px}
+.scr-status b{color:var(--ink)}
+.foot{color:var(--ink-3)}
 </style>
 </head>
 <body>
 <main class="wrap">
   <header class="appbar">
-    <div class="brand"><h1>PEAD radar</h1><span id="sub">Loading results season…</span><button type="button" class="hdot" id="hdot" hidden></button></div>
+    <div class="brand"><h1>PEAD <span class="b2">radar</span></h1><span id="sub">Loading results season…</span><button type="button" class="hdot" id="hdot" hidden></button></div>
     <div class="appbar-btns"><button class="theme-btn" id="gear" type="button" aria-expanded="false" aria-controls="sizing" title="Capital and risk" aria-label="Capital and risk">⚙ <span class="hide-sm">Capital</span></button><button class="theme-btn" id="theme" type="button" title="Dark mode" aria-label="Dark mode">☾</button></div>
   </header>
+  <div class="istrip" id="istrip" aria-label="Market levels"></div>
   <details class="mkt"><summary><span id="regime"></span></summary><div class="internals" id="internals"></div></details>
   <p class="season" id="season"></p>
 
@@ -649,6 +744,6 @@ details.hint[open]>summary{color:var(--ink-2)}
 
   <p class="foot" id="foot">A mechanical screen, not advice. Levels appear only when a rule-based setup exists; missing data shows as —, never as zero.</p>
 </main>
-<script src="intelligence.js?v=182"></script>
+<script src="intelligence.js?v=183"></script>
 </body>
 </html>

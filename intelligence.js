@@ -651,6 +651,14 @@
     ['high', 'vs 52w high', it => num(it.priceContext?.distanceFrom52wHighPct)],
     ['date', 'Result', it => it.resultDate, 'text']
   ];
+  // 2.9.141: a band of column groups over the screener head, as on the bigger screeners (display only)
+  const SCR_GRP = { sym: 'Stock', verdict: 'Setup quality', grade: 'Setup quality', edge: 'Setup quality', rs: 'Setup quality', signal: 'Setup quality', stage: 'Setup quality', hands: 'Setup quality',
+    last: 'Levels', trig: 'Levels', stop: 'Levels', risk: 'Levels', t1: 'Levels', react: 'Result', rev: 'Result', pat: 'Result', high: 'Result', date: 'Result' };
+  function scrGroups() {
+    const out = [];
+    SCR_COLS.forEach(c => { const g = SCR_GRP[c[0]] || ''; const last = out[out.length - 1]; if (last && last[0] === g) last[1]++; else out.push([g, 1]); });
+    return `<tr class="scr-grp">${out.map(([g, n]) => `<th scope="colgroup"${n > 1 ? ` colspan="${n}"` : ''}>${esc(g)}</th>`).join('')}</tr>`;
+  }
   function scrState() {
     if (!S.scr) { let f = {}; try { f = JSON.parse(store.get('scr', '{"alive":true}')) || {}; } catch (e) { f = { alive: true }; }
       S.scr = { f, sort: store.get('scrSort', 'verdict'), dir: store.get('scrDir', 'desc'), shown: 60,
@@ -703,7 +711,7 @@
         case 'stop': return `<td class="n">${inr(sl)}</td>`;
         case 'risk': return `<td class="n">${num(g.riskNowPct) !== null ? num(g.riskNowPct).toFixed(1) + '%' : '—'}</td>`;
         case 't1': return `<td class="n">${e !== null && sl !== null ? inr(e + (e - sl)) : '—'}</td>`;
-        case 'react': return `<td class="n ${cls(it.priceContext?.resultDayPct)}">${pct(it.priceContext?.resultDayPct)}<span>${num(it.priceContext?.relativeVolume) !== null ? num(it.priceContext.relativeVolume).toFixed(1) + 'x vol' : ''}</span></td>`;
+        case 'react': return `<td class="n"><b class="mv ${cls(it.priceContext?.resultDayPct)}">${pct(it.priceContext?.resultDayPct)}</b><span>${num(it.priceContext?.relativeVolume) !== null ? num(it.priceContext.relativeVolume).toFixed(1) + 'x vol' : ''}</span></td>`;
         case 'rev': return `<td class="n ${cls(it.revenueYoY)}">${pct(it.revenueYoY)}</td>`;
         case 'pat': return `<td class="n ${cls(it.patYoY)}">${it.patYoYTurnaround ? 'turnaround' : pct(it.patYoY)}</td>`;
         case 'high': return `<td class="n">${pct(it.priceContext?.distanceFrom52wHighPct)}</td>`;
@@ -717,8 +725,9 @@
     }).join('');
     return `${picker}<div class="scr-chips" role="group" aria-label="Quick filters">${SCR_FILTERS.map(([k, label]) => `<button type="button" class="scr-chip" data-scr="${k}" aria-pressed="${!!st.f[k]}">${label}</button>`).join('')}${n ? '<button type="button" class="scr-chip clear" data-scr="__clear">Clear</button>' : ''}</div>
       <p class="note"><b>${list.length}</b> of ${base.length} liquid results${n ? ` match ${n} filter${n > 1 ? 's' : ''}` : ''}. Tap a column to sort, tap a stock for its plan and chart. Swipe the table sideways for more columns.</p>
+      <div class="scr-status"><span>Results ${S.data.liveQuarter ? esc(S.data.liveQuarter) + ' · ' : ''}<b>${list.length}</b> stocks match</span><span>Sorted by <b>${esc(col[1])}</b>, ${st.dir === 'asc' ? 'low to high' : 'high to low'}</span></div>
       ${copyBar(list, 'screen')}
-      ${list.length ? `<div class="tscroll scr-wrap"><table class="scr"><thead><tr>${SCR_COLS.map(c => `<th data-scrsort="${c[0]}" role="button" tabindex="0" aria-sort="${st.sort === c[0] ? (st.dir === 'asc' ? 'ascending' : 'descending') : 'none'}">${c[1]}${st.sort === c[0] ? (st.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
+      ${list.length ? `<div class="tscroll scr-wrap"><table class="scr"><thead>${scrGroups()}<tr>${SCR_COLS.map(c => `<th data-scrsort="${c[0]}" role="button" tabindex="0" aria-sort="${st.sort === c[0] ? (st.dir === 'asc' ? 'ascending' : 'descending') : 'none'}">${c[1]}${st.sort === c[0] ? (st.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
       ${list.length > st.shown ? `<button type="button" class="scr-more" data-scr="__more">Show ${Math.min(60, list.length - st.shown)} more</button>` : ''}` : '<div class="empty">No stock passes every filter. Remove one to widen the list.</div>'}`;
   }
   function viewRadar() {
@@ -2081,7 +2090,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.140';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.141';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';
@@ -2123,12 +2132,30 @@
       fl ? `FII ${crs(fl.fiiNetCr)}, DII ${crs(fl.diiNetCr)} on ${dt(fl.date)}${num(fl.days) > 1 ? ` (last ${fl.days} days: FII ${crs(fl.fii5dCr)}, DII ${crs(fl.dii5dCr)})` : ''}${fl.fiiStreak ? `; FIIs net ${fl.fiiStreak > 0 ? 'buyers' : 'sellers'} ${Math.abs(fl.fiiStreak)} day${Math.abs(fl.fiiStreak) > 1 ? 's' : ''} running` : ''}` : '',
     ].filter(Boolean);
     $('internals').innerHTML = internals.map(t => `<span>${esc(t)}</span>`).join('');
-    const g = d.market || null;                                    // 2.9.109: the market gauge leads
+    const g = d.market || null;
+    // 2.9.141: market strip (index levels from the last data run) and market-health tiles; display only, no rule reads them
+    { const gm = ((d.globalMarkets || {}).markets || []), ix = [];
+      if (num(r.last) !== null) ix.push(`<span class="ix lead"><b>${esc(r.index || 'NIFTY 500')}</b><span class="v">${num(r.last).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>${num(r.index1w) !== null ? `<span class="${cls(r.index1w)}">${pct(r.index1w, 2)}</span><small>1 week</small>` : ''}${num(r.ret20dPct) !== null ? `<span class="${cls(r.ret20dPct)}">${pct(r.ret20dPct)}</span><small>20 days</small>` : ''}</span>`);
+      const nm = { 'S&P 500': 'S&P 500', Nasdaq: 'Nasdaq', 'US VIX': 'VIX', 'USD/INR': 'USD/INR', 'Brent crude': 'Brent', Gold: 'Gold', 'Nikkei 225': 'Nikkei', 'Hang Seng': 'Hang Seng', 'Dollar index': 'DXY', 'US 10Y yield': 'US 10Y' };
+      gm.filter(m => num(m.last) !== null).forEach(m => ix.push(`<span class="ix"><b>${esc(nm[m.name] || m.name)}</b><span class="v">${num(m.last).toLocaleString('en-IN', { maximumFractionDigits: num(m.last) < 200 ? 2 : 0 })}</span>${num(m.chg1dPct) !== null ? `<span class="${cls(m.chg1dPct)}">${pct(m.chg1dPct, 2)}</span>` : ''}</span>`));
+      $('istrip').innerHTML = ix.join(''); }
+    const mhT = (l, v, sub, tone) => `<div class="mh-t ${tone || ''}"><div class="mh-l">${esc(l)}</div><div class="mh-v">${v}</div><div class="mh-s">${esc(sub || '')}</div></div>`;
+    const mh = [], tn = (x, mid) => x === null ? '' : x >= mid ? 'good' : 'bad';
+    if (ad && num(ad.advancePct) !== null) mh.push(mhT('Advance / decline', `${num(ad.advancePct).toFixed(0)}%`, `${ad.advances} up · ${ad.declines} down`, tn(num(ad.advancePct), 50)));
+    if (g && num(g.above50Pct) !== null) mh.push(mhT('Above 50-day', `${num(g.above50Pct).toFixed(0)}%`, `bull at ${g.bullAbove50 ?? 55}%`, num(g.above50Pct) >= (num(g.bullAbove50) ?? 55) ? 'good' : num(g.above50Pct) >= 40 ? 'warn' : 'bad'));
+    if (num(br.above21Pct) !== null) mh.push(mhT('Above 21-day', `${num(br.above21Pct).toFixed(0)}%`, 'short-term trend', tn(num(br.above21Pct), 50)));
+    if (num(br.above63Pct) !== null) mh.push(mhT('Above 63-day', `${num(br.above63Pct).toFixed(0)}%`, 'medium-term trend', tn(num(br.above63Pct), 50)));
+    if (g && num(g.highs10d) !== null) mh.push(mhT('New highs / lows', `${g.highs10d} / ${g.lows10d}`, '52-week, last 10 days', num(g.highs10d) >= num(g.lows10d) ? 'good' : 'bad'));
+    if (g && num(g.up4_10d) !== null) mh.push(mhT('4% up / down days', `${g.up4_10d} / ${g.dn4_10d}`, `ratio ${num(g.ratio10) !== null ? num(g.ratio10).toFixed(1) : '—'}, last 10 days`, num(g.up4_10d) >= num(g.dn4_10d) ? 'good' : 'bad'));
+    if (g && g.index && num(g.index.close) !== null) mh.push(mhT(`${r.index || 'NIFTY 500'} trend`, g.index.aboveEma50 && g.index.aboveSma200 ? 'Up' : !g.index.aboveEma50 && !g.index.aboveSma200 ? 'Down' : 'Mixed', `${g.index.aboveEma50 ? 'above' : 'below'} 50-day, ${g.index.aboveSma200 ? 'above' : 'below'} 200-day`, g.index.aboveEma50 && g.index.aboveSma200 ? 'good' : !g.index.aboveEma50 && !g.index.aboveSma200 ? 'bad' : 'warn'));
+    if (fl && num(fl.fiiNetCr) !== null) mh.push(mhT('FII net', crs(fl.fiiNetCr).replace(' Cr', ''), `Cr · DII ${crs(fl.diiNetCr)}`, num(fl.fiiNetCr) >= 0 ? 'good' : 'bad'));
+    const mhHtml = mh.length ? `<div class="mh">${mh.join('')}</div>` : '';
+    if (mhHtml) $('internals').innerHTML = mhHtml + $('internals').innerHTML;                                    // 2.9.109: the market gauge leads
     if (g && GZ[g.regime]) {
       const f = num(g.riskFactor) ?? 0, rk = num(store.get('risk', 1)) ?? 1;
       $('regime').innerHTML = `<span class="dot ${GZ[g.regime][1]}"></span><b>${GZ[g.regime][0]} market</b>: ${g.regime === 'BEAR' ? 'no new trades' : `${(rk * f).toFixed(2).replace(/\.?0+$/, '')}% risk a trade · max ${g.maxTrades} trades`}${num(g.above50Pct) !== null ? ` · ${num(g.above50Pct).toFixed(0)}% above the 50-day (bull at ${g.bullAbove50 ?? 55}%)` : ''}`;   // 2.9.140: one short line
       if (r.label) internals.unshift(`Older regime read: ${r.label.toLowerCase()}. ${r.note || ''}`);
-      $('internals').innerHTML = internals.map(t => `<span>${esc(t)}</span>`).join('') + '<span><a href="#record" data-go="record">Gauge details and the rules</a></span>';
+      $('internals').innerHTML = mhHtml + internals.map(t => `<span>${esc(t)}</span>`).join('') + '<span><a href="#record" data-go="record">Gauge details and the rules</a></span>';
     } else
     $('regime').innerHTML = r.label ? `<span class="dot ${tone}"></span><b>Market ${esc(r.label.toLowerCase())}</b>. ${esc(r.note)}${num(r.ret20dPct) !== null ? ` ${esc(r.index || 'Index')} ${pct(r.ret20dPct)} over 20 days.` : ''}` : `<span class="dot"></span>${esc(r.note && r.note !== 'Index history unavailable' ? r.note : 'Market regime appears after the next data refresh.')}`;
     const decl = declared(), act = decl.filter(it => sig(it)[1] === 'go').length;
