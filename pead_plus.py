@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.142"
+MODULE_VERSION = "2.9.143"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -5695,3 +5695,468 @@ def policy_theme_stocks(items: list[dict[str, Any]]) -> dict[str, list[dict[str,
         rows.sort(key=lambda r: -(r["rs"] or 0))
         out[th["key"]] = rows[:30]
     return out
+
+
+# ---------------------------------------------------------------------------
+# 2.9.143 February review trackers (owner, 13 Dec 2026: "Do all four"). Tracking and
+# display only: nothing here changes a signal, a stop, a size or an alert. The rules
+# stay frozen until the end-of-February review.
+#   1 review_scorecard: live R a trade for each setup next to its 8-year backtest.
+#   2 slippage: your fill against the price the rule saw (logged once a trade).
+#   3 near misses: stocks that failed exactly one buy rule by a small margin, at the close.
+#   4 follow-up: 5 / 10 / 20-session returns of logged names against NIFTY 500.
+# ---------------------------------------------------------------------------
+REVIEW_KINDS = {"PEAD": "PEAD waiting entry", "PEAD_D2": "PEAD day 2", "PEG": "Power earnings gap",
+                "DARVAS_PB": "Darvas pullback", "DARVAS_4": "Darvas 4% day", "OFF_RULE": "Off-rule trades"}
+# Mean R a trade after a 0.6% round-trip cost, lab data 2019 - 2 Dec 2026 (AGENTS.md, "9 Dec 2026 - every tested
+# setup on one basis"). Off-rule trades have no backtest.
+REVIEW_BACKTEST = {"PEAD": {"r1923": 1.07, "r2426": 0.07, "pf2426": 1.12},
+                   "PEAD_D2": {"r1923": 1.06, "r2426": 0.21, "pf2426": 1.32},
+                   "PEG": {"r1923": 1.11, "r2426": 0.52, "pf2426": 2.00},
+                   "DARVAS_PB": {"r1923": 0.17, "r2426": 0.06, "pf2426": 1.11},
+                   "DARVAS_4": {"r1923": 0.33, "r2426": 0.03, "pf2426": 1.05}}
+REVIEW_MIN_TRADES = 20          # under this many closed trades a live average says little
+FOLLOWUP_SESSIONS = (5, 10, 20)
+
+
+def review_kind(pos: dict[str, Any]) -> str:
+    """Which setup a trade in positions.json was: an explicit offRule flag or a setup text that says off-rule wins,
+    then the buy board's entryKind (PEG / D2 / DV4), then strategy DARVAS (= the pullback), else a PEAD waiting entry."""
+    if pos.get("offRule") is True or _re.search(r"\boff[- ]rule\b", str(pos.get("setup") or ""), _re.I):
+        return "OFF_RULE"
+    kind = str(pos.get("entryKind") or "").upper()
+    if kind == "PEG":
+        return "PEG"
+    if kind == "DV4":
+        return "DARVAS_4"
+    if kind == "D2":
+        return "PEAD_D2"
+    if str(pos.get("strategy") or "").upper() == "DARVAS":
+        return "DARVAS_PB"
+    return "PEAD"
+
+
+def review_scorecard(raw: list[dict[str, Any]], open_views: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Live closed-trade R for each setup against its backtest. Open trades are counted apart (marked at the last
+    price, never mixed into the closed average)."""
+    views = {str(v.get("symbol") or "").upper(): v for v in (open_views or [])}
+    acc: dict[str, dict[str, Any]] = {k: {"closed": [], "open": []} for k in REVIEW_KINDS}
+    for pos in raw or []:
+        if not isinstance(pos, dict) or not pos.get("symbol"):
+            continue
+        k = review_kind(pos)
+        if str(pos.get("status") or "OPEN").upper() == "CLOSED":
+            v = closed_trade_view(pos)
+            if v and _num(v.get("r")) is not None:
+                acc[k]["closed"].append({"symbol": v["symbol"], "entryDate": v["entryDate"], "exitDate": v["exitDate"], "r": v["r"]})
+        else:
+            vw = views.get(str(pos["symbol"]).upper()) or {}
+            acc[k]["open"].append({"symbol": pos["symbol"], "entryDate": pos.get("entryDate"), "rNow": _r2(vw.get("rNow"))})
+    rows = []
+    for k, a in acc.items():
+        rs = [c["r"] for c in a["closed"]]
+        wins = [r for r in rs if r > 0]
+        losses = [r for r in rs if r < 0]
+        avg = sum(rs) / len(rs) if rs else None
+        bt = REVIEW_BACKTEST.get(k)
+        opr = [o["rNow"] for o in a["open"] if o["rNow"] is not None]
+        rows.append({"kind": k, "label": REVIEW_KINDS[k], "closed": len(rs), "wins": len(wins), "losses": len(losses),
+                     "winRate": _r2(len(wins) / len(rs) * 100) if rs else None, "avgR": _r2(avg), "totalR": _r2(sum(rs)) if rs else None,
+                     "bestR": _r2(max(rs)) if rs else None, "worstR": _r2(min(rs)) if rs else None,
+                     "profitFactor": _r2(sum(wins) / abs(sum(losses))) if wins and losses else None,
+                     "open": len(a["open"]), "openR": _r2(sum(opr)) if opr else None,
+                     "backtest": bt, "vsBacktestR": _r2(avg - bt["r2426"]) if bt and avg is not None else None,
+                     "enough": len(rs) >= REVIEW_MIN_TRADES,
+                     "trades": sorted(a["closed"], key=lambda c: str(c.get("exitDate") or ""), reverse=True),
+                     "openTrades": a["open"]})
+    allr = [c["r"] for a in acc.values() for c in a["closed"]]
+    return {"rows": rows, "minTrades": REVIEW_MIN_TRADES, "closed": len(allr), "avgR": _r2(sum(allr) / len(allr)) if allr else None,
+            "totalR": _r2(sum(allr)) if allr else None,
+            "note": "Live R uses your fills, so slippage is in it; brokerage and taxes are not. Backtest R is after a 0.6% "
+                    "round-trip cost (about 0.1R on a 6% stop). 2024-26 is the comparison that matters."}
+
+
+def signal_of(pos: dict[str, Any], board_rows: list[dict[str, Any]] | None, items_by_symbol: dict[str, dict[str, Any]] | None) -> tuple[float, str] | None:
+    """The price the rule saw for this buy (same order as the page's 2.9.125 line): positions.json signalPrice
+    (the Telegram tap), the buy board's logged price that day, or the PEAD trigger when the plan triggered that day."""
+    s0 = _num(pos.get("signalPrice"))
+    if s0:
+        return s0, "signal"
+    sym, day = str(pos.get("symbol") or "").upper(), str(pos.get("entryDate") or "")[:10]
+    for r in board_rows or []:
+        if str(r.get("symbol") or "").upper() == sym and str(r.get("date") or "")[:10] == day and _num(r.get("entry")):
+            return _num(r.get("entry")), "board " + str(r.get("at") or "").strip()
+    it = (items_by_symbol or {}).get(sym) or {}
+    pl = (it.get("plus") or {}).get("plan") or {}
+    if str(pl.get("triggeredOn") or "")[:10] == day and day and _num(pl.get("entry")):
+        return _num(pl.get("entry")), "trigger"
+    return None
+
+
+def slippage_log_merge(log: dict[str, Any], raw: list[dict[str, Any]], board_rows: list[dict[str, Any]] | None,
+                       items_by_symbol: dict[str, dict[str, Any]] | None, today: str) -> bool:
+    """Store each trade's signal price once (SYMBOL|entryDate), so it survives the buy-board log and the live quarter
+    rolling over. A signalPrice typed into positions.json later replaces a logged board / trigger price."""
+    rows = log.setdefault("rows", {})
+    changed = False
+    for pos in raw or []:
+        if not isinstance(pos, dict) or not pos.get("symbol") or not pos.get("entryDate"):
+            continue
+        key = f"{str(pos['symbol']).upper()}|{str(pos['entryDate'])[:10]}"
+        cur = rows.get(key)
+        if cur and (cur.get("source") == "signal" or not _num(pos.get("signalPrice"))):
+            continue
+        sg = signal_of(pos, board_rows, items_by_symbol)
+        if not sg or (cur and cur.get("signal") == _r2(sg[0]) and cur.get("source") == sg[1]):
+            continue
+        rows[key] = {"signal": _r2(sg[0]), "source": sg[1], "loggedOn": today}
+        changed = True
+    if changed:
+        log["since"] = log.get("since") or today
+    return changed
+
+
+def slippage_view(log: dict[str, Any], raw: list[dict[str, Any]]) -> dict[str, Any]:
+    """Fill vs signal for every trade, open and closed. Positive = paid more than the signal. In R it is
+    (fill - signal) / (fill - stop): the share of the planned risk given away at the entry."""
+    rows, missing = [], []
+    logged = (log or {}).get("rows") or {}
+    for pos in raw or []:
+        if not isinstance(pos, dict) or not pos.get("symbol"):
+            continue
+        sym, day = str(pos["symbol"]).upper(), str(pos.get("entryDate") or "")[:10]
+        fill, stop = _num(pos.get("entryPrice")), _num(pos.get("stop"))
+        lg = logged.get(f"{sym}|{day}") or {}
+        sig = _num(pos.get("signalPrice")) or _num(lg.get("signal"))
+        src = "signal" if _num(pos.get("signalPrice")) else lg.get("source")
+        if not fill or not sig:
+            missing.append({"symbol": sym, "entryDate": day, "kind": review_kind(pos), "status": str(pos.get("status") or "OPEN").upper()})
+            continue
+        rows.append({"symbol": sym, "entryDate": day, "kind": review_kind(pos), "status": str(pos.get("status") or "OPEN").upper(),
+                     "fill": _r2(fill), "signal": _r2(sig), "source": src, "pct": _r2((fill / sig - 1) * 100),
+                     "r": _r2((fill - sig) / (fill - stop)) if stop is not None and fill > stop else None,
+                     "timing": pos.get("entryTiming")})
+    rows.sort(key=lambda r: r["entryDate"], reverse=True)
+    ps = [r["pct"] for r in rows]
+    rr = [r["r"] for r in rows if r["r"] is not None]
+    return {"rows": rows, "missing": missing, "trades": len(rows), "avgPct": _r2(sum(ps) / len(ps)) if ps else None,
+            "avgR": _r2(sum(rr) / len(rr)) if rr else None, "worstPct": _r2(max(ps)) if ps else None,
+            "assumedPct": 0.3,
+            "note": "The backtest assumes about 0.3% a side (0.6% a round trip with charges)."}
+
+
+# --- near misses -------------------------------------------------------------
+# A near miss = the stock passed every buy rule of a setup at the close except ONE, and missed that one by a small
+# margin (the "near" band below). Logged once per stock, setup and session. The market filter is never counted as
+# the miss (it blocks every stock at once); the market state is recorded instead.
+NEAR_DV_PB = {"risk": 6.5, "dist": 4.0, "high": 20.0, "half": 0.35, "touch": 4.0, "below10": 1.0, "below20": 1.0}
+NEAR_DV4 = {"up": 3.0, "vol": 0.85, "top": 0.6, "hi20": 1.0, "risk": 7.5}
+NEAR_PEG = {"gap": 3.5, "rvol": 2.0, "half": 0.4, "risk": 15.0, "evidence": -1}
+NEAR_PEAD = {"evidence": 1, "past": 5.0, "risk": 12.5}
+
+
+def _miss(rule: str, value: Any, limit: Any, near: bool, text: str) -> dict[str, Any]:
+    return {"rule": rule, "value": _r2(value) if isinstance(value, (int, float)) else value, "limit": limit, "near": bool(near), "text": text}
+
+
+def darvas_pb_misses(row: dict[str, Any], hi250: float | None = None) -> list[dict[str, Any]] | None:
+    """The Darvas pullback rules this radar row failed at the close (from row['v2'], the live rule's own verdict),
+    each with how far it missed. None when a structural rule failed (no 4% day in the window, not Stage 2)."""
+    v2 = row.get("v2") or {}
+    why = [w for w in v2.get("why") or [] if "NIFTY 500" not in w and "market state" not in w]
+    if not why or any(w.startswith("no 4% screen") or w == "not Stage 2" for w in why):
+        return None
+    c, h, lo = _num(row.get("close")), _num(row.get("high")), _num(row.get("low"))
+    e10, e20 = _num(row.get("ema10")), _num(row.get("ema20"))
+    if None in (c, h, lo, e10, e20) or not e10 or not e20:
+        return None
+    hi = max(x for x in (hi250 if hi250 is not None else _num((row.get("live") or {}).get("hi250")), h) if x is not None)
+    out = []
+    for w in why:
+        if w.startswith("risk") or w == "stop above the price":
+            r = _num(v2.get("riskPct"))
+            out.append(_miss("risk", r, DARVAS_MAX_RISK_PCT, r is not None and r <= NEAR_DV_PB["risk"], f"risk {r}% to the stop (max {DARVAS_MAX_RISK_PCT:g}%)"))
+        elif "above the 10 EMA" in w:
+            d = (c / e10 - 1) * 100
+            out.append(_miss("dist10", d, DARVAS_ZONE_PCT, d <= NEAR_DV_PB["dist"], f"{d:.1f}% above the 10 EMA (max {DARVAS_ZONE_PCT:g}%)"))
+        elif "52-week high" in w:
+            b = (1 - c / hi) * 100
+            out.append(_miss("high", b, DARVAS_NEAR_HIGH_PCT, b <= NEAR_DV_PB["high"], f"{b:.1f}% below the 52-week high (max {DARVAS_NEAR_HIGH_PCT:g}%)"))
+        elif "lower half" in w:
+            p = (c - lo) / (h - lo) if h > lo else 0.0
+            out.append(_miss("half", p * 100, 50, p >= NEAR_DV_PB["half"], f"closed at {p * 100:.0f}% of the day's range (needs the upper half)"))
+        elif "did not touch" in w:
+            t = (lo / e10 - 1) * 100
+            out.append(_miss("touch", t, DARVAS_ZONE_PCT, t <= NEAR_DV_PB["touch"], f"low {t:.1f}% above the 10 EMA (touch = within {DARVAS_ZONE_PCT:g}%)"))
+        elif "below the 10 EMA" in w:
+            d = (1 - c / e10) * 100
+            out.append(_miss("below10", d, 0, d <= NEAR_DV_PB["below10"], f"closed {d:.1f}% below the 10 EMA"))
+        elif "below the 20 EMA" in w:
+            d = (1 - c / e20) * 100
+            out.append(_miss("below20", d, 0, d <= NEAR_DV_PB["below20"], f"closed {d:.1f}% below the 20 EMA"))
+        else:
+            out.append(_miss("other", None, None, False, w))
+    return out
+
+
+def dv4_misses(st: dict[str, Any], bar: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """Today's full candle against the Darvas 4% day (dv4_live's rules: 4% screen 1-7 + Stage 2 + ATR stop),
+    with the yesterday state from dv4_state. Hard rules (volume under 1 lakh, Stage 2, range under 1%) return None.
+    An empty list means it passed: dv4_live would have bought it (tested)."""
+    price, hi, lo, vol = (_num(bar.get(k)) for k in ("price", "high", "low", "volume"))
+    if None in (price, hi, lo, vol) or not st or hi <= lo:
+        return None
+    s50, s150, s200 = (st["sum49"] + price) / 50, (st["sum149"] + price) / 150, (st["sum199"] + price) / 200
+    if vol <= 100000 or not (price > s50 > s150 > s200 and s200 > st["s200prev"]) or hi - lo < 0.01 * price:
+        return None
+    out = []
+    up = (price / st["prevClose"] - 1) * 100
+    if up < 4:
+        out.append(_miss("up", up, 4, up >= NEAR_DV4["up"], f"up {up:.1f}% (needs 4%)"))
+    if not vol > st["prevVolume"]:
+        x = vol / st["prevVolume"] if st["prevVolume"] else 0
+        out.append(_miss("vol", x, 1, x >= NEAR_DV4["vol"], f"volume {x:.2f}x yesterday's (needs more)"))
+    pos = (price - lo) / (hi - lo)
+    if price < hi - (hi - lo) * 0.25:
+        out.append(_miss("top", pos * 100, 75, pos >= NEAR_DV4["top"], f"closed at {pos * 100:.0f}% of the range (needs the top quarter)"))
+    if price < st["hi20"]:
+        b = (1 - price / st["hi20"]) * 100
+        out.append(_miss("hi20", b, 0, b <= NEAR_DV4["hi20"], f"{b:.1f}% under the 20-day high"))
+    tr = max(hi - lo, abs(hi - st["prevClose"]), abs(lo - st["prevClose"]))
+    atr = (st["tr13"] + tr) / (st["trN"] + 1) if st.get("trN") else st["atr"]
+    stop = min(lo * 0.995, price - atr)
+    risk = (price - stop) / price * 100
+    if not 0 < risk <= EARLY_DV_MAX_RISK_PCT:
+        out.append(_miss("risk", risk, EARLY_DV_MAX_RISK_PCT, 0 < risk <= NEAR_DV4["risk"], f"risk {risk:.1f}% (max {EARLY_DV_MAX_RISK_PCT:g}%)"))
+    for m in out:
+        m["stop"] = _r2(stop)
+    return out
+
+
+def peg_misses(bar: dict[str, Any], prev_close: float | None, avg_volume: float | None, evidence: Any = None) -> list[dict[str, Any]] | None:
+    """The result-reaction day's full candle against the power earnings gap (peg_live's rules, at the close).
+    Evidence counts as a rule when known (the board needs 0 or better)."""
+    o, price, hi, lo, vol = (_num(bar.get(k)) for k in ("open", "price", "high", "low", "volume"))
+    if None in (o, price, hi, lo, vol, prev_close, avg_volume) or prev_close <= 0 or avg_volume <= 0 or hi <= lo or hi - lo < 0.01 * price:
+        return None
+    out = []
+    gap = (o / prev_close - 1) * 100
+    if gap < PEG_GAP_PCT:
+        out.append(_miss("gap", gap, PEG_GAP_PCT, gap >= NEAR_PEG["gap"], f"opened {gap:.1f}% up (needs {PEG_GAP_PCT:g}%)"))
+    rv = vol / avg_volume
+    if rv < PEG_RVOL:
+        out.append(_miss("rvol", rv, PEG_RVOL, rv >= NEAR_PEG["rvol"], f"volume {rv:.1f}x the 50-day (needs {PEG_RVOL:g}x)"))
+    pos = (price - lo) / (hi - lo)
+    if pos < 0.5:
+        out.append(_miss("half", pos * 100, 50, pos >= NEAR_PEG["half"], f"closed at {pos * 100:.0f}% of the range (needs the upper half)"))
+    stop = lo * 0.99
+    risk = (price - stop) / price * 100
+    if not 0 < risk <= PEG_MAX_RISK_PCT:
+        out.append(_miss("risk", risk, PEG_MAX_RISK_PCT, 0 < risk <= NEAR_PEG["risk"], f"risk {risk:.1f}% (max {PEG_MAX_RISK_PCT:g}%)"))
+    ev = _num(evidence)
+    if ev is not None and ev < EVIDENCE_BOARD_MIN:
+        out.append(_miss("evidence", ev, EVIDENCE_BOARD_MIN, ev >= NEAR_PEG["evidence"], f"evidence {ev:+g} (needs {EVIDENCE_BOARD_MIN:+g})"))
+    for m in out:
+        m["stop"] = _r2(stop)
+    return out
+
+
+PEAD_BUY_SIGNALS = {"ENTRY_EARLY", "ENTRY_PULLBACK", "ENTRY_BREAKOUT", "NEAR_ENTRY", "PULLBACK_ZONE"}
+
+
+def pead_misses(it: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """A PEAD waiting entry at the close against the page's Buy verdict (intelligence.js verdict(), 2.9.114). Only
+    the counted rules can be a miss: evidence +2, grade A (or B in Stage 2), 0-3% past the trigger, risk <= 10%.
+    Every hard block (bear market, broken base, illiquid, surveillance, evidence under 0, weak hands, grade D,
+    missed entry, no live signal, price under the trigger) returns None."""
+    p = it.get("plus") or {}
+    pl = p.get("plan") or {}
+    sig = pl.get("signal") or it.get("entrySignal")
+    if pl.get("regimeBlock") or (p.get("price") or {}).get("base_broken") or (p.get("liquidity") or {}).get("pass") is not True:
+        return None
+    if sig not in PEAD_BUY_SIGNALS or (p.get("surveillance") or {}).get("level") == "BLOCK":
+        return None
+    ev = _num((p.get("evidence") or {}).get("score"))
+    g = p.get("grade") or {}
+    tier = g.get("tier")
+    e, sl = _num(pl.get("entry")), _num(pl.get("sl"))
+    price = _num((it.get("priceContext") or {}).get("lastClose"))
+    if (ev is not None and ev < 0) or pl.get("handsBlock") or tier in (None, "D") or None in (e, sl, price) or price < e:
+        return None
+    out = []
+    if pl.get("evidenceBlock") or (ev is not None and ev < 2):
+        out.append(_miss("evidence", ev, 2, ev is not None and ev >= NEAR_PEAD["evidence"], f"evidence {ev:+g} (a buy needs +2)" if ev is not None else "evidence blocked"))
+    stage2 = ((p.get("price") or {}).get("stage") or {}).get("stage") == 2
+    if not (tier == "A" or (tier == "B" and stage2)):
+        out.append(_miss("grade", tier, "A / B+Stage 2", tier == "B", "grade B without a Stage 2 trend" if tier == "B" else f"grade {tier}"))
+    above = (price / e - 1) * 100
+    if above > 3:
+        out.append(_miss("past", above, 3, above <= NEAR_PEAD["past"], f"{above:.1f}% past the trigger (max 3%)"))
+    risk = (price - sl) / price * 100 if price > sl else None
+    if risk is None or risk > 10:
+        out.append(_miss("risk", risk, 10, risk is not None and risk <= NEAR_PEAD["risk"], f"risk {risk:.1f}% (max 10%)" if risk is not None else "price under the stop"))
+    for m in out:
+        m["stop"] = _r2(sl)
+    return out
+
+
+def near_miss_row(date_: str, symbol: str, setup: str, misses: list[dict[str, Any]] | None, close: Any,
+                  stop: Any = None, **extra: Any) -> dict[str, Any] | None:
+    """A log row when exactly one rule failed and it failed by a near margin."""
+    if not misses or len(misses) != 1 or not misses[0]["near"]:
+        return None
+    m = misses[0]
+    return {"date": date_, "symbol": symbol, "setup": setup, "rule": m["rule"], "missed": m["text"], "value": m["value"],
+            "limit": m["limit"], "close": _r2(close), "stop": _r2(m.get("stop") if m.get("stop") is not None else stop),
+            **{k: v for k, v in extra.items() if v is not None}}
+
+
+def near_miss_merge(log: dict[str, Any], rows: list[dict[str, Any]]) -> int:
+    """Append new rows (one per date, symbol and setup); never rewrites a logged row."""
+    have = {(r.get("date"), r.get("symbol"), r.get("setup")) for r in log.get("rows") or []}
+    added = 0
+    for r in rows:
+        k = (r.get("date"), r.get("symbol"), r.get("setup"))
+        if r and k not in have:
+            log.setdefault("rows", []).append(r)
+            have.add(k)
+            added += 1
+    if added:
+        log["since"] = log.get("since") or min(r["date"] for r in log["rows"])
+    return added
+
+
+# --- follow-up of logged names -------------------------------------------------
+def followup_candidates(policy_log: list[dict[str, Any]], heat_log: list[dict[str, Any]],
+                        near_log: dict[str, Any] | None, min_rs: int = 90) -> list[dict[str, Any]]:
+    """Names to follow: RS 90+ stocks of the policy log (one per date and stock) and of the heating-industry peers,
+    and every near miss (with its stop, so the follow-up can say whether the stop was hit)."""
+    out, seen = [], set()
+    for r in policy_log or []:
+        for s in r.get("stocks") or []:
+            k = ("policy", str(r.get("date"))[:10], s.get("symbol"))
+            if (_num(s.get("rs")) or 0) >= min_rs and s.get("symbol") and k not in seen:
+                seen.add(k)
+                out.append({"src": "policy", "date": k[1], "symbol": k[2], "rs": s.get("rs"), "base": _num(s.get("close"))})
+    for r in heat_log or []:
+        for s in r.get("peers") or []:
+            k = ("heat", str(r.get("date"))[:10], s.get("symbol"))
+            if (_num(s.get("rs")) or 0) >= min_rs and s.get("symbol") and k not in seen:
+                seen.add(k)
+                out.append({"src": "heat", "date": k[1], "symbol": k[2], "rs": s.get("rs"), "base": _num(s.get("close"))})
+    for r in (near_log or {}).get("rows") or []:
+        out.append({"src": "near", "date": str(r.get("date"))[:10], "symbol": r.get("symbol"), "setup": r.get("setup"),
+                    "base": _num(r.get("close")), "stop": _num(r.get("stop"))})
+    return out
+
+
+def followup_update(store: dict[str, Any], cands: list[dict[str, Any]], sessions: list[str],
+                    bars: dict[str, dict[str, list]], index_close: dict[str, float]) -> int:
+    """Fill 5 / 10 / 20-session returns from the stored end-of-day files. Base = the close of the session on (or the
+    last one before) the logged date; a near miss is measured from its logged close. Each horizon is written once,
+    when that session is in the window; a finished entry is never touched again. bars = {symbol: {"c": [...],
+    "l": [...]}} aligned with sessions (None = no trade). store["cal"] keeps every session seen, so an entry whose
+    base session has left the 31-session window still counts its horizons right."""
+    cal = sorted(set(store.get("cal") or []) | set(sessions))
+    store["cal"] = cal[-120:]
+    pos = {d: i for i, d in enumerate(store["cal"])}
+    at = {d: i for i, d in enumerate(sessions)}
+    rows = store.setdefault("rows", {})
+    filled = 0
+    for c in cands:
+        sym = c.get("symbol")
+        key = "|".join(str(x) for x in (c["src"], c["date"], sym, c.get("setup") or ""))
+        cur = rows.get(key)
+        if cur and all(str(n) in (cur.get("n") or {}) for n in FOLLOWUP_SESSIONS):
+            continue
+        b = bars.get(sym)
+        if b is None:
+            continue
+        if cur is None:
+            k0 = max((i for i, d in enumerate(sessions) if d <= c["date"]), default=None)
+            if k0 is None or (c["src"] == "near" and sessions[k0] != c["date"]):
+                continue                     # before the window; a near miss counts from its own session only
+            base = c["base"] if c["src"] == "near" and c.get("base") else b["c"][k0]
+            if not base:
+                continue
+            cur = {"src": c["src"], "date": c["date"], "symbol": sym, "base": _r2(base), "session": sessions[k0],
+                   "idx0": _r2(index_close.get(sessions[k0])), "n": {}}
+            for f in ("setup", "rs", "stop"):
+                if c.get(f) is not None:
+                    cur[f] = c[f]
+            rows[key] = cur
+        p0 = pos.get(cur["session"])
+        if p0 is None:
+            continue
+        for n in FOLLOWUP_SESSIONS:
+            if str(n) in cur["n"] or p0 + n >= len(store["cal"]):
+                continue
+            dn = store["cal"][p0 + n]
+            kn = at.get(dn)
+            cn = b["c"][kn] if kn is not None else None
+            if cn is None:
+                continue
+            ent = {"ret": _r2((cn / cur["base"] - 1) * 100)}
+            i0, i_n = _num(cur.get("idx0")), index_close.get(dn)
+            if i0 and i_n:
+                ent["mkt"] = _r2((i_n / i0 - 1) * 100)
+            st = _num(cur.get("stop"))
+            if st is not None and cur["base"] > st:
+                lows = [b["l"][at[d]] for d in store["cal"][p0 + 1:p0 + n + 1] if d in at and b["l"][at[d]] is not None]
+                ent["stopHit"] = bool(lows and min(lows) <= st)
+                ent["r"] = -1.0 if ent["stopHit"] else _r2((cn - cur["base"]) / (cur["base"] - st))
+            cur["n"][str(n)] = ent
+            filled += 1
+    return filled
+
+
+def followup_view(store: dict[str, Any]) -> dict[str, Any]:
+    """Averages for each logged group and horizon: the stock's return, NIFTY 500's over the same sessions, the
+    difference, and how many beat the market. Near misses also by setup, with R at the stop where it was hit."""
+    rows = list(((store or {}).get("rows") or {}).values())
+    groups = {"policy": "Policy news, RS 90+ stocks", "heat": "Heating industries, RS 90+ peers", "near": "Near misses (all setups)"}
+    for k in REVIEW_KINDS:
+        groups["near:" + k] = "Near misses: " + REVIEW_KINDS[k]
+
+    def stats(rs, n):
+        xs = [r["n"][str(n)] for r in rs if str(n) in (r.get("n") or {})]
+        if not xs:
+            return {"n": 0}
+        ret = [x["ret"] for x in xs]
+        ex = [x["ret"] - x["mkt"] for x in xs if x.get("mkt") is not None]
+        rr = [x["r"] for x in xs if x.get("r") is not None]
+        return {"n": len(xs), "avgPct": _r2(sum(ret) / len(ret)), "medianPct": _r2(sorted(ret)[len(ret) // 2]),
+                "vsMarketPct": _r2(sum(ex) / len(ex)) if ex else None,
+                "beatPct": _r2(sum(1 for e in ex if e > 0) / len(ex) * 100) if ex else None,
+                "upPct": _r2(sum(1 for r in ret if r > 0) / len(ret) * 100),
+                "avgR": _r2(sum(rr) / len(rr)) if rr else None,
+                "stopHitPct": _r2(sum(1 for x in xs if x.get("stopHit")) / len(xs) * 100) if any("stopHit" in x for x in xs) else None}
+    out = []
+    for g, label in groups.items():
+        src, _, kind = g.partition(":")
+        rs = [r for r in rows if r.get("src") == src and (not kind or r.get("setup") == kind)]
+        if not rs and kind:
+            continue
+        out.append({"group": g, "label": label, "logged": len(rs), "since": min((r["date"] for r in rs), default=None),
+                    **{f"d{n}": stats(rs, n) for n in FOLLOWUP_SESSIONS}})
+    return {"groups": out, "sessions": list(FOLLOWUP_SESSIONS),
+            "note": "Return from the close on the day the stock was logged; NIFTY 500 over the same sessions. "
+                    "Near misses also show R: the stop counts as hit if any low touched it."}
+
+
+def near_miss_view(log: dict[str, Any], store: dict[str, Any] | None = None, recent: int = 40) -> dict[str, Any]:
+    """Counts by setup and by the rule that was missed, and the latest rows with their follow-up so far."""
+    rows = list((log or {}).get("rows") or [])
+    fu = ((store or {}).get("rows") or {})
+    by_setup: dict[str, int] = {}
+    by_rule: dict[str, int] = {}
+    for r in rows:
+        by_setup[r["setup"]] = by_setup.get(r["setup"], 0) + 1
+        k = f"{r['setup']}:{r['rule']}"
+        by_rule[k] = by_rule.get(k, 0) + 1
+    rec = []
+    for r in sorted(rows, key=lambda r: (r["date"], r["symbol"]), reverse=True)[:recent]:
+        f = fu.get("|".join(("near", r["date"], r["symbol"], r["setup"]))) or {}
+        rec.append({**r, "label": REVIEW_KINDS.get(r["setup"], r["setup"]), "after": f.get("n") or {}})
+    return {"since": (log or {}).get("since"), "logged": len(rows), "bySetup": by_setup, "byRule": by_rule, "recent": rec,
+            "bands": {"DARVAS_PB": NEAR_DV_PB, "DARVAS_4": NEAR_DV4, "PEG": NEAR_PEG, "PEAD": NEAR_PEAD}}

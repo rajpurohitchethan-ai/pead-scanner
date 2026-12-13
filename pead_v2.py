@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.142"
+ENGINE_VERSION = "2.9.143"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -8913,6 +8913,9 @@ DRIVERS_PATH = MASTER_DIR / "drivers.json"               # 2.9.122 global driver
 DRIVER_LINKS_PATH = MASTER_DIR / "driver_links.json"     # 2.9.122 measured stock <-> driver links
 POLICY_PATH = MASTER_DIR / "policy.json"                 # 2.9.136 policy headlines matched to themes, last 21 days
 POLICY_LOG_PATH = MASTER_DIR / "policy_log.json"         # 2.9.136 every matched headline with its RS 90+ stocks
+NEAR_MISS_PATH = MASTER_DIR / "near_miss_log.json"       # 2.9.143 stocks that missed one buy rule by a little
+FOLLOWUP_PATH = MASTER_DIR / "review_followup.json"      # 2.9.143 5/10/20-session returns of logged names vs NIFTY 500
+SLIPPAGE_PATH = MASTER_DIR / "slippage_log.json"         # 2.9.143 the signal price of each of your trades
 
 
 def policy_scan() -> dict[str, Any]:
@@ -9034,6 +9037,82 @@ def catalyst_scan(store: "EventStore", ctx: "SourceContext") -> dict[str, Any]:
     return {"rows": rows, "new": len(new)}
 
 
+def review_followup_update(days: list[dict[str, Any]], idx: dict[str, Any], near_log: dict[str, Any],
+                           heat_log: list[dict[str, Any]]) -> int:
+    """2.9.143: 5 / 10 / 20-session returns of the policy log's and heat log's RS 90+ names and of every near miss,
+    against NIFTY 500 over the same sessions (master/review_followup.json)."""
+    plog = json.loads(POLICY_LOG_PATH.read_text(encoding="utf-8")) if POLICY_LOG_PATH.exists() else []
+    cands = pead_plus.followup_candidates(plog, heat_log, near_log)
+    store = (_eod_read(FOLLOWUP_PATH) or {}) if FOLLOWUP_PATH.exists() else {}
+    sessions = [d["date"].isoformat() for d in days if not d.get("provisional")]
+    syms = {c["symbol"] for c in cands if c.get("symbol")}
+    bars: dict[str, dict[str, list]] = {}
+    for s in syms:
+        rr = [(d.get("nse") or {}).get(s) for d in days if not d.get("provisional")]
+        if any(rr):
+            bars[s] = {"c": [safe_num(r[3]) if r else None for r in rr], "l": [safe_num(r[2]) if r else None for r in rr]}
+    ic = {str(d)[:10]: safe_num(c) for d, c in zip(idx.get("dates") or [], idx.get("closes") or [])}
+    n = pead_plus.followup_update(store, cands, sessions, bars, {k: v for k, v in ic.items() if v})
+    if n or not FOLLOWUP_PATH.exists():
+        store["note"] = ("Returns after 5 / 10 / 20 sessions of the names logged for the February review, from the close "
+                         "of the logging day, with NIFTY 500 over the same sessions. Display only.")
+        json_dump_atomic(FOLLOWUP_PATH, store, compact=True)
+    return n
+
+
+def review_view(items: list[dict[str, Any]], open_views: list[dict[str, Any]], darvas: dict[str, Any] | None) -> dict[str, Any] | None:
+    """2.9.143 (owner, 13 Dec: "Do all four"): the February review on the page. Logs the PEAD waiting-entry near
+    misses (they need the day's evidence, applied after the scan), stores each trade's signal price, and returns the
+    scorecard, slippage, near-miss and follow-up views. Display only."""
+    try:
+        data = json.loads(POSITIONS_PATH.read_text(encoding="utf-8"))
+        raw = (data.get("positions") if isinstance(data, dict) else data) or []
+    except Exception:
+        raw = []
+    out: dict[str, Any] = {}
+    asof, prov = (darvas or {}).get("asOf"), bool((darvas or {}).get("provisional"))
+    nlog = (_eod_read(NEAR_MISS_PATH) or {}) if NEAR_MISS_PATH.exists() else {}
+    try:
+        if asof and not prov:
+            ok_ = ((darvas or {}).get("market") or {}).get("ok")
+            rows = []
+            for it in items:
+                if not it.get("symbol") or normalize_symbol(it.get("symbol")) in held_symbols():
+                    continue
+                nm = pead_plus.near_miss_row(asof, it["symbol"], "PEAD", pead_plus.pead_misses(it),
+                                             (it.get("priceContext") or {}).get("lastClose"), None, name=it.get("name"),
+                                             rs=(it.get("plus") or {}).get("rsRating"), marketOk=ok_,
+                                             sector=(it.get("plus") or {}).get("sectorKey") or it.get("sector"))
+                if nm:
+                    rows.append(nm)
+            if pead_plus.near_miss_merge(nlog, rows):
+                json_dump_atomic(NEAR_MISS_PATH, nlog, compact=True)
+    except Exception as exc:
+        print(f"PEAD near misses skipped: {type(exc).__name__}: {exc}")
+    try:
+        out["scorecard"] = pead_plus.review_scorecard(raw, open_views)
+    except Exception as exc:
+        print(f"Review scorecard skipped: {type(exc).__name__}: {exc}")
+    try:
+        slog = (_eod_read(SLIPPAGE_PATH) or {}) if SLIPPAGE_PATH.exists() else {}
+        blog = ((_eod_read(BOARD_LOG_PATH) or {}).get("rows") or []) if BOARD_LOG_PATH.exists() else []
+        bys = {str(it.get("symbol") or "").upper(): it for it in items if it.get("symbol")}
+        if pead_plus.slippage_log_merge(slog, raw, blog, bys, now_ist().date().isoformat()) or not SLIPPAGE_PATH.exists():
+            slog["note"] = ("The price each of your buys signalled at (positions.json signalPrice, the buy board's logged "
+                            "price, or the PEAD trigger that day), kept so the fill can be compared later. No quantities.")
+            json_dump_atomic(SLIPPAGE_PATH, slog)
+        out["slippage"] = pead_plus.slippage_view(slog, raw)
+    except Exception as exc:
+        print(f"Slippage view skipped: {type(exc).__name__}: {exc}")
+    try:
+        fu = (_eod_read(FOLLOWUP_PATH) or {}) if FOLLOWUP_PATH.exists() else {}
+        out["nearMiss"] = pead_plus.near_miss_view(nlog, fu)
+        out["followup"] = pead_plus.followup_view(fu)
+    except Exception as exc:
+        print(f"Follow-up view skipped: {type(exc).__name__}: {exc}")
+    return out or None
+
+
 def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dict[str, Any]]) -> dict[str, Any] | None:
     """2.9.78: the owner's 4% screen + 10 EMA signals over every stock of at least Rs 1,000 Cr,
     once per new end-of-day file (cached in master/darvas.json)."""
@@ -9054,6 +9133,11 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
     patterns: dict[str, list[dict[str, Any]]] = {}                    # 2.9.127 Humble / Ziddi (display only)
     ih_states: dict[str, dict[str, Any]] = {}                         # 2.9.133 industries heating up (display only)
     ih_ind: dict[str, str] = {}
+    near_rows: list[dict[str, Any]] = []                              # 2.9.143 near misses (review only)
+
+    def nm_extra(it_: dict[str, Any]) -> dict[str, Any]:
+        return {"name": it_.get("name"), "rs": (it_.get("plus") or {}).get("rsRating"),
+                "sector": (it_.get("plus") or {}).get("sectorKey") or it_.get("sector"), "marketOk": market.get("ok")}
     try:                                                              # 2.9.112: bars needed for the board's live record
         _bl = (_eod_read(BOARD_LOG_PATH) or {}).get("rows") or [] if BOARD_LOG_PATH.exists() else []
         _lv = ((_eod_read(ROOT / "live.json") or {}).get("board") or {}).get("log") or {} if (ROOT / "live.json").exists() else {}
@@ -9093,6 +9177,12 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
                                                       max(x for x in h_[-250:-1] if x is not None) if n_ > 1 else None,
                                                       bars[1][-1], h_[-1], bars[3][-1], c_[-1], True, market.get("ok"))
                 row["live"] = st_
+                if not prov and bars[0][-1] == latest:                # 2.9.143 near miss (review only)
+                    nm_ = pead_plus.near_miss_row(latest, it["symbol"], "DARVAS_PB",
+                                                  pead_plus.darvas_pb_misses(row, max(x for x in h_[-250:-1] if x is not None) if n_ > 1 else None),
+                                                  c_[-1], (row["v2"] or {}).get("stop"), **nm_extra(it))
+                    if nm_:
+                        near_rows.append(nm_)
             except Exception as exc:
                 print(f"Darvas v2 {it['symbol']}: {type(exc).__name__}: {exc}")
             rows.append(row)
@@ -9129,6 +9219,22 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
                 b_ = pead_plus.board_evidence_base(d_, bars[2], c_, rsr_, ipct_)
                 if b_:
                     ev_base[it["symbol"]] = b_
+            if not prov and d_[-1] == latest and len(c_) > 60:          # 2.9.143 near misses (review only)
+                b4_ = pead_plus.dv4_state(it["symbol"], *(x[:-1] for x in bars))
+                if b4_:
+                    m4_ = pead_plus.dv4_misses(b4_, {"price": c_[-1], "high": bars[2][-1], "low": bars[3][-1], "volume": v_[-1]})
+                    nm_ = pead_plus.near_miss_row(latest, it["symbol"], "DARVAS_4", m4_, c_[-1], **nm_extra(it))
+                    if nm_:
+                        near_rows.append(nm_)
+                if it.get("resultsReleased") and rd_ == d_[-1]:
+                    va_ = [x for x in v_[-51:-1] if x]
+                    ep_ = evid.get(str(it["symbol"]).upper())
+                    mp_ = pead_plus.peg_misses({"open": bars[1][-1], "price": c_[-1], "high": bars[2][-1], "low": bars[3][-1],
+                                                "volume": v_[-1]}, c_[-2], sum(va_) / len(va_) if len(va_) >= 40 else None,
+                                               ep_["score"] if ep_ else None)
+                    nm_ = pead_plus.near_miss_row(latest, it["symbol"], "PEG", mp_, c_[-1], **nm_extra(it))
+                    if nm_:
+                        near_rows.append(nm_)
             if it.get("resultsReleased") and rd_ == d_[-1]:
                 d2_ = pead_plus.d2_candidate(it["symbol"], *bars, rd_)
                 e2_ = evid.get(str(it["symbol"]).upper())
@@ -9156,6 +9262,7 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
            "backtest": pead_plus.darvas_backtest_summary(bt_v2), "patterns": patterns,
            "industryHeat": pead_plus.industry_heat(ih_states, ih_ind),
            "oldRule": {k: v for k, v in pead_plus.darvas_backtest_summary(bt_trades).items() if k not in ("recent", "open", "byMonth")}}
+    hl_: Any = []
     try:                                                    # 2.9.133 log every spark with its peers (February check)
         hl_ = json.loads(HEAT_LOG_PATH.read_text(encoding="utf-8")) if HEAT_LOG_PATH.exists() else []
         rsm_ = {it["symbol"]: (it.get("plus") or {}).get("rsRating") for it in items if it.get("symbol")}
@@ -9165,6 +9272,18 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
             HEAT_LOG_PATH.write_text(json.dumps(hl_, separators=(",", ":")), encoding="utf-8")
     except Exception as exc:
         print(f"Industry heat log: {type(exc).__name__}: {exc}")
+    if not prov:                                            # 2.9.143 February review: near misses + follow-up
+        try:
+            nlog_ = (_eod_read(NEAR_MISS_PATH) or {}) if NEAR_MISS_PATH.exists() else {}
+            added_ = pead_plus.near_miss_merge(nlog_, near_rows)
+            if added_ or not NEAR_MISS_PATH.exists():
+                nlog_["note"] = ("Stocks that passed every buy rule of a setup at the close but one, and missed that one by a "
+                                 "little (pead_plus near-miss bands). Logged for the February review only: no alerts, no trades.")
+                json_dump_atomic(NEAR_MISS_PATH, nlog_, compact=True)
+            n_fu_ = review_followup_update(days, idx, nlog_, hl_ if isinstance(hl_, list) else [])
+            print(f"Review: {added_} near misses logged ({len(near_rows)} today), {n_fu_} follow-up horizons filled")
+        except Exception as exc:
+            print(f"Review logs skipped: {type(exc).__name__}: {exc}")
     for r in out["rows"]:                                   # 2.9.96: the next session's buy zone from the rule itself
         if r.get("watch"):
             r["next"] = pead_plus.darvas_next_zone(r.get("live") or {}, market.get("ok"))
@@ -10160,6 +10279,7 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
         "exitsVsRule": pead_plus.add_rule_exits(_closed_, items),       # 2.9.112 your exits vs the rule
         "closedSummary": pead_plus.closed_summary(closed_positions()),
         "journal": trade_journal_view(items, positions),                 # 2.9.61
+        "review": review_view(items, positions, darvas if isinstance(darvas, dict) else None),   # 2.9.143 February review
         "globalMarkets": global_markets_view(),                       # 2.9.15
         "marketNote": holdings_notes(now_ist().date()).get("market"),   # 2.9.18
         "thresholds": {

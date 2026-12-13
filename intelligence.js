@@ -1440,8 +1440,9 @@
   }
   function viewTrades() {
     const list = S.data.positions || [];
-    if (!list.length) return journalBlock() + closedBlock() + `<div class="empty">No open trades. Tell Claude when you buy, and the trade is tracked here against the screener's plan.</div>`;
-    const [seg, segBar] = segs('trades', [['open', 'Open trades', list.length], ['risk', 'Risk'], ['journal', 'Journal']], 'open');
+    if (!list.length) return journalBlock() + closedBlock() + reviewBlock() + `<div class="empty">No open trades. Tell Claude when you buy, and the trade is tracked here against the screener's plan.</div>`;
+    const [seg, segBar] = segs('trades', [['open', 'Open trades', list.length], ['risk', 'Risk'], ['journal', 'Journal'], ['review', 'Feb review']], 'open');
+    if (seg === 'review') return segBar + reviewBlock();
     if (seg === 'risk') return segBar + riskLine(list) + tradesRisk(list) + heatBlock(list) + slipLine(list) + globalBlock();
     if (seg === 'journal') return segBar + journalBlock() + moneyBlock() + closedBlock();
     return segBar + hint(`Your open trades, checked every hour against the screener's plan: stop 1% under the result-day low until a close at +1R, then the stop moves to cost. After that, half is sold on a close below the 10 EMA and the rest on a close below the 20 EMA. From a close at +3R the trail widens: half below the 20 EMA, the rest below the 50 EMA (owner, 5 Dec: lets big winners run). Everything is judged on daily closing prices. Quantity stays on this device only.`, 'How your exits work') + `
@@ -1617,6 +1618,52 @@
       <div class="tscroll"><table class="sectbl"><thead><tr><th>Trade</th><th>What happened</th><th class="r">Effect</th></tr></thead><tbody>${rows}</tbody></table></div>
       <p class="meta">R = one planned risk (entry minus stop). "Cost" compares with what the rule would have done: an early sale with today's price, an exit below the stop with the stop, a late exit with the close that gave the signal. Rupees use the quantity saved on this device.</p>` : '<p class="meta">No rule breaks recorded. Keep it that way.</p>'}
     </section>`;
+  }
+  // 2.9.143 (owner, 13 Dec: "Do all four"): the February review. Display only: nothing here changes a rule, a signal or a size.
+  function reviewBlock() {
+    const V = S.data.review;
+    if (!V) return `<section class="card gm"><h3>February review</h3><p class="meta">The review data appears after the next engine run.</p></section>`;
+    const R = Rv, sc = V.scorecard, sl = V.slippage, nm = V.nearMiss, fu = V.followup;
+    const setup = { PEAD: 'PEAD waiting entry', PEAD_D2: 'PEAD day 2', PEG: 'Power earnings gap', DARVAS_PB: 'Darvas pullback', DARVAS_4: 'Darvas 4% day', OFF_RULE: 'Off-rule' };
+    let h = '';
+    if (sc && (sc.rows || []).length) {
+      h += `<section class="card gm"><h3>Live vs backtest <span class="meta">${sc.closed} closed trade${sc.closed === 1 ? '' : 's'}${num(sc.avgR) !== null ? ` · ${R(sc.avgR)} a trade` : ''}</span></h3>
+        <div class="tscroll"><table class="sectbl"><thead><tr><th>Setup</th><th class="r">Closed</th><th class="r">Win rate</th><th class="r">Live / trade</th><th class="r">Backtest 2024-26</th><th class="r">Open now</th></tr></thead><tbody>
+        ${sc.rows.map(r => `<tr><td>${esc(r.label)}${r.closed && !r.enough ? '<div class="meta">too few to judge</div>' : ''}</td><td class="r n">${r.closed}</td>
+          <td class="r n">${num(r.winRate) !== null ? Math.round(r.winRate) + '%' : '—'}</td>
+          <td class="r n ${cls(r.avgR)}">${R(r.avgR)}${num(r.vsBacktestR) !== null ? `<div class="meta ${cls(r.vsBacktestR)}">${R(r.vsBacktestR)} vs test</div>` : ''}</td>
+          <td class="r n">${r.backtest ? R(r.backtest.r2426) + `<div class="meta">2019-23 ${R(r.backtest.r1923)}</div>` : '<span class="meta">none</span>'}</td>
+          <td class="r n">${r.open ? `${r.open}${num(r.openR) !== null ? ` <span class="${cls(r.openR)}">${R(r.openR)}</span>` : ''}` : '—'}</td></tr>`).join('')}
+        </tbody></table></div><p class="meta">${esc(sc.note)} Under ${sc.minTrades} closed trades a setup's average says little.</p></section>`;
+    }
+    if (sl) {
+      const rows = (sl.rows || []).map(r => `<tr><td><b>${esc(r.symbol)}</b><div class="meta">${dt(r.entryDate)} · ${esc(setup[r.kind] || r.kind)}${r.status === 'CLOSED' ? ' · closed' : ''}</div></td>
+        <td class="r n">${inr(r.signal)}<div class="meta">${esc(r.source || '')}</div></td><td class="r n">${inr(r.fill)}</td>
+        <td class="r n ${num(r.pct) > 0 ? 'down' : 'up'}">${pct(r.pct, 2)}${num(r.r) !== null ? `<div class="meta">${num(r.r).toFixed(2)}R of the risk</div>` : ''}</td></tr>`).join('');
+      const miss = (sl.missing || []).map(m => m.symbol);
+      h += `<section class="card gm"><h3>Slippage: your fill vs the signal <span class="meta">${sl.trades} trade${sl.trades === 1 ? '' : 's'}${num(sl.avgPct) !== null ? ` · avg ${pct(sl.avgPct, 2)}` : ''}${num(sl.avgR) !== null ? ` · ${num(sl.avgR).toFixed(2)}R` : ''}</span></h3>
+        ${rows ? `<div class="tscroll"><table class="sectbl"><thead><tr><th>Trade</th><th class="r">Signal</th><th class="r">Fill</th><th class="r">Paid more</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
+        <p class="meta">Positive = you paid more than the price the rule saw. ${esc(sl.note)}${miss.length ? ` No signal price for ${miss.length} trade${miss.length === 1 ? '' : 's'} (${esc(miss.join(', '))}): tell Claude the price the alert or the board showed and it goes in.` : ''}</p></section>`;
+    }
+    if (nm) {
+      const by = Object.entries(nm.bySetup || {}).map(([k, v]) => `<span class="tag">${esc(setup[k] || k)} · ${v}</span>`).join('');
+      const aft = (a, n) => a && a[n] ? `<span class="${cls(a[n].ret)}">${pct(a[n].ret)}</span>${a[n].stopHit ? ' <span class="meta">stop hit</span>' : ''}` : '<span class="meta">—</span>';
+      const rows = (nm.recent || []).slice(0, 25).map(r => `<tr><td><b>${esc(r.symbol)}</b><div class="meta">${dt(r.date)} · ${esc(r.label)}</div></td><td>${esc(r.missed)}${r.marketOk === false ? '<div class="meta">market filter was off too</div>' : ''}</td>
+        <td class="r n">${aft(r.after, '5')}</td><td class="r n">${aft(r.after, '10')}</td><td class="r n">${aft(r.after, '20')}</td></tr>`).join('');
+      h += `<section class="card gm"><h3>Near misses <span class="meta">${nm.logged} logged${nm.since ? ` since ${dt(nm.since)}` : ''}</span></h3>
+        ${by ? `<div class="heat-sec">${by}</div>` : ''}
+        ${rows ? `<div class="tscroll"><table class="sectbl"><thead><tr><th>Stock</th><th>Missed by</th><th class="r">5 days</th><th class="r">10 days</th><th class="r">20 days</th></tr></thead><tbody>${rows}</tbody></table></div>`
+          : '<p class="meta">Nothing logged yet. Each close, a stock that passed every buy rule of a setup but one, and missed that one by a little, is logged here.</p>'}
+        <p class="meta">Logged at the official close, never bought or alerted. In February this shows whether a loosened rule would have helped or hurt.</p></section>`;
+    }
+    if (fu && (fu.groups || []).length) {
+      const cell = d => !d || !d.n ? '<span class="meta">—</span>' : `<span class="${cls(d.vsMarketPct)}">${pct(d.vsMarketPct)}</span><div class="meta">${pct(d.avgPct)} · ${d.n} name${d.n === 1 ? '' : 's'}${num(d.beatPct) !== null ? ` · ${Math.round(d.beatPct)}% beat` : ''}</div>`;
+      h += `<section class="card gm"><h3>Did the logged names beat the market? <span class="meta">vs NIFTY 500</span></h3>
+        <div class="tscroll"><table class="sectbl"><thead><tr><th>Logged as</th><th class="r">After 5</th><th class="r">After 10</th><th class="r">After 20 sessions</th></tr></thead><tbody>
+        ${fu.groups.map(g => `<tr><td>${esc(g.label)}<div class="meta">${g.logged} logged${g.since ? ` since ${dt(g.since)}` : ''}</div></td><td class="r n">${cell(g.d5)}</td><td class="r n">${cell(g.d10)}</td><td class="r n">${cell(g.d20)}</td></tr>`).join('')}
+        </tbody></table></div><p class="meta">Big figure: average return minus NIFTY 500's over the same sessions. ${esc(fu.note)}</p></section>`;
+    }
+    return h;
   }
   function heatBlock(list) {
     if (!list.length) return '';
@@ -2113,7 +2160,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.142';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.143';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';
