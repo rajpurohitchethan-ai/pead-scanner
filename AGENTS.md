@@ -1100,3 +1100,13 @@ Sizing, one account 2019-26 (CAGR / worst fall / 2024-26): Darvas RS 85+ only: n
 - My trades cards show the EMA-distance chips and RS history (`trendBlock`) from the stock's item.
 - 2.9.148: the full-size chart is drawn at the screen width (`bigW`), so its labels stay readable on a phone.
 - Tests: ChartActionSectorTests.
+
+## 2.9.149 — The page as the trader reads it (owner, 13 Dec 2026: "Go for all 8"); display only, no rule changed
+- My trades: a Darvas trade's card shows its own lines (`tradeLevels`: stop or 10 EMA trail, trail starts at +0.5R, sell half at +2R, rest trails the 10 EMA); an off-rule trade (`isOffRule`: `offRule: true` or "off-rule" in the setup text) shows the owner's exit (half on a close below the 10 EMA, rest below the 20 EMA, emergency stop = initialStop) in `tradeAction`, `lineGaps`, `stopNow`, the chart and `planNote`, with an "Off-rule" tag.
+- Today on a weekend or after the close: the last session's valid buys (board rows and Darvas rows with `formedToday && v2.ok`) are listed as "Were buys at the <day> close", judged again the next session; the prices bar names the day.
+- Darvas zone labels: a stock that closed in the zone but failed a v2 check says "Closed inside the next session's zone" with the failed checks (`v2.why`) and the touch / upper-half conditions; "In the buy zone" only when live.
+- Today rows: `rowTags` adds risk % (red above 10% PEAD / 5% Darvas), one-trade-per-sector warning, ASM tag, and "Half size: mixed market"; PEAD waiting / pullback rows show "Now".
+- `verdict` wraps `verdictPead`: a stock with a live Darvas setup whose PEAD verdict is grade/evidence/hands/price based reads "Watch: Darvas setup, see the Darvas tab. PEAD: …"; PEAD-only lists (Today waiting rows, `setupStatus`, `patternTags`) keep `verdictPead`. Grade pills say they are the PEAD grade.
+- Header: with the market gauge, one breadth number (the gauge's % above the 50-day); the 21/63-day tiles, the "Breadth:" line and the "Older regime read" are dropped. Pre-trade check and risk hint read the gauge (BEAR = no new trades). Market read notes its prices are from its own session.
+- Feb review: Live vs backtest is 4 columns (open count under the setup, win rate under Closed). master/positions.json: DCI, AONESTEELS, DYNAMATECH carry `offRule: true` (their own setup texts say they were outside the entry rules), so `review_kind` scores them as off-rule after the next engine run.
+- Small: "Market closed · Last close" pill, "1 session held", screener opens with 9 core columns and 8 chips ("Show all N columns", "More filters").

@@ -7308,7 +7308,7 @@ class ScreenerLookTests(unittest.TestCase):
         self.assertIn(".scr tr.scr-grp th{top:auto", html)                 # group band does not stick over the column heads
         self.assertIn("$('istrip').innerHTML", js)
         self.assertIn("class=\"mh\"", js)                                  # market-health tiles
-        self.assertIn("<thead>${scrGroups()}<tr>", js)
+        self.assertIn("<thead>${scrGroups(cols)}<tr>", js)                  # 2.9.149: core columns by default
         self.assertIn("<b class=\"mv ${cls(it.priceContext?.resultDayPct)}\">", js)
         self.assertIn('<a href="#record" data-go="record">Gauge details and the rules</a>', js)
 
