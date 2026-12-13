@@ -99,7 +99,21 @@
   // ---------- chart: price + 21 EMA + reaction marker + plan levels ----------
   // 2.9.146 (owner, 13 Dec: "why can't I see chart"): `ov` draws a trade's own lines (entry, stop now, target,
   // the buy day) in place of the screener plan, for My trades and the Darvas watch list. Display only.
-  function chart(it, h = 120, ov = null) {
+  // 2.9.147 (owner, 13 Dec: "All three"): `big` draws the full-width chart (tap any chart): 10/20/50 EMA lines from
+  // the engine's emaSeed (exact), dates under the price and the level prices on the right. Display only.
+  const EMA_COL = { 10: 'var(--e10)', 20: 'var(--e20)', 50: 'var(--e50)' };
+  function emaLine(closes, n, seed) {
+    const a = 2 / (n + 1), out = []; let e = num(seed);
+    if (e !== null) { closes.forEach((v, i) => { if (i > 0 && v !== null) e = a * v + (1 - a) * e; out.push(e); }); return out; }
+    for (let i = 0; i < closes.length; i++) {                // no seed (chart built before 2.9.147): start after n closes
+      const v = closes[i];
+      if (e === null) { if (i >= n - 1) { const w = closes.slice(i - n + 1, i + 1); if (w.every(x => x !== null)) e = w.reduce((x, y) => x + y, 0) / n; } }
+      else if (v !== null) e = a * v + (1 - a) * e;
+      out.push(e);
+    }
+    return out;
+  }
+  function chart(it, h = 120, ov = null, big = false) {
     const c = P(it).chart;
     const closes = (c?.close || []).map(num);
     if (closes.filter(v => v !== null).length < 5) return '<p class="meta">Price chart pending.</p>';
@@ -114,14 +128,15 @@
     }
     const vols = (c.volume || []).map(num);
     const VB = vols.filter(v => v).length >= 5 ? 22 : 0;     // 2.9.23: volume strip under the price
-    const W = 340, H = h + VB, pad = 6;
-    const ema = (c.ema21 || []).map(num);
+    const W = big ? 700 : 340, XB = big ? 16 : 0, RB = big ? 64 : 0, H = h + VB + XB, pad = 6;
+    const ema = big ? [] : (c.ema21 || []).map(num);
+    const emas = big ? [10, 20, 50].map(n => [n, emaLine(closes, n, (c.emaSeed || {})[n])]) : [];
     const levels = [num(plan.entry), num(plan.sl), tgt].filter(v => v !== null);
-    const all = closes.concat(ema).concat(levels).filter(v => v !== null);
+    const all = closes.concat(ema).concat(...emas.map(x => x[1])).concat(levels).filter(v => v !== null);
     let lo = Math.min(...all), hi = Math.max(...all);
     if (hi === lo) { hi += 1; lo -= 1; }
     const span = hi - lo; lo -= span * 0.06; hi += span * 0.06;
-    const xs = i => pad + i * (W - 2 * pad) / Math.max(1, closes.length - 1);
+    const xs = i => pad + i * (W - RB - 2 * pad) / Math.max(1, closes.length - 1);
     const ys = v => h - pad - (v - lo) / (hi - lo) * (h - 2 * pad);
     const path = arr => arr.map((v, i) => v === null ? null : `${xs(i).toFixed(1)},${ys(v).toFixed(1)}`).filter(Boolean).join(' ');
     let svg = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(it.symbol)} price chart">`;
@@ -134,7 +149,7 @@
         const avg = prior.length >= 5 ? prior.reduce((a, b) => a + b, 0) / prior.length : null;
         const hot = avg && v >= 2 * avg;
         const vh = Math.max(1, v / vmax * (VB - 3));
-        svg += `<rect x="${(xs(i) - bw / 2).toFixed(1)}" y="${(H - vh).toFixed(1)}" width="${bw.toFixed(1)}" height="${vh.toFixed(1)}" fill="${hot ? 'var(--act)' : 'var(--ink-3)'}" opacity="${hot ? '.85' : '.35'}"/>`;
+        svg += `<rect x="${(xs(i) - bw / 2).toFixed(1)}" y="${(H - XB - vh).toFixed(1)}" width="${bw.toFixed(1)}" height="${vh.toFixed(1)}" fill="${hot ? 'var(--act)' : 'var(--ink-3)'}" opacity="${hot ? '.85' : '.35'}"/>`;
       });
     }
     if (num(plan.sl) !== null && num(plan.entry) !== null) {
@@ -145,16 +160,48 @@
     if (bi !== null) svg += `<line x1="${xs(bi)}" x2="${xs(bi)}" y1="0" y2="${H}" stroke="var(--gain)" stroke-width="1.5" stroke-dasharray="3 3"/>`;
     if (tgt !== null) svg += `<line x1="0" x2="${W}" y1="${ys(tgt).toFixed(1)}" y2="${ys(tgt).toFixed(1)}" stroke="var(--gain)" stroke-width="1.4" stroke-dasharray="5 3"/>`;
     if (ri !== null && ri >= 0 && ri < closes.length) svg += `<line x1="${xs(ri)}" x2="${xs(ri)}" y1="0" y2="${H}" stroke="var(--watch)" stroke-width="1.5" stroke-dasharray="3 3"/>`;
-    svg += `<polyline points="${path(ema)}" fill="none" stroke="var(--ema)" stroke-width="1.4" stroke-dasharray="4 3"/>`;
+    if (!big) svg += `<polyline points="${path(ema)}" fill="none" stroke="var(--ema)" stroke-width="1.4" stroke-dasharray="4 3"/>`;
+    for (const [n, arr] of emas) svg += `<polyline points="${path(arr)}" fill="none" stroke="${EMA_COL[n]}" stroke-width="1.5"/>`;
     svg += `<polyline points="${path(closes)}" fill="none" stroke="var(--price)" stroke-width="1.8" stroke-linejoin="round"/>`;
     if (num(plan.entry) !== null) svg += `<line x1="0" x2="${W}" y1="${ys(plan.entry).toFixed(1)}" y2="${ys(plan.entry).toFixed(1)}" stroke="var(--act)" stroke-width="1.6"/>`;
     if (num(plan.sl) !== null) svg += `<line x1="0" x2="${W}" y1="${ys(plan.sl).toFixed(1)}" y2="${ys(plan.sl).toFixed(1)}" stroke="var(--loss)" stroke-width="1.6"/>`;
     const li = closes.length - 1;
     if (closes[li] !== null) svg += `<circle cx="${xs(li)}" cy="${ys(closes[li])}" r="3.2" fill="var(--price)"/>`;
+    if (big) {
+      const lab = [[closes[li], 'var(--price)'], [num(plan.entry), 'var(--act)'], [num(plan.sl), 'var(--loss)'], [tgt, 'var(--gain)']].filter(x => x[0] !== null)
+        .map(([v, col]) => ({ v, col, y: ys(v) })).sort((a, b) => a.y - b.y);
+      for (let k = 1; k < lab.length; k++) if (lab[k].y - lab[k - 1].y < 13) lab[k].y = lab[k - 1].y + 13;     // no overlapping labels
+      lab.forEach(l => { svg += `<text x="${W - RB + 4}" y="${(Math.min(h - 2, l.y) + 4).toFixed(1)}" font-size="11" fill="${l.col}" class="n">${esc(inr(l.v))}</text>`; });
+      const d0 = c.from ? new Date(String(c.from).slice(0, 10) + 'T00:00:00') : null;
+      if (d0 && Array.isArray(c.days) && c.days.length === closes.length)
+        [0, Math.round(li / 3), Math.round(li * 2 / 3), li].forEach((i, k) => { const d = new Date(d0.getTime() + num(c.days[i]) * 864e5);
+          svg += `<text x="${xs(i).toFixed(1)}" y="${H - 3}" font-size="10" fill="var(--ink-3)" text-anchor="${k === 0 ? 'start' : k === 3 ? 'end' : 'middle'}">${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</text>`; });
+    }
     svg += '</svg>';
-    const legend = `<div class="legend"><span><i></i>Close</span><span><i class="lm"></i>21 EMA</span>${ri !== null ? '<span><i style="background:var(--watch)"></i>Result day</span>' : ''}${bi !== null ? '<span><i style="background:var(--gain)"></i>Bought</span>' : ''}${num(plan.entry) !== null ? `<span><i class="le"></i>${esc((ov && ov.entryLabel) || 'Entry')}</span>` : ''}${num(plan.sl) !== null ? `<span><i class="ls"></i>${esc((ov && ov.slLabel) || 'Stop')}</span>` : ''}${tgt !== null ? `<span><i style="background:var(--gain)"></i>${esc(ov.tgtLabel || 'Target')}</span>` : ''}${VB ? '<span><i style="background:var(--act)"></i>Volume ≥2x avg</span>' : ''}</div>`;
-    return svg + legend;
+    const legend = `<div class="legend"><span><i></i>Close</span>${big ? emas.filter(x => x[1].some(v => v !== null)).map(([n]) => `<span><i style="background:${EMA_COL[n]}"></i>${n} EMA</span>`).join('') : '<span><i class="lm"></i>21 EMA</span>'}${ri !== null ? '<span><i style="background:var(--watch)"></i>Result day</span>' : ''}${bi !== null ? '<span><i style="background:var(--gain)"></i>Bought</span>' : ''}${num(plan.entry) !== null ? `<span><i class="le"></i>${esc((ov && ov.entryLabel) || 'Entry')}</span>` : ''}${num(plan.sl) !== null ? `<span><i class="ls"></i>${esc((ov && ov.slLabel) || 'Stop')}</span>` : ''}${tgt !== null ? `<span><i style="background:var(--gain)"></i>${esc(ov.tgtLabel || 'Target')}</span>` : ''}${VB ? '<span><i style="background:var(--act)"></i>Volume ≥2x avg</span>' : ''}</div>`;
+    if (big) return svg + legend;
+    const o = ov ? JSON.stringify({ entry: num(ov.entry), sl: num(ov.sl), tgt, mark: ov.mark || null, entryLabel: ov.entryLabel || null, slLabel: ov.slLabel || null, tgtLabel: ov.tgtLabel || null }) : '';
+    return `<div class="chart-tap" role="button" tabindex="0" data-act="big-chart" data-sym="${esc(it.symbol)}" data-ov="${esc(o)}" aria-label="Open the ${esc(it.symbol)} chart full size">${svg}<span class="zoom" aria-hidden="true">⤢ Tap to enlarge</span></div>${legend}`;
   }
+  // the full-width chart, opened from any small chart
+  function openBig(sym, ovRaw) {
+    const it = chartItem(sym); if (!it) return;
+    let ov = null; try { ov = ovRaw ? JSON.parse(ovRaw) : null; } catch (e) { ov = null; }
+    let box = document.getElementById('bigc');
+    if (!box) {
+      box = document.createElement('div'); box.id = 'bigc'; box.className = 'bigc'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
+      document.body.appendChild(box);
+      box.addEventListener('click', e => { if (e.target === box || e.target.closest('[data-act="big-close"]')) closeBig(); });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape' && !box.hidden) closeBig(); });
+    }
+    const seeded = !!(P(it).chart?.emaSeed);
+    box.innerHTML = `<div class="bigc-in"><div class="bigc-h"><b>${esc(sym)}</b> <span class="meta">${esc(it.name || '')}</span><button type="button" class="bigc-x" data-act="big-close" aria-label="Close">✕</button></div>
+      ${chart(it, 300, ov, true)}
+      <p class="meta">Last ${(P(it).chart?.close || []).length} sessions (about 3½ months) on daily closes.${seeded ? '' : ' The 50 EMA line starts partway in until the next engine run fills its history.'} For a longer view, open the interactive chart below.</p>${tvChart(it)}</div>`;
+    box.hidden = false; document.body.classList.add('noscroll');
+    const x = box.querySelector('.bigc-x'); if (x) x.focus();
+  }
+  function closeBig() { const box = document.getElementById('bigc'); if (box) { box.hidden = true; box.innerHTML = ''; } document.body.classList.remove('noscroll'); }
 
   // 2.9.146: the newest item for a symbol that has a price chart (page or page-more).
   const chartItem = sym => (S.data.items || []).find(x => x.symbol === sym && (P(x).chart?.close || []).length >= 5) || null;
@@ -868,6 +915,28 @@
   const POS = { HOLD: ['Hold', 'go'], TRAILING: ['Trailing (past +1R)', 'go'], BELOW_ENTRY: ['Below entry', 'watch'],
     SELL_HALF: ['Sell half: closed below the half line', 'warn'], EXIT_SWING: ['Exit', 'bad'], EXIT: ['Exit: closed below the stop', 'bad'], NO_DATA: ['Waiting for data', 'pending'] };
   // 2.9.68: one line per trade with what the rule says right now (live price; the rule acts on the close).
+  // 2.9.147 (owner, 13 Dec: "All three", the action box): how far the price is from the line that sells and from the
+  // next target, in %, so a glance shows what is close. Same lines as tradeAction; display only.
+  function lineGaps(p) {
+    const last = num(p.last); if (last === null || p.status === 'EXIT') return null;
+    const dv = p.strategy === 'DARVAS', sold = (p.partialExits || []).length > 0;
+    let below, bname, above = null, aname = '';
+    if (dv) { below = num(p.trailStop) ?? num(p.swingStop) ?? num(p.initialStop); bname = p.trailArmed ? '10 EMA trail' : 'stop';
+      if (!p.halfHit) { above = num(p.halfTarget) ?? num(p.twoR); aname = 'sell half (+2R)'; } }
+    else if (!p.oneRHit) { below = num(p.swingStop) ?? num(p.initialStop); bname = 'stop'; above = num(p.oneR); aname = '+1R'; }
+    else { const restOnly = sold || p.halfHit; below = restOnly ? num(p.restStop) : num(p.halfStop);
+      bname = restOnly ? 'rest line' : (p.halfLine || '10 EMA') + ' (half)'; if (!p.threeRHit) { above = num(p.threeR); aname = '+3R'; } }
+    return { below, bname, bpct: below ? (last / below - 1) * 100 : null, above, aname, apct: above && above > last ? (above / last - 1) * 100 : null };
+  }
+  const gapText = g => !g ? '' : [g.bpct !== null ? `${g.bpct >= 0 ? g.bpct.toFixed(1) + '% above' : Math.abs(g.bpct).toFixed(1) + '% below'} ${esc(g.bname)}` : '', g.apct !== null ? `${g.apct.toFixed(1)}% to ${esc(g.aname)}` : ''].filter(Boolean).join(' · ');
+  // on every tab but Today and My trades (which list every trade): only the trades that need a look now
+  function actionStrip() {
+    if (['today', 'trades'].includes(S.tab)) return '';
+    const rows = (S.data.positions || []).map(p => ({ p, a: tradeAction(p), g: lineGaps(p) }))
+      .filter(x => x.a[1] === 'bad' || x.a[1] === 'warn' || (x.g && x.g.bpct !== null && x.g.bpct < 3) || (x.g && x.g.apct !== null && x.g.apct < 1.5));
+    if (!rows.length) return '';
+    return `<section class="astrip" aria-label="Trades that need a look"><b>Needs a look</b>${rows.map(({ p, a, g }) => `<a href="#t-${esc(p.symbol)}"><span class="act ${a[1]}">${esc(p.symbol)}</span> ${esc(a[0])}<small>${gapText(g)}</small></a>`).join('')}</section>`;
+  }
   function tradeAction(p) {
     const last = num(p.last), stop = num(p.swingStop) ?? num(p.initialStop), half = num(p.halfStop), rest = num(p.restStop), oneR = num(p.oneR);
     if (last === null) return ['No price', '', '—'];
@@ -900,7 +969,7 @@
     return `<section class="blotter" aria-label="What each trade needs now"><div class="bl-h"><span>Trade</span><span class="r">Price</span><span>Rule now</span></div>
       ${rows.map(({ p, a }) => `<a class="bl-row" href="#t-${esc(p.symbol)}"><span class="bl-sym">${esc(p.symbol)}<small>${p.live ? 'live' : 'close'} ${p.at ? new Date(p.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : ''}</small></span>
         <span class="r n">${inr(p.last)}<small class="${cls(p.pnlPct)}">${pct(p.pnlPct)}</small></span>
-        <span class="bl-act"><b class="act ${/^Hold/.test(a[0]) ? '' : a[1]}">${esc(a[0])}</b><small>${a[2]}</small>${p.nextResult?.warn ? `<small class="down">Results ${dt(p.nextResult.date)}: decide before</small>` : ''}${(() => { const e = num(p.entryPrice), s0 = num(p.initialStop), l = num(p.last), h = num(p.sessionsHeld); if (e === null || s0 === null || l === null || h === null || e <= s0 || h < 10) return ''; const r = (l - e) / (e - s0); return r < 0.5 ? `<small class="warn-t" title="Swap rule (2.9.112): at the trade limit, a board signal replaces the weakest trade held 10+ sessions under +0.5R">Swap candidate: ${h} sessions, ${r >= 0 ? '+' : ''}${r.toFixed(1)}R</small>` : ''; })()}${p.surveillance ? `<small class="down">${esc(p.surveillance.tags.join(', '))}</small>` : ''}</span></a>`).join('')}
+        <span class="bl-act"><b class="act ${/^Hold/.test(a[0]) ? '' : a[1]}">${esc(a[0])}</b><small>${a[2]}</small>${(t => t ? `<small class="gap">${t}</small>` : '')(gapText(lineGaps(p)))}${p.nextResult?.warn ? `<small class="down">Results ${dt(p.nextResult.date)}: decide before</small>` : ''}${(() => { const e = num(p.entryPrice), s0 = num(p.initialStop), l = num(p.last), h = num(p.sessionsHeld); if (e === null || s0 === null || l === null || h === null || e <= s0 || h < 10) return ''; const r = (l - e) / (e - s0); return r < 0.5 ? `<small class="warn-t" title="Swap rule (2.9.112): at the trade limit, a board signal replaces the weakest trade held 10+ sessions under +0.5R">Swap candidate: ${h} sessions, ${r >= 0 ? '+' : ''}${r.toFixed(1)}R</small>` : ''; })()}${p.surveillance ? `<small class="down">${esc(p.surveillance.tags.join(', '))}</small>` : ''}</span></a>`).join('')}
       <p class="meta">Live prices; your rule acts on the daily close. Tap a trade for its full card.</p></section>`;
   }
   // 2.9.70: money after costs, the tax estimate and the spreadsheet export. Quantities never leave this device.
@@ -1313,7 +1382,7 @@
     const trades = `<section class="td-sec"><h3>Your trades <span class="meta">${pos.length ? (todo ? `${todo} need${todo === 1 ? 's' : ''} a look` : 'nothing to do: hold') : ''}</span></h3>
       ${pos.length ? `<div class="blotter">${acts.map(({ p, a }) => `<a class="bl-row" href="#t-${esc(p.symbol)}"><span class="bl-sym">${esc(p.symbol)}<small>${p.strategy === 'DARVAS' ? 'Darvas' : 'PEAD'} · ${num(p.sessionsHeld) ?? '—'} sessions</small></span>
         <span class="r n">${inr(p.last)}<small class="${cls(p.pnlPct)}">${pct(p.pnlPct)}${num(p.rNow) !== null ? ` · ${num(p.rNow).toFixed(2)}R` : ''}</small></span>
-        <span class="bl-act"><b class="act ${/^Hold/.test(a[0]) ? '' : a[1]}">${esc(a[0])}</b><small>${a[2]}</small>${p.nextResult?.warn ? `<small class="down">Results ${dt(p.nextResult.date)}: decide before</small>` : ''}</span></a>`).join('')}</div>
+        <span class="bl-act"><b class="act ${/^Hold/.test(a[0]) ? '' : a[1]}">${esc(a[0])}</b><small>${a[2]}</small>${(t => t ? `<small class="gap">${t}</small>` : '')(gapText(lineGaps(p)))}${p.nextResult?.warn ? `<small class="down">Results ${dt(p.nextResult.date)}: decide before</small>` : ''}</span></a>`).join('')}</div>
       ${riskLine(pos, true)}<p class="meta">The rule acts on the close: a line that says "if it closes here" is for 3:15-3:25 pm. Tap a trade for its levels.</p>` : '<p class="meta">No open trade.</p>'}</section>`;
     // 2 buys: the board (gap / day 2 / Darvas 4%), the Darvas pullbacks confirmed at 3:15, PEAD waiting entries at the trigger
     const b = lv.board && lv.board.date === today ? lv.board : null;
@@ -1481,7 +1550,7 @@
           ${survLine(p.surveillance)}${nextResultLine(p.nextResult)}
           <div class="meta">${priceState(!!p.live, p.at)} ${inr(p.last)}${p.live && num(p.lastClose) !== null ? ` · prev close ${inr(p.lastClose)} · <span class="${cls(dayPct(p.last, p.lastClose))}">day ${pct(dayPct(p.last, p.lastClose))}</span>` : ''}</div>
           <p class="plan-why">${esc(p.note || '')}</p>${(p.partialExits || []).map(x => `<p class="note"><b>Sold ${num(x.fraction) !== null ? Math.round(num(x.fraction) * 100) + '%' : 'part'}</b> on ${dt(x.date)} at ${inr(x.price)}.</p>`).join('')}
-          ${rBar(p)}${tradeChart(p)}<div class="levels">${lv(p.oneRHit ? `Sell half below (${esc(p.halfLine || '10 EMA')})` : 'Stop now', inr(p.oneRHit ? p.halfStop : p.swingStop), 's')}${lv(p.oneRHit ? `Sell rest below (${esc(p.restLine && p.restLine !== 'cost' ? p.restLine + ' / cost' : p.restLine === 'cost' ? 'cost' : '20 EMA / cost')})` : 'After +1R: stop at', inr(p.oneRHit ? p.restStop : p.entryPrice), 's')}
+          ${rBar(p)}${tradeChart(p)}${(it => it ? trendBlock(it) : '')(chartItem(p.symbol))}<div class="levels">${lv(p.oneRHit ? `Sell half below (${esc(p.halfLine || '10 EMA')})` : 'Stop now', inr(p.oneRHit ? p.halfStop : p.swingStop), 's')}${lv(p.oneRHit ? `Sell rest below (${esc(p.restLine && p.restLine !== 'cost' ? p.restLine + ' / cost' : p.restLine === 'cost' ? 'cost' : '20 EMA / cost')})` : 'After +1R: stop at', inr(p.oneRHit ? p.restStop : p.entryPrice), 's')}
             ${lv(p.oneRHit ? '+1R reached' : '+1R (stop to cost)', inr(p.oneR), 'e')}${lv(p.threeRHit ? '+3R reached: wide trail' : '+3R (trail widens)', inr(p.threeR))}</div>
           <p class="qty">Risk at entry ${num(p.riskPct) !== null ? num(p.riskPct).toFixed(1) + '%' : '—'} (${inr(p.riskPerShare)} a share). Result-day low ${inr(p.resultDayLow)}. 10 EMA ${inr(p.ema10)}, 20 EMA ${inr(p.ema20)}${num(p.ema50) !== null ? `, 50 EMA ${inr(p.ema50)}` : ''}.</p>${stageLine(p.stage)}
           <div class="sizing"><label>Quantity <input type="number" min="0" step="1" inputmode="numeric" class="pos-qty" data-sym="${esc(p.symbol)}" value="${qty ?? ''}"></label>
@@ -2080,10 +2149,23 @@
     const shade = v => { const n = num(v); if (n === null) return ''; const a = Math.min(1, Math.abs(n) / 12) * 0.55 + 0.08;
       return `background:${n >= 0 ? `rgba(30,142,62,${a.toFixed(2)})` : `rgba(200,50,50,${a.toFixed(2)})`}`; };
     const rsShade = v => { const n = num(v); return n === null ? '' : shade((n - 50) / 3); };
+    // 2.9.147 (owner, 13 Dec: "All three", the sector board): each sector's RS change over 4 weeks (median of its liquid
+    // stocks' weekly RS rank now minus 4 weeks ago, needs 5+ stocks with history) and the sectors you already hold.
+    const med = a => { const v = a.filter(x => x !== null).sort((x, y) => x - y); return v.length ? (v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : null; };
+    const rsCh = {}, held = heldSectors();
+    for (const r of rows) {
+      const hs = (S.data.items || []).filter(it => P(it).sectorKey === r.sector && liquidOk(it)).map(rsHist).filter(h => h && h.length >= 5 && num(h[h.length - 1]) !== null && num(h[h.length - 5]) !== null);
+      rsCh[r.sector] = hs.length >= 5 ? Math.round(med(hs.map(h => num(h[h.length - 1]))) - med(hs.map(h => num(h[h.length - 5])))) : null;
+    }
+    const ranked = rows.filter(r => rsCh[r.sector] !== null).sort((a, b) => rsCh[b.sector] - rsCh[a.sector]);
+    const up = ranked.filter(r => rsCh[r.sector] >= 3).slice(0, 3), dn = ranked.filter(r => rsCh[r.sector] <= -3).slice(-3).reverse();
+    const nm = l => l.map(r => `<b>${esc(r.sector)}</b> ${rsCh[r.sector] > 0 ? '+' : '−'}${Math.abs(rsCh[r.sector])}`).join(', ');
+    const board = ranked.length ? `<div class="sboard">${up.length ? `<p><span class="tag good">RS rising</span> ${nm(up)}</p>` : ''}${dn.length ? `<p><span class="tag bad">RS falling</span> ${nm(dn)}</p>` : ''}${!up.length && !dn.length ? '<p class="meta">No sector moved 3 or more RS points in 4 weeks.</p>' : ''}${held.size ? `<p class="meta">You hold: ${[...held].map(([sec, l]) => `${esc(sec)} (${l.map(esc).join(', ')})`).join(' · ')}. Your rule allows one trade per sector.</p>` : ''}</div>` : '';
     return `<h2 class="day">Sector rotation</h2>
-      <p class="note"><b>Tap a sector to see its stocks.</b> Median move of the liquid stocks in each sector. Money moving in shows as green spreading from 3 months to 1 week. RS is the sector's median RS rating (1-99). Display only.</p>
-      <div class="tscroll"><table class="sectbl heatmap"><thead><tr><th>Sector</th><th class="r">RS</th><th class="r">1 week</th><th class="r">1 month</th><th class="r">3 months</th></tr></thead><tbody>
-      ${rows.map(r => `<tr class="hrow" role="button" tabindex="0" data-hsector="${esc(r.sector)}" aria-expanded="${S.open.has('heat:' + r.sector)}"><td><span class="chev-s" aria-hidden="true">${S.open.has('heat:' + r.sector) ? '▾' : '▸'}</span> ${esc(r.sector)} <span class="meta">(${r.n})</span></td><td class="r n" style="${rsShade(r.rs)}">${num(r.rs) === null ? '—' : Math.round(r.rs)}</td>${['w1', 'm1', 'm3'].map(k => `<td class="r n" style="${shade(r[k])}">${pct(r[k])}</td>`).join('')}</tr>${S.open.has('heat:' + r.sector) ? `<tr class="sdetail"><td colspan="5">${sectorStocks(r.sector, S.open.has('secall:' + r.sector))}</td></tr>` : ''}`).join('')}
+      <p class="note"><b>Tap a sector to see its stocks.</b> Median move of the liquid stocks in each sector. Money moving in shows as green spreading from 3 months to 1 week. RS is the sector's median RS rating (1-99); RS 4w is how much that median rank changed in 4 weeks. Display only.</p>${board}
+      <div class="tscroll"><table class="sectbl heatmap"><thead><tr><th>Sector</th><th class="r">RS</th><th class="r">RS 4w</th><th class="r">1 week</th><th class="r">1 month</th><th class="r">3 months</th></tr></thead><tbody>
+      ${rows.map(r => { const ch = rsCh[r.sector], hh = held.get(r.sector);
+        return `<tr class="hrow" role="button" tabindex="0" data-hsector="${esc(r.sector)}" aria-expanded="${S.open.has('heat:' + r.sector)}"><td><span class="chev-s" aria-hidden="true">${S.open.has('heat:' + r.sector) ? '▾' : '▸'}</span> ${esc(r.sector)} <span class="meta">(${r.n})</span>${hh ? ` <span class="tag held" title="You hold ${esc(hh.join(', '))}">held</span>` : ''}</td><td class="r n" style="${rsShade(r.rs)}">${num(r.rs) === null ? '—' : Math.round(r.rs)}</td><td class="r n"><b class="${ch > 0 ? 'up' : ch < 0 ? 'down' : ''}">${ch === null ? '—' : `${ch > 0 ? '▲' : ch < 0 ? '▼' : ''}${Math.abs(ch)}`}</b></td>${['w1', 'm1', 'm3'].map(k => `<td class="r n" style="${shade(r[k])}">${pct(r[k])}</td>`).join('')}</tr>${S.open.has('heat:' + r.sector) ? `<tr class="sdetail"><td colspan="6">${sectorStocks(r.sector, S.open.has('secall:' + r.sector))}</td></tr>` : ''}`; }).join('')}
       </tbody></table></div>`;
   }
   // 2.9.102 (owner, 4 Dec: "he knows which sector is moving ... we lag behind"): industries by their stocks' median move
@@ -2190,7 +2272,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.146';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.147';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';
@@ -2336,6 +2418,7 @@
     const fresh = S.lastTab !== S.tab; S.lastTab = S.tab;
     $('view').classList.toggle('enter', fresh);
     $('view').innerHTML = { today: viewToday, record: viewRecord, news: viewNews, drivers: viewDrivers, screen: viewScreen, setups: viewSetups, radar: viewRadar, trades: viewTrades, darvas: viewDarvas, intraday: viewIntraday, watch: viewWatch, sectors: viewSectors, score: viewScore, health: viewHealth }[S.tab]();
+    if (S.data.positions && S.data.positions.length) $('view').insertAdjacentHTML('afterbegin', actionStrip());   // 2.9.147
     foldNotes($('view'));
     if (S.hashTarget) { const el = document.getElementById(S.hashTarget); if (el) { el.scrollIntoView({ block: 'start' }); S.hashTarget = null; } }
   }
@@ -2365,6 +2448,7 @@
   ['cap', 'risk', 'pcap'].forEach(id => $(id).addEventListener('change', e => { store.set(id, num(e.target.value)); render(); }));
   $('view').addEventListener('click', e => {
     const dg = e.target.closest('[data-go]'); if (dg) { e.preventDefault(); go(dg.dataset.go); return; }      // 2.9.114
+    const bc = e.target.closest('[data-act="big-chart"]'); if (bc) { e.preventDefault(); e.stopPropagation(); openBig(bc.dataset.sym, bc.dataset.ov); return; }   // 2.9.147
     const sg = e.target.closest('[data-seg]'); if (sg) { store.set('seg.' + sg.dataset.seg, sg.dataset.v); render(); window.scrollTo(0, Math.min(window.scrollY, $('view').offsetTop)); return; }   // 2.9.139
     const rf = e.target.closest('[data-act="refresh-now"]');                // 2.9.116: skips every cache
     if (rf) { rf.disabled = true; rf.textContent = 'Refreshing…'; loadFresh(false, true); pullLive(false, true).finally(() => render()); return; }
@@ -2435,7 +2519,7 @@
       if (again) window.scrollBy(0, again.getBoundingClientRect().top - top);
     }
   });
-  $('view').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && (e.target.classList.contains('row') || e.target.classList.contains('srow') || e.target.classList.contains('hrow') || e.target.classList.contains('secstk-row') || e.target.dataset.act === 'open-stock')) { e.preventDefault(); e.target.click(); } });
+  $('view').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && (e.target.classList.contains('row') || e.target.classList.contains('srow') || e.target.classList.contains('hrow') || e.target.classList.contains('secstk-row') || e.target.dataset.act === 'open-stock' || e.target.dataset.act === 'big-chart')) { e.preventDefault(); e.target.click(); } });
   const applyTheme = t => { if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; const dk = (t || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark'; $('theme').textContent = dk ? '☀' : '☾'; $('theme').title = dk ? 'Light mode' : 'Dark mode'; $('theme').setAttribute('aria-label', $('theme').title); };   // 2.9.140: icon
   $('theme').addEventListener('click', () => { const cur = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); const next = cur === 'dark' ? 'light' : 'dark'; store.set('theme', next); applyTheme(next); });
 

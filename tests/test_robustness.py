@@ -7433,5 +7433,66 @@ class TradeChartTests(unittest.TestCase):
 
     def test_plain_chart_unchanged_without_override(self):
         s = self.js()
-        self.assertIn("function chart(it, h = 120, ov = null)", s)
+        self.assertIn("function chart(it, h = 120, ov = null, big = false)", s)
         self.assertIn("const plan = ov || P(it).plan || {};", s)
+
+
+class ChartActionSectorTests(unittest.TestCase):
+    """2.9.147 (owner, 13 Dec: "All three"): full-size chart with 10/20/50 EMA, the "Needs a look" strip and line
+    distances, and the sector board (RS 4w, sectors held). Display only."""
+
+    def js(self):
+        return (Path(__file__).resolve().parent.parent / "intelligence.js").read_text()
+
+    def test_chart_seed_rebuilds_exact_emas(self):
+        import pandas as pd
+        import pead_plus as pp
+        n = 140
+        closes = [100 + (i % 9) * 1.7 + i * 0.3 for i in range(n)]
+        f = pd.DataFrame({"Date": pd.bdate_range("2026-05-04", periods=n), "Open": closes, "High": [c + 1 for c in closes],
+                          "Low": [c - 1 for c in closes], "Close": closes, "Volume": [1000] * n})
+        cf = pp._clean(f)
+        ch = pp._chart(cf, None)
+        self.assertEqual(set(ch["emaSeed"]), {"10", "20", "50"})
+        for span in (10, 20, 50):
+            a, e = 2 / (span + 1), ch["emaSeed"][str(span)]
+            for c in ch["close"][1:]:
+                e = a * c + (1 - a) * e
+            want = cf["Close"].ewm(span=span, adjust=False).mean().iloc[-1]
+            self.assertAlmostEqual(e, want, delta=0.05)
+
+    def test_short_history_still_seeds(self):
+        import pandas as pd
+        import pead_plus as pp
+        f = pd.DataFrame({"Date": pd.bdate_range("2026-08-03", periods=30), "Open": [10.0] * 30, "High": [10.5] * 30,
+                          "Low": [9.5] * 30, "Close": [10.0] * 30, "Volume": [1000] * 30})
+        ch = pp._chart(pp._clean(f), None)
+        self.assertEqual(ch["emaSeed"]["50"], 10.0)
+
+    def test_small_chart_opens_big_chart(self):
+        s = self.js()
+        self.assertIn('data-act="big-chart"', s)
+        self.assertIn("function openBig(sym, ovRaw)", s)
+        self.assertIn("openBig(bc.dataset.sym, bc.dataset.ov)", s)
+        big = s[s.index("function chart(it, h = 120, ov = null, big = false)"):s.index("function openBig(")]
+        self.assertIn("emaLine(closes, n, (c.emaSeed || {})[n])", big)
+
+    def test_action_strip_and_gaps(self):
+        s = self.js()
+        self.assertIn("function lineGaps(p)", s)
+        self.assertIn("actionStrip()", s[s.index("function render()"):s.index("function go(tab")])
+        self.assertEqual(s.count("gapText(lineGaps(p))"), 2)        # My trades and Today
+        strip = s[s.index("function actionStrip()"):s.index("function tradeAction(p)")]
+        self.assertIn("['today', 'trades'].includes(S.tab)", strip)
+
+    def test_sector_board(self):
+        s = self.js()
+        heat = s[s.index("function heatMap()"):s.index("function industryMovers()")]
+        self.assertIn("RS 4w", heat)
+        self.assertIn("heldSectors()", heat)
+        self.assertIn('class="sboard"', heat)
+
+    def test_trade_card_shows_rs_history(self):
+        s = self.js()
+        view = s[s.index("function viewTrades()"):s.index("function signalOf(")]
+        self.assertIn("trendBlock(it)", view)

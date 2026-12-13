@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.146"
+MODULE_VERSION = "2.9.147"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -137,10 +137,14 @@ def _chart(f, reaction_idx: int | None, points: int = 75) -> dict[str, Any]:
     vol = tail["Volume"].tolist() if "Volume" in tail else []
     vols = [int(v) if v is not None and v == v else None for v in vol]      # 2.9.23: volume bars
     d0 = tail["Date"].iloc[0].date()
+    # 2.9.147 (owner, 13 Dec: "All three", the bigger chart): each EMA's value on the first chart session, so the
+    # page can draw exact 10/20/50 EMA lines from the 75 closes (EMA_t = a*close_t + (1-a)*EMA_t-1). Display only.
+    first = len(f) - len(tail)
+    seed = {str(n): _r2(f["Close"].ewm(span=n, adjust=False).mean().iloc[first]) for n in (10, 20, 50)}
     # 2.9.62: day offsets from "from", so a session can be matched to its date (backtest)
     days = [(d.date() - d0).days for d in tail["Date"].tolist()]
     return {"from": d0.isoformat(), "to": tail["Date"].iloc[-1].date().isoformat(),
-            "close": closes, "ema21": ema21, "reactionIndex": marker, "volume": vols, "days": days}
+            "close": closes, "ema21": ema21, "reactionIndex": marker, "volume": vols, "days": days, "emaSeed": seed}
 
 
 def strong_hands(f, ri: int, pre_close: Any) -> dict[str, Any] | None:

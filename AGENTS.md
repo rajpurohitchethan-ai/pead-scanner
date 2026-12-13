@@ -1091,3 +1091,11 @@ Sizing, one account 2019-26 (CAGR / worst fall / 2024-26): Darvas RS 85+ only: n
 - Darvas watch cards get a "Chart" toggle (buy zone top and stop when the zone is valid).
 - `chart(it, h, ov)`: `ov` replaces the screener plan's lines; without it the chart is unchanged.
 - Test: TradeChartTests.
+
+## 2.9.147 — Full-size chart, "Needs a look" strip, sector board, RS history on My trades (owner, 13 Dec 2026: "All three"); display only, no rule changed
+- Tap any small chart (`data-act="big-chart"`) to open it full width (`openBig`): close, 10/20/50 EMA lines, level prices on the right, dates under it, and the TradingView chart. The engine's `_chart` now stores `emaSeed` (each EMA's value on the first chart session), so the page rebuilds exact EMAs from the 75 closes; charts built before 2.9.147 start each EMA after n closes until the next run.
+- `lineGaps(p)` / `gapText`: % above the line that sells (stop, Darvas trail, half or rest line, the same lines as `tradeAction`) and % to the next target (+1R, +3R, Darvas +2R half), shown on the Today and My trades rows.
+- `actionStrip()`: on every tab except Today and My trades, a "Needs a look" strip lists only trades whose `tradeAction` is bad/warn, under 3% above their selling line, or under 1.5% from their target. Nothing shows when all trades are calm.
+- Sector rotation (`heatMap`): RS 4w column (median weekly RS rank of the sector's liquid stocks now minus 4 weeks ago, needs 5+ stocks with history), an RS rising / RS falling board (moves of 3+), and a "held" tag plus a "You hold" line from `heldSectors()`.
+- My trades cards show the EMA-distance chips and RS history (`trendBlock`) from the stock's item.
+- Tests: ChartActionSectorTests.
