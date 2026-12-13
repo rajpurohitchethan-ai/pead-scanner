@@ -2160,7 +2160,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.143';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.144';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';
