@@ -719,6 +719,18 @@ class PositionTrackerTests(unittest.TestCase):
                 "plus": {"price": {"ema10": e10, "ema20": e20, "ema21": 1242.8, "ema63": 1257.66, "last_session": "2026-10-20"},
                          "live": {"price": live, "at": "x"} if live else {}}}
 
+    def test_broker_average_moves_pnl_not_r(self):
+        """2.9.145: after an add, avgPrice (broker average) drives P&L %; R, stops and targets stay on entryPrice."""
+        import pead_plus as pp
+        base, _ = pp.position_view(self.POS, self.item(1326.0, live=1351.9), None, date(2026, 10, 14))
+        v, _ = pp.position_view(dict(self.POS, avgPrice=1320.0), self.item(1326.0, live=1351.9), None, date(2026, 10, 14))
+        self.assertEqual(v["avgPrice"], 1320.0)
+        self.assertAlmostEqual(v["pnlPct"], 2.42, places=2)
+        self.assertAlmostEqual(base["pnlPct"], 1.51, places=2)
+        for k in ("rNow", "oneR", "swingStop", "initialStop", "entryPrice"):
+            self.assertEqual(v[k], base[k])
+        self.assertIsNone(base["avgPrice"])
+
     def test_hold_then_cost_then_ten_and_twenty_ema(self):
         """2.9.48, the owner's rule: stop until +1R, then cost; half out on a
         close below the 10 EMA, the rest on a close below the 20 EMA."""

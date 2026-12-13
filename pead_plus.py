@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.144"
+MODULE_VERSION = "2.9.145"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -2095,6 +2095,7 @@ def position_view(pos: dict[str, Any], item: dict[str, Any] | None, state: dict[
     view: dict[str, Any] = {"symbol": pos.get("symbol"), "entryDate": pos.get("entryDate"), "entryPrice": entry,
                             "setup": pos.get("setup"), "initialStop": stop0, "resultDayLow": low,
                             "signalPrice": _num(pos.get("signalPrice")), "entryKind": pos.get("entryKind"),   # 2.9.125 fill vs signal
+                            "avgPrice": _num(pos.get("avgPrice")),   # 2.9.145 broker average (adds): P&L only, R stays on entryPrice
                             "last": last, "lastClose": close, "live": bool(live.get("price")), "at": live.get("at"),
                             "ema21": _num(px.get("ema21")), "ema63": _num(px.get("ema63")), "status": "NO_DATA",
                             "note": "Waiting for prices."}
@@ -2150,7 +2151,7 @@ def position_view(pos: dict[str, Any], item: dict[str, Any] | None, state: dict[
                  "threeR": _r2(three_r), "threeRHit": three_r_hit, "wideTrail": wide,
                  "halfLine": fast_name if one_r_hit else None,
                  "restLine": (slow_name if slow is not None and rest == slow else "cost") if one_r_hit else "stop",
-                 "rNow": _r2(r_now), "pnlPct": _r2(_pct(last, entry)) if last is not None else None,
+                 "rNow": _r2(r_now), "pnlPct": _r2(_pct(last, _num(pos.get("avgPrice")) or entry)) if last is not None else None,
                  "peakClose": _r2(_num(st.get("peakClose"))), "oneRHit": one_r_hit,
                  "halfHitAt": st.get("halfHitAt") if half_hit and not pos.get("partialExits") else None})
     view["strategy"] = str(pos.get("strategy") or "PEAD").upper()

@@ -909,15 +909,15 @@
       for (const x of p.partialExits || []) {
         const sq = n && num(x.fraction) ? Math.round(n * num(x.fraction)) : null;
         if (sq) soldQty += sq;
-        const gross = sq ? (num(x.price) - num(p.entryPrice)) * sq : null;
-        const cost = sq ? orderCost(num(p.entryPrice) * sq, 'buy') + orderCost(num(x.price) * sq, 'sell') : null;
+        const gross = sq ? (num(x.price) - (num(p.avgPrice) ?? num(p.entryPrice))) * sq : null;
+        const cost = sq ? orderCost((num(p.avgPrice) ?? num(p.entryPrice)) * sq, 'buy') + orderCost(num(x.price) * sq, 'sell') : null;
         rows.push({ symbol: p.symbol, status: `Part sold (${Math.round(num(x.fraction) * 100)}%)`, entryDate: p.entryDate, entryPrice: p.entryPrice, stop: p.initialStop,
           exitDate: x.date, exitPrice: x.price, r: num(p.riskPerShare) ? (num(x.price) - num(p.entryPrice)) / num(p.riskPerShare) : null,
-          pnlPct: (num(x.price) / num(p.entryPrice) - 1) * 100, qty: sq, gross, cost, net: gross !== null ? gross - cost : null, note: x.note || '' });
+          pnlPct: (num(x.price) / (num(p.avgPrice) ?? num(p.entryPrice)) - 1) * 100, qty: sq, gross, cost, net: gross !== null ? gross - cost : null, note: x.note || '' });
       }
-      const left = n ? n - soldQty : null, gross = left && num(p.last) !== null ? (num(p.last) - num(p.entryPrice)) * left : null;
+      const left = n ? n - soldQty : null, gross = left && num(p.last) !== null ? (num(p.last) - (num(p.avgPrice) ?? num(p.entryPrice))) * left : null;
       rows.push({ symbol: p.symbol, status: 'Open', entryDate: p.entryDate, entryPrice: p.entryPrice, stop: p.initialStop, exitDate: '', exitPrice: p.last,
-        r: p.rNow, pnlPct: p.pnlPct, qty: left, gross, cost: left ? orderCost(num(p.entryPrice) * left, 'buy') : null, net: null, note: 'Open: price is the latest' });
+        r: p.rNow, pnlPct: p.pnlPct, qty: left, gross, cost: left ? orderCost((num(p.avgPrice) ?? num(p.entryPrice)) * left, 'buy') : null, net: null, note: 'Open: price is the latest' });
     }
     return rows;
   }
@@ -1450,10 +1450,10 @@
         const st = POS[p.status] || [p.status, ''];
         let qty = null; try { qty = num(localStorage.getItem('qty:' + p.symbol)); } catch (e) { /* storage blocked */ }
         const money = v => v === null ? '—' : `${v >= 0 ? '+' : '−'}₹${Math.abs(Math.round(v)).toLocaleString('en-IN')}`;
-        const pnl = qty && num(p.last) !== null ? (p.last - p.entryPrice) * qty : null;
-        const atRisk = qty && num(p.swingStop) !== null ? (p.swingStop - p.entryPrice) * qty : null;
+        const pnl = qty && num(p.last) !== null ? (p.last - costOf(p)) * qty : null;
+        const atRisk = qty && num(p.swingStop) !== null ? (p.swingStop - costOf(p)) * qty : null;
         const lv = (l, v, k = '') => `<div class="lv ${k}"><span>${l}</span><b>${v}</b></div>`;
-        return `<article class="card" id="t-${esc(p.symbol)}"><div class="head"><div><h2 class="sym">${esc(p.symbol)}${p.strategy === 'DARVAS' ? ' <span class="tag">Darvas</span>' : ''}</h2><div class="co">Bought ${dt(p.entryDate)} at ${inr(p.entryPrice)}</div></div>
+        return `<article class="card" id="t-${esc(p.symbol)}"><div class="head"><div><h2 class="sym">${esc(p.symbol)}${p.strategy === 'DARVAS' ? ' <span class="tag">Darvas</span>' : ''}</h2><div class="co">Bought ${dt(p.entryDate)} at ${inr(p.entryPrice)}${num(p.avgPrice) !== null && num(p.avgPrice) !== num(p.entryPrice) ? ` · your average ${inr(p.avgPrice)}` : ''}</div></div>
           <div class="score"><div class="v ${cls(p.pnlPct)}">${pct(p.pnlPct)}</div><div class="l">${num(p.rNow) !== null ? num(p.rNow).toFixed(2) + 'R' : ''}</div></div></div>
           <div class="tags"><span class="tag ${st[1]}">${esc(st[0])}</span>${p.timeStop ? `<span class="tag watch" title="Advisory: ${p.sessionsHeld} sessions without reaching +1R. Not a sell signal.">Time stop: ${p.sessionsHeld} sessions</span>` : (num(p.sessionsHeld) !== null ? `<span class="tag">${p.sessionsHeld} sessions held</span>` : '')}</div>
           ${survLine(p.surveillance)}${nextResultLine(p.nextResult)}
@@ -1496,14 +1496,15 @@
   const qtyOf = sym => { try { return num(localStorage.getItem('qty:' + sym)); } catch (e) { return null; } };
   const stopNow = p => p.strategy === 'DARVAS' ? (num(p.trailStop) ?? num(p.swingStop) ?? num(p.initialStop))
     : p.oneRHit ? (num(p.restStop) ?? num(p.entryPrice)) : (num(p.swingStop) ?? num(p.initialStop));
+  const costOf = p => num(p.avgPrice) ?? num(p.entryPrice);   // 2.9.145 broker average after adds; R stays on entryPrice
   function riskNow(list) {
     const o = { lose: 0, end: 0, used: 0, n: 0, rAt: 0, rN: 0, missing: [] };
     for (const p of list) {
-      const s = stopNow(p), l = num(p.last), e = num(p.entryPrice), s0 = num(p.initialStop), q = qtyOf(p.symbol);
+      const s = stopNow(p), l = num(p.last), e = num(p.entryPrice), s0 = num(p.initialStop), q = qtyOf(p.symbol), c = costOf(p);
       if (s !== null && l !== null && e !== null && s0 !== null && e > s0) { o.rAt += Math.max(0, l - s) / (e - s0); o.rN += 1; }
       if (!q) { o.missing.push(p.symbol); continue; }
       if (s === null || l === null || e === null) continue;
-      o.n += 1; o.used += q * l; o.lose += Math.max(0, l - s) * q; o.end += (s - e) * q;
+      o.n += 1; o.used += q * l; o.lose += Math.max(0, l - s) * q; o.end += (s - c) * q;
     }
     return o;
   }
@@ -1628,7 +1629,7 @@
     let h = '';
     if (sc && (sc.rows || []).length) {
       h += `<section class="card gm"><h3>Live vs backtest <span class="meta">${sc.closed} closed trade${sc.closed === 1 ? '' : 's'}${num(sc.avgR) !== null ? ` · ${R(sc.avgR)} a trade` : ''}</span></h3>
-        <div class="tscroll"><table class="sectbl"><thead><tr><th>Setup</th><th class="r">Closed</th><th class="r">Win rate</th><th class="r">Live / trade</th><th class="r">Backtest 2024-26</th><th class="r">Open now</th></tr></thead><tbody>
+        <div class="tscroll"><table class="sectbl rvtbl"><thead><tr><th>Setup</th><th class="r">Closed</th><th class="r">Win rate</th><th class="r">Live / trade</th><th class="r">Backtest 2024-26</th><th class="r">Open now</th></tr></thead><tbody>
         ${sc.rows.map(r => `<tr><td>${esc(r.label)}${r.closed && !r.enough ? '<div class="meta">too few to judge</div>' : ''}</td><td class="r n">${r.closed}</td>
           <td class="r n">${num(r.winRate) !== null ? Math.round(r.winRate) + '%' : '—'}</td>
           <td class="r n ${cls(r.avgR)}">${R(r.avgR)}${num(r.vsBacktestR) !== null ? `<div class="meta ${cls(r.vsBacktestR)}">${R(r.vsBacktestR)} vs test</div>` : ''}</td>
@@ -1642,7 +1643,7 @@
         <td class="r n ${num(r.pct) > 0 ? 'down' : 'up'}">${pct(r.pct, 2)}${num(r.r) !== null ? `<div class="meta">${num(r.r).toFixed(2)}R of the risk</div>` : ''}</td></tr>`).join('');
       const miss = (sl.missing || []).map(m => m.symbol);
       h += `<section class="card gm"><h3>Slippage: your fill vs the signal <span class="meta">${sl.trades} trade${sl.trades === 1 ? '' : 's'}${num(sl.avgPct) !== null ? ` · avg ${pct(sl.avgPct, 2)}` : ''}${num(sl.avgR) !== null ? ` · ${num(sl.avgR).toFixed(2)}R` : ''}</span></h3>
-        ${rows ? `<div class="tscroll"><table class="sectbl"><thead><tr><th>Trade</th><th class="r">Signal</th><th class="r">Fill</th><th class="r">Paid more</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
+        ${rows ? `<div class="tscroll"><table class="sectbl rvtbl"><thead><tr><th>Trade</th><th class="r">Signal</th><th class="r">Fill</th><th class="r">Paid more</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
         <p class="meta">Positive = you paid more than the price the rule saw. ${esc(sl.note)}${miss.length ? ` No signal price for ${miss.length} trade${miss.length === 1 ? '' : 's'} (${esc(miss.join(', '))}): tell Claude the price the alert or the board showed and it goes in.` : ''}</p></section>`;
     }
     if (nm) {
@@ -1652,14 +1653,14 @@
         <td class="r n">${aft(r.after, '5')}</td><td class="r n">${aft(r.after, '10')}</td><td class="r n">${aft(r.after, '20')}</td></tr>`).join('');
       h += `<section class="card gm"><h3>Near misses <span class="meta">${nm.logged} logged${nm.since ? ` since ${dt(nm.since)}` : ''}</span></h3>
         ${by ? `<div class="heat-sec">${by}</div>` : ''}
-        ${rows ? `<div class="tscroll"><table class="sectbl"><thead><tr><th>Stock</th><th>Missed by</th><th class="r">5 days</th><th class="r">10 days</th><th class="r">20 days</th></tr></thead><tbody>${rows}</tbody></table></div>`
+        ${rows ? `<div class="tscroll"><table class="sectbl rvtbl"><thead><tr><th>Stock</th><th>Missed by</th><th class="r">5 days</th><th class="r">10 days</th><th class="r">20 days</th></tr></thead><tbody>${rows}</tbody></table></div>`
           : '<p class="meta">Nothing logged yet. Each close, a stock that passed every buy rule of a setup but one, and missed that one by a little, is logged here.</p>'}
         <p class="meta">Logged at the official close, never bought or alerted. In February this shows whether a loosened rule would have helped or hurt.</p></section>`;
     }
     if (fu && (fu.groups || []).length) {
       const cell = d => !d || !d.n ? '<span class="meta">—</span>' : `<span class="${cls(d.vsMarketPct)}">${pct(d.vsMarketPct)}</span><div class="meta">${pct(d.avgPct)} · ${d.n} name${d.n === 1 ? '' : 's'}${num(d.beatPct) !== null ? ` · ${Math.round(d.beatPct)}% beat` : ''}</div>`;
       h += `<section class="card gm"><h3>Did the logged names beat the market? <span class="meta">vs NIFTY 500</span></h3>
-        <div class="tscroll"><table class="sectbl"><thead><tr><th>Logged as</th><th class="r">After 5</th><th class="r">After 10</th><th class="r">After 20 sessions</th></tr></thead><tbody>
+        <div class="tscroll"><table class="sectbl rvtbl"><thead><tr><th>Logged as</th><th class="r">After 5</th><th class="r">After 10</th><th class="r">After 20 sessions</th></tr></thead><tbody>
         ${fu.groups.map(g => `<tr><td>${esc(g.label)}<div class="meta">${g.logged} logged${g.since ? ` since ${dt(g.since)}` : ''}</div></td><td class="r n">${cell(g.d5)}</td><td class="r n">${cell(g.d10)}</td><td class="r n">${cell(g.d20)}</td></tr>`).join('')}
         </tbody></table></div><p class="meta">Big figure: average return minus NIFTY 500's over the same sessions. ${esc(fu.note)}</p></section>`;
     }
@@ -2160,7 +2161,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.144';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.145';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';
@@ -2454,7 +2455,8 @@
       const q = lv.prices[p.symbol]; if (!q || num(q[0]) === null) continue;
       const e = num(p.entryPrice), r = num(p.riskPerShare);
       p.last = num(q[0]); p.live = true; p.at = at;
-      if (e) p.pnlPct = (p.last / e - 1) * 100;
+      const c = num(p.avgPrice) ?? e;
+      if (c) p.pnlPct = (p.last / c - 1) * 100;
       if (e && r) p.rNow = (p.last - e) / r;
       changed = true;
     }

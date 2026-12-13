@@ -1078,3 +1078,10 @@ Sizing, one account 2019-26 (CAGR / worst fall / 2024-26): Darvas RS 85+ only: n
 
 ## 2.9.144 — RS history filled tonight (13 Dec 2026); no rule changed
 - `EOD_REPLAY_REV` 2.9.107 -> 2.9.144: the end-of-day replay skips a stock already tried for the current file, so on 2.9.142 only 501 of ~5,200 stocks got `rs_scores`. The new rev rebuilds every stock's price features once (same data, ~9 minutes spread over about two runs), after which `plus.rsHist` appears. Nothing else changes.
+
+## 2.9.145 — Broker average for P&L after an add (owner, 13 Dec 2026: broker screen for JYOTICNC, average 1,174.90); display only, no rule changed
+- positions.json may carry `avgPrice` (the broker's average after adds; a price, never a quantity). `pead_plus.position_view` publishes it and computes `pnlPct` from it when present. `rNow`, the stop, +1R / +2R / +3R, the half target and the trail stay on `entryPrice` (the rule entry), as the owner set for adds on 10 Dec.
+- Page: the card reads "Bought <date> at <entry> · your average <avg>"; rupee P&L, money at risk, "if every stop hits", the live 3 pm refresh of P&L % and the trade journal's gross P&L and buy charges use `avgPrice` when set. Slippage (fill vs signal) still uses `entryPrice`.
+- JYOTICNC: `avgPrice` 1174.9.
+- Feb review tables get class `rvtbl` so the first column no longer breaks words at phone width.
+- Test: PositionTrackerTests.test_broker_average_moves_pnl_not_r.
