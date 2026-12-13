@@ -97,16 +97,26 @@
   };
 
   // ---------- chart: price + 21 EMA + reaction marker + plan levels ----------
-  function chart(it, h = 120) {
+  // 2.9.146 (owner, 13 Dec: "why can't I see chart"): `ov` draws a trade's own lines (entry, stop now, target,
+  // the buy day) in place of the screener plan, for My trades and the Darvas watch list. Display only.
+  function chart(it, h = 120, ov = null) {
     const c = P(it).chart;
     const closes = (c?.close || []).map(num);
     if (closes.filter(v => v !== null).length < 5) return '<p class="meta">Price chart pending.</p>';
-    const plan = P(it).plan || {};
+    const plan = ov || P(it).plan || {};
+    const tgt = ov ? num(ov.tgt) : null;
+    let bi = null;
+    if (ov && ov.mark && c.from && Array.isArray(c.days)) {
+      const d0 = new Date(String(c.from).slice(0, 10) + 'T00:00:00'), dm = new Date(String(ov.mark).slice(0, 10) + 'T00:00:00');
+      const off = Math.round((dm - d0) / 864e5);
+      const k = c.days.findIndex(d => num(d) >= off);
+      bi = k >= 0 ? k : null;
+    }
     const vols = (c.volume || []).map(num);
     const VB = vols.filter(v => v).length >= 5 ? 22 : 0;     // 2.9.23: volume strip under the price
     const W = 340, H = h + VB, pad = 6;
     const ema = (c.ema21 || []).map(num);
-    const levels = [num(plan.entry), num(plan.sl)].filter(v => v !== null);
+    const levels = [num(plan.entry), num(plan.sl), tgt].filter(v => v !== null);
     const all = closes.concat(ema).concat(levels).filter(v => v !== null);
     let lo = Math.min(...all), hi = Math.max(...all);
     if (hi === lo) { hi += 1; lo -= 1; }
@@ -131,7 +141,9 @@
       const y1 = ys(plan.entry), y2 = ys(plan.sl);
       svg += `<rect x="0" y="${Math.min(y1, y2).toFixed(1)}" width="${W}" height="${Math.abs(y2 - y1).toFixed(1)}" fill="var(--loss)" opacity=".07"/>`;
     }
-    const ri = num(c.reactionIndex);
+    const ri = ov ? null : num(c.reactionIndex);
+    if (bi !== null) svg += `<line x1="${xs(bi)}" x2="${xs(bi)}" y1="0" y2="${H}" stroke="var(--gain)" stroke-width="1.5" stroke-dasharray="3 3"/>`;
+    if (tgt !== null) svg += `<line x1="0" x2="${W}" y1="${ys(tgt).toFixed(1)}" y2="${ys(tgt).toFixed(1)}" stroke="var(--gain)" stroke-width="1.4" stroke-dasharray="5 3"/>`;
     if (ri !== null && ri >= 0 && ri < closes.length) svg += `<line x1="${xs(ri)}" x2="${xs(ri)}" y1="0" y2="${H}" stroke="var(--watch)" stroke-width="1.5" stroke-dasharray="3 3"/>`;
     svg += `<polyline points="${path(ema)}" fill="none" stroke="var(--ema)" stroke-width="1.4" stroke-dasharray="4 3"/>`;
     svg += `<polyline points="${path(closes)}" fill="none" stroke="var(--price)" stroke-width="1.8" stroke-linejoin="round"/>`;
@@ -140,10 +152,20 @@
     const li = closes.length - 1;
     if (closes[li] !== null) svg += `<circle cx="${xs(li)}" cy="${ys(closes[li])}" r="3.2" fill="var(--price)"/>`;
     svg += '</svg>';
-    const legend = `<div class="legend"><span><i></i>Close</span><span><i class="lm"></i>21 EMA</span>${ri !== null ? '<span><i style="background:var(--watch)"></i>Result day</span>' : ''}${num(plan.entry) !== null ? '<span><i class="le"></i>Entry</span>' : ''}${num(plan.sl) !== null ? '<span><i class="ls"></i>Stop</span>' : ''}${VB ? '<span><i style="background:var(--act)"></i>Volume ≥2x avg</span>' : ''}</div>`;
+    const legend = `<div class="legend"><span><i></i>Close</span><span><i class="lm"></i>21 EMA</span>${ri !== null ? '<span><i style="background:var(--watch)"></i>Result day</span>' : ''}${bi !== null ? '<span><i style="background:var(--gain)"></i>Bought</span>' : ''}${num(plan.entry) !== null ? `<span><i class="le"></i>${esc((ov && ov.entryLabel) || 'Entry')}</span>` : ''}${num(plan.sl) !== null ? `<span><i class="ls"></i>${esc((ov && ov.slLabel) || 'Stop')}</span>` : ''}${tgt !== null ? `<span><i style="background:var(--gain)"></i>${esc(ov.tgtLabel || 'Target')}</span>` : ''}${VB ? '<span><i style="background:var(--act)"></i>Volume ≥2x avg</span>' : ''}</div>`;
     return svg + legend;
   }
 
+  // 2.9.146: the newest item for a symbol that has a price chart (page or page-more).
+  const chartItem = sym => (S.data.items || []).find(x => x.symbol === sym && (P(x).chart?.close || []).length >= 5) || null;
+  function tradeChart(p) {
+    const it = chartItem(p.symbol);
+    if (!it) return '<p class="meta">Price chart pending for this stock.</p>';
+    const dv = p.strategy === 'DARVAS', half = !dv || p.halfHit ? null : (num(p.halfTarget) ?? num(p.twoR));
+    const tgt = dv ? half : (p.oneRHit ? num(p.threeR) : num(p.oneR));
+    return `<div class="tchart">${chart(it, 110, { entry: num(p.entryPrice), sl: stopNow(p), tgt, mark: p.entryDate, entryLabel: 'Your entry', slLabel: 'Stop now',
+      tgtLabel: dv ? 'Sell half (+2R)' : p.oneRHit ? '+3R' : '+1R' })}${tvChart(it)}</div>`;
+  }
   // ---------- position size ----------
   function sizing(plan) {
     const e = num(plan.entry), s = num(plan.sl);
@@ -1459,7 +1481,7 @@
           ${survLine(p.surveillance)}${nextResultLine(p.nextResult)}
           <div class="meta">${priceState(!!p.live, p.at)} ${inr(p.last)}${p.live && num(p.lastClose) !== null ? ` · prev close ${inr(p.lastClose)} · <span class="${cls(dayPct(p.last, p.lastClose))}">day ${pct(dayPct(p.last, p.lastClose))}</span>` : ''}</div>
           <p class="plan-why">${esc(p.note || '')}</p>${(p.partialExits || []).map(x => `<p class="note"><b>Sold ${num(x.fraction) !== null ? Math.round(num(x.fraction) * 100) + '%' : 'part'}</b> on ${dt(x.date)} at ${inr(x.price)}.</p>`).join('')}
-          ${rBar(p)}<div class="levels">${lv(p.oneRHit ? `Sell half below (${esc(p.halfLine || '10 EMA')})` : 'Stop now', inr(p.oneRHit ? p.halfStop : p.swingStop), 's')}${lv(p.oneRHit ? `Sell rest below (${esc(p.restLine && p.restLine !== 'cost' ? p.restLine + ' / cost' : p.restLine === 'cost' ? 'cost' : '20 EMA / cost')})` : 'After +1R: stop at', inr(p.oneRHit ? p.restStop : p.entryPrice), 's')}
+          ${rBar(p)}${tradeChart(p)}<div class="levels">${lv(p.oneRHit ? `Sell half below (${esc(p.halfLine || '10 EMA')})` : 'Stop now', inr(p.oneRHit ? p.halfStop : p.swingStop), 's')}${lv(p.oneRHit ? `Sell rest below (${esc(p.restLine && p.restLine !== 'cost' ? p.restLine + ' / cost' : p.restLine === 'cost' ? 'cost' : '20 EMA / cost')})` : 'After +1R: stop at', inr(p.oneRHit ? p.restStop : p.entryPrice), 's')}
             ${lv(p.oneRHit ? '+1R reached' : '+1R (stop to cost)', inr(p.oneR), 'e')}${lv(p.threeRHit ? '+3R reached: wide trail' : '+3R (trail widens)', inr(p.threeR))}</div>
           <p class="qty">Risk at entry ${num(p.riskPct) !== null ? num(p.riskPct).toFixed(1) + '%' : '—'} (${inr(p.riskPerShare)} a share). Result-day low ${inr(p.resultDayLow)}. 10 EMA ${inr(p.ema10)}, 20 EMA ${inr(p.ema20)}${num(p.ema50) !== null ? `, 50 EMA ${inr(p.ema50)}` : ''}.</p>${stageLine(p.stage)}
           <div class="sizing"><label>Quantity <input type="number" min="0" step="1" inputmode="numeric" class="pos-qty" data-sym="${esc(p.symbol)}" value="${qty ?? ''}"></label>
@@ -1945,7 +1967,14 @@
         <span>Now</span><span><b class="n">${inr(x.p)}</b> <span class="meta">(${esc(x.when)}${chg !== null ? `, ${chg >= 0 ? '+' : ''}${chg.toFixed(1)}% today` : ''})</span> · ${x.dist !== null ? `${Math.abs(x.dist).toFixed(1)}% ${x.dist >= 0 ? 'above' : 'below'} the 10 EMA ${inr(x.e10)}` : ''}</span>
         ${z && z.ok ? `<span>Buy zone</span><span><b class="n">${inr(z.low)} – ${inr(z.high)}</b> at 3:15-3:25 pm · low must touch ${inr(z.touch)}</span>
         <span>Stop</span><span><b class="n">${inr(z.stop)}</b> <span class="meta">(risk up to ${num(z.riskPct).toFixed(1)}%)</span></span>` : ''}
-      </div>${dvFlags(r)}</div>`;
+      </div>${dvChart(r, z)}${dvFlags(r)}</div>`;
+  }
+  // 2.9.146: price chart on each Darvas watch card, with the buy zone top and the stop. Opens on tap.
+  function dvChart(r, z) {
+    const it = chartItem(r.symbol);
+    if (!it) return '';
+    const ok = z && z.ok;
+    return `<details class="dvc"><summary>Chart</summary>${chart(it, 100, { entry: ok ? num(z.high) : null, sl: ok ? num(z.stop) : null, mark: null, entryLabel: 'Buy zone top' })}</details>`;
   }
   const RS_NOTE = '<b>RS 90+</b> / <b>RS 85+</b> mark Darvas stocks with the strongest RS rating: in the 8-year test their Darvas signals made about 8 times more a trade (2024-26: +0.32R against +0.04R) and fell less. Look at these first; the others stay on the list.';
   // 2.9.132 (owner, 9 Dec: "sectors show 'Darvas 4%', 'PEAD': no sense; give pattern options"): every pattern says in
@@ -2161,7 +2190,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.145';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.146';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';

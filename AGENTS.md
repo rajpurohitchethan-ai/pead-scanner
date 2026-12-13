@@ -1085,3 +1085,9 @@ Sizing, one account 2019-26 (CAGR / worst fall / 2024-26): Darvas RS 85+ only: n
 - JYOTICNC: `avgPrice` 1174.9.
 - Feb review tables get class `rvtbl` so the first column no longer breaks words at phone width.
 - Test: PositionTrackerTests.test_broker_average_moves_pnl_not_r.
+
+## 2.9.146 — Price charts on My trades and the Darvas watch list (owner, 13 Dec 2026: "Why can't I see chart??"); display only, no rule changed
+- My trades cards had no chart (only the screener and stock cards drew one). Each open trade now shows the 75-session close + 21 EMA chart from the stock's own item (`chartItem`), with the trade's lines: "Your entry" (entryPrice), "Stop now" (`stopNow`), the next target (Darvas: half at +2R until sold; PEAD: +1R, then +3R) and a "Bought" marker on the entry date, plus the TradingView chart under it.
+- Darvas watch cards get a "Chart" toggle (buy zone top and stop when the zone is valid).
+- `chart(it, h, ov)`: `ov` replaces the screener plan's lines; without it the chart is unchanged.
+- Test: TradeChartTests.

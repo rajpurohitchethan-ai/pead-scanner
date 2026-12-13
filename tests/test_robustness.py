@@ -7411,3 +7411,27 @@ class RsHistoryRebuildTests(unittest.TestCase):
                 mock.patch.object(p, "rebuild_plus_from_raw", return_value=True) as rb:
             p.replay_eod(store, budget_seconds=60)
         self.assertEqual([c.args[1]["eventId"] for c in rb.call_args_list], ["OLD"])
+
+class TradeChartTests(unittest.TestCase):
+    """2.9.146 (owner, 13 Dec: "why can't I see chart"): My trades and Darvas watch cards draw a chart."""
+
+    def js(self):
+        return (Path(__file__).resolve().parent.parent / "intelligence.js").read_text()
+
+    def test_trade_card_draws_its_own_chart(self):
+        s = self.js()
+        view = s[s.index("function viewTrades()"):s.index("function signalOf(")]
+        self.assertIn("${tradeChart(p)}", view)
+        self.assertIn("function tradeChart(p)", s)
+        self.assertIn("stopNow(p)", s[s.index("function tradeChart(p)"):s.index("function tradeChart(p)") + 800])
+
+    def test_darvas_watch_card_has_chart_toggle(self):
+        s = self.js()
+        card = s[s.index("function dvCard("):s.index("const RS_NOTE")]
+        self.assertIn("dvChart(r, z)", card)
+        self.assertIn('class="dvc"', card)
+
+    def test_plain_chart_unchanged_without_override(self):
+        s = self.js()
+        self.assertIn("function chart(it, h = 120, ov = null)", s)
+        self.assertIn("const plan = ov || P(it).plan || {};", s)
