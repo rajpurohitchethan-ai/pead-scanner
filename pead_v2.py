@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.141"
+ENGINE_VERSION = "2.9.142"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -6957,6 +6957,7 @@ def fill_index_from_archive(cache: dict[str, Any], now: datetime | None = None, 
 
 SECTOR_INDEX_PATH = MASTER_DIR / "index_sectors.json"   # 2.9.23: sector index closes for RS vs sector index
 SECTOR_INDEX_MAX = 20
+STRIP_INDICES = ("NIFTY 50", "NIFTY MIDCAP 150", "NIFTY SMALLCAP 250")   # 2.9.142: market strip only, no rule reads them
 
 
 def load_sector_indices() -> dict[str, Any]:
@@ -6975,7 +6976,9 @@ def sector_index_names(store: EventStore) -> list[str]:
         plus = (e.get("derived") or {}).get("plus") or {}
         n = pead_plus.sector_index_for(sec, plus.get("sectorKey") or sector_key(sec))
         names[n] = names.get(n, 0) + 1
-    return [n for n, _ in sorted(names.items(), key=lambda kv: -kv[1]) if n != "NIFTY 500"][:SECTOR_INDEX_MAX]
+    # 2.9.142 (owner, 13 Dec): the market strip's broad indices are always fetched, ahead of the sector ones
+    return list(STRIP_INDICES) + [n for n, _ in sorted(names.items(), key=lambda kv: -kv[1])
+                                  if n != "NIFTY 500" and n not in STRIP_INDICES][:SECTOR_INDEX_MAX]
 
 
 def refresh_sector_indices(store: EventStore, ctx: SourceContext) -> dict[str, Any]:
@@ -8815,7 +8818,8 @@ def replay_eod(store: "EventStore", *, budget_seconds: float | None = None) -> d
         if last >= latest and not close_only_range(event) and not (plus.get("eodProv") and not days[-1].get("provisional")) \
                 and not (not days[-1].get("provisional") and _built_before_official(plus, latest)) \
                 and not (plus.get("priceSource") == "BSE_PRICE" and plus.get("eodRev") != EOD_REPLAY_REV) \
-                and "ema50" in (plus.get("price") or {}):          # 2.9.107: price features from before 2.9.105
+                and "ema50" in (plus.get("price") or {}) \
+                and "rs_scores" in (plus.get("price") or {}):      # 2.9.107: price features from before 2.9.105; 2.9.142: RS history
             continue
         todo.append(event)
     try:
@@ -10028,6 +10032,7 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
         sidx["NIFTY 500"] = {"dates": index_cache.get("dates") or [], "closes": index_cache.get("closes") or []}
         pead_plus.apply_sector_index_rs(items, sectors, sidx)
         regime["index1w"] = (pead_plus.index_returns(sidx["NIFTY 500"]) or {}).get("ret1w")
+        regime["strip"] = pead_plus.index_strip(sidx, STRIP_INDICES)                 # 2.9.142: display only
     except Exception as exc:
         print(f"Sector index RS skipped: {type(exc).__name__}: {exc}")
     pead_plus.sector_favour(items, sectors, regime, now_ist().date())   # 2.9.20

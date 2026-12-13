@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.141"
+MODULE_VERSION = "2.9.142"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -264,6 +264,9 @@ def trend_stage(close: Any) -> dict[str, Any] | None:
             "sma200Rising": rising}
 
 
+RS_HIST_STEP, RS_HIST_POINTS = 5, 9      # 2.9.142: RS rating history, one point a week for 8 weeks
+
+
 def extended_features(frame: Any, reaction_date: date | None, *, released: bool,
                       q1_reaction_date: date | None = None, q2_boundary: date | None = None,
                       window_start: date | None = None, q1_window_start: date | None = None) -> dict[str, Any]:
@@ -294,6 +297,17 @@ def extended_features(frame: Any, reaction_date: date | None, *, released: bool,
         "low_52w": _r2(close.tail(252).min()),
         "last_session": f["Date"].iloc[-1].date().isoformat(),
     }
+    # 2.9.142 (owner, 13 Dec: "start with all three"): the RS score (2 x 3-month + 6-month move) every
+    # RS_HIST_STEP sessions back, newest first, so rs_ratings can rank each past week too. Display only.
+    rs_scores = []
+    for k in range(0, RS_HIST_STEP * RS_HIST_POINTS, RS_HIST_STEP):
+        if len(f) > 127 + k:
+            a, b = _pct(close.iloc[-1 - k], close.iloc[-64 - k]), _pct(close.iloc[-1 - k], close.iloc[-127 - k])
+            c_ = _r2(2 * a + b) if a is not None and b is not None else None
+            rs_scores.append(c_)
+        else:
+            break
+    out["rs_scores"] = rs_scores
     has_hl = f["High"].notna().sum() > len(f) * 0.8 and f["Low"].notna().sum() > len(f) * 0.8
     if has_hl and len(f) > 15:
         prev = close.shift(1)
@@ -2654,6 +2668,21 @@ def index_returns(series: dict[str, Any] | None) -> dict[str, Any] | None:
             "asOf": (series.get("dates") or [None])[-1]}
 
 
+def index_strip(series_by_index: dict[str, dict[str, Any]], names: Any) -> list[dict[str, Any]]:
+    """2.9.142 (owner, 13 Dec): last close, 1-day, 1-week and 1-month move of the market strip's broad
+    indices (NIFTY 50 / Midcap / Smallcap). Display only. An index with under 6 sessions is left out."""
+    out = []
+    for name in names:
+        s = series_by_index.get(name) or {}
+        pts = [(d, _num(c)) for d, c in zip(s.get("dates") or [], s.get("closes") or []) if _num(c) is not None]
+        if len(pts) < 6:
+            continue
+        r = index_returns({"dates": [d for d, _ in pts], "closes": [c for _, c in pts]}) or {}
+        out.append({"name": name, "last": _r2(pts[-1][1]), "chg1dPct": _r2(_pct(pts[-1][1], pts[-2][1])),
+                    "ret1w": r.get("ret1w"), "ret1m": r.get("ret1m"), "asOf": pts[-1][0]})
+    return out
+
+
 def apply_sector_index_rs(items: list[dict[str, Any]], sectors: dict[str, dict[str, Any]],
                           series_by_index: dict[str, dict[str, Any]]) -> None:
     """plus.rsSector per company; sectors[name]['index'] = the index most of
@@ -3390,7 +3419,8 @@ def smart_money(symbol: Any, reaction: Any, deliv: dict[str, dict[str, float]],
 def rs_ratings(items: list[dict[str, Any]]) -> int:
     """RS rating 1-99: percentile rank of 2 x the 3-month return plus the
     6-month return (the latest quarter counts twice), across every stock with
-    both. A stock missing either gets none. Returns how many were rated."""
+    both. A stock missing either gets none. Returns how many were rated.
+    2.9.142: also fills plus.rsHist (rs_history)."""
     scored = []
     for it in items:
         px = (it.get("plus") or {}).get("price") or {}
@@ -3403,7 +3433,46 @@ def rs_ratings(items: list[dict[str, Any]]) -> int:
     n = len(scored)
     for i, (_, it) in enumerate(scored):
         it["plus"]["rsRating"] = max(1, min(99, int(i / (n - 1) * 98) + 1)) if n > 1 else None
+    rs_history(items, n)
     return n
+
+
+def rs_history(items: list[dict[str, Any]], rated: int) -> int:
+    """2.9.142 (owner, 13 Dec): the RS rating as it stood each week for the last 8 weeks, ranked the
+    same way across every stock that has that week's score. plus.rsHist is oldest first and ends
+    with today's rsRating; None where a week has no score. A past week is ranked only when at least
+    RS_HIST_MIN_SHARE of today's rated stocks have its score (the price rebuild fills them over a
+    run or two). Display only: no grade, plan or size rule reads it. Returns how many got a history."""
+    cols: list[list[tuple[float, dict[str, Any]]]] = [[] for _ in range(RS_HIST_POINTS)]
+    for it in items:
+        sc = ((it.get("plus") or {}).get("price") or {}).get("rs_scores") or []
+        for j, v in enumerate(sc[:RS_HIST_POINTS]):
+            if j and _num(v) is not None:
+                cols[j].append((_num(v), it))
+    ranks: list[dict[int, int]] = [{} for _ in range(RS_HIST_POINTS)]
+    for j in range(1, RS_HIST_POINTS):
+        col = sorted(cols[j], key=lambda t: t[0])
+        m = len(col)
+        if m < 2 or m < RS_HIST_MIN_SHARE * max(rated, 1):
+            continue
+        for i, (_, it) in enumerate(col):
+            ranks[j][id(it)] = max(1, min(99, int(i / (m - 1) * 98) + 1))
+    done = 0
+    for it in items:
+        pl = it.get("plus")
+        if not isinstance(pl, dict):
+            continue
+        now = _num(pl.get("rsRating"))
+        past = [ranks[j].get(id(it)) for j in range(RS_HIST_POINTS - 1, 0, -1)]
+        if now is None or not any(v is not None for v in past):
+            pl["rsHist"] = None
+            continue
+        pl["rsHist"] = past + [int(now)]
+        done += 1
+    return done
+
+
+RS_HIST_MIN_SHARE = 0.8
 
 
 RS_HALF_BELOW = 50          # 2.9.103: half size when the RS rating is under this
@@ -4522,7 +4591,7 @@ def theme_tags(items: list[dict[str, Any]], themes: list[dict[str, Any]] | None)
 # intelligence.json is still published for the alerts and the checks.
 # ---------------------------------------------------------------------------
 PAGE_PRICE_KEEP = ("stage", "ret_21d_pct", "ret_63d_pct", "base_broken", "return_since_result_pct", "hv_label",
-                   "ema10", "ema20", "ema21", "last_session", "close_in_range_pct", "sessions_since_reaction",
+                   "ema10", "ema20", "ema21", "ema50",       # 2.9.142: ema50 for the EMA-distance chips "last_session", "close_in_range_pct", "sessions_since_reaction",
                    "q1_reaction_return_pct", "q1_reaction_rvol", "q1_return_to_q2_pct")
 PAGE_ILLIQUID_DROP_PLUS = ("chart", "peers", "topDown", "hands", "links", "identity", "lens", "margins",
                            "concall", "favour", "peerFundamentals", "valuation", "execution")

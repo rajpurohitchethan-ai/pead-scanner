@@ -5808,16 +5808,16 @@ class ProvisionalCloseReplacedTests(unittest.TestCase):
         return [c[0][1] for c in rb.call_args_list]
 
     def test_history_built_before_the_exchange_file_is_rebuilt(self):
-        early = {"eventId": "THELEELA", "plus": {"computedAt": "2026-12-04T10:18:32Z", "price": {"last_session": "2026-12-04", "ema50": 1.0}}}
-        late = {"eventId": "OK", "plus": {"computedAt": "2026-12-04T13:00:00Z", "price": {"last_session": "2026-12-04", "ema50": 1.0}}}
+        early = {"eventId": "THELEELA", "plus": {"computedAt": "2026-12-04T10:18:32Z", "price": {"last_session": "2026-12-04", "ema50": 1.0, "rs_scores": []}}}
+        late = {"eventId": "OK", "plus": {"computedAt": "2026-12-04T13:00:00Z", "price": {"last_session": "2026-12-04", "ema50": 1.0, "rs_scores": []}}}
         self.assertEqual(self._run([early, late]), [early])
 
     def test_not_rebuilt_while_the_file_is_still_provisional(self):
-        early = {"eventId": "THELEELA", "plus": {"computedAt": "2026-12-04T10:18:32Z", "price": {"last_session": "2026-12-04", "ema50": 1.0}}}
+        early = {"eventId": "THELEELA", "plus": {"computedAt": "2026-12-04T10:18:32Z", "price": {"last_session": "2026-12-04", "ema50": 1.0, "rs_scores": []}}}
         self.assertEqual(self._run([early], provisional=True), [])
 
     def test_rebuilt_once_only(self):
-        early = {"eventId": "THELEELA", "plus": {"computedAt": "2026-12-04T10:18:32Z", "price": {"last_session": "2026-12-04", "ema50": 1.0}}}
+        early = {"eventId": "THELEELA", "plus": {"computedAt": "2026-12-04T10:18:32Z", "price": {"last_session": "2026-12-04", "ema50": 1.0, "rs_scores": []}}}
         self.assertEqual(len(self._run([early])), 1)
         # rebuild_plus_from_raw is mocked (plus not replaced): the stamp stops a second try
         self.assertEqual(self._run([early]), [])
@@ -5864,9 +5864,9 @@ class BseFrameVolumeBasisTests(unittest.TestCase):
     def test_stored_bse_history_with_old_rev_is_rebuilt_once(self):
         from datetime import date as _d
         ev = {"eventId": "LALPATHLAB", "plus": {"priceSource": "BSE_PRICE", "eodRev": "2.9.67",
-                                               "computedAt": "2026-12-04T14:00:00Z", "price": {"last_session": "2026-12-04", "ema50": 1.0}}}
+                                               "computedAt": "2026-12-04T14:00:00Z", "price": {"last_session": "2026-12-04", "ema50": 1.0, "rs_scores": []}}}
         nse = {"eventId": "N", "plus": {"priceSource": "NSE_PRICE", "eodRev": "2.9.67",
-                                        "computedAt": "2026-12-04T14:00:00Z", "price": {"last_session": "2026-12-04", "ema50": 1.0}}}
+                                        "computedAt": "2026-12-04T14:00:00Z", "price": {"last_session": "2026-12-04", "ema50": 1.0, "rs_scores": []}}}
         store = mock.Mock(); store.all.return_value = [ev, nse]; store.value.return_value = None
         days = [{"date": _d(2026, 12, 4), "nse": {}, "bse": {}}]
         with mock.patch.object(p, "load_eod", return_value=days), \
@@ -6086,7 +6086,7 @@ class Ema50RebuildTests(unittest.TestCase):
         import pead_v2 as p
         day = {"date": date(2026, 12, 4), "nse": {"A": [1, 1, 1, 1, 1, 1]}, "bse": {}, "provisional": False}
         ev_old = {"eventId": "OLD", "plus": {"price": {"last_session": "2026-12-04", "ema20": 1.0}, "eodRev": "2.9.104"}}
-        ev_new = {"eventId": "NEW", "plus": {"price": {"last_session": "2026-12-04", "ema20": 1.0, "ema50": 1.0},
+        ev_new = {"eventId": "NEW", "plus": {"price": {"last_session": "2026-12-04", "ema20": 1.0, "ema50": 1.0, "rs_scores": []},
                                              "eodRev": p.EOD_REPLAY_REV}}
         store = mock.Mock()
         store.all.return_value = [ev_old, ev_new]
@@ -7299,3 +7299,103 @@ class ScreenerLookTests(unittest.TestCase):
         self.assertIn("<thead>${scrGroups()}<tr>", js)
         self.assertIn("<b class=\"mv ${cls(it.priceContext?.resultDayPct)}\">", js)
         self.assertIn('<a href="#record" data-go="record">Gauge details and the rules</a>', js)
+
+
+class TrendAndStripTests(unittest.TestCase):
+    """2.9.142 (owner, 13 Dec: "start with all three"): EMA-distance chips, RS history and the broad
+    indices in the market strip. Display only: rsRating and every rule stay as they were."""
+
+    def frame(self, n=200):
+        import numpy as np
+        import pandas as pd
+        c = np.linspace(100, 200, n)
+        return pd.DataFrame({"Date": pd.date_range("2026-01-01", periods=n, freq="B"), "Open": c, "High": c + 1,
+                             "Low": c - 1, "Close": c, "Volume": [1000] * n})
+
+    def test_rs_scores_from_the_frame(self):
+        import pead_plus
+        x = pead_plus.extended_features(self.frame(), None, released=False)
+        sc = x["rs_scores"]
+        self.assertEqual(len(sc), pead_plus.RS_HIST_POINTS)                 # 200 sessions cover 8 weeks back
+        self.assertAlmostEqual(sc[0], 2 * x["ret_63d_pct"] + x["ret_126d_pct"], places=1)
+        self.assertEqual(len(pead_plus.extended_features(self.frame(140), None, released=False)["rs_scores"]), 3)
+        self.assertIn("ema50", pead_plus.PAGE_PRICE_KEEP)
+        self.assertNotIn("rs_scores", pead_plus.PAGE_PRICE_KEEP)            # the page gets the ranks, not the scores
+
+    def item(self, sym, now, past):
+        return {"symbol": sym, "plus": {"price": {"ret_63d_pct": now, "ret_126d_pct": now,
+                                                  "rs_scores": [3 * now] + [past] * (pead_plus_points() - 1)}}}
+
+    def test_history_ranks_each_week_and_keeps_today(self):
+        import pead_plus
+        items = [self.item("RISER", 30, -10), self.item("FALLER", -10, 30), self.item("MID", 5, 5)]
+        pead_plus.rs_ratings(items)
+        h = {i["symbol"]: i["plus"]["rsHist"] for i in items}
+        self.assertEqual(len(h["RISER"]), pead_plus.RS_HIST_POINTS)
+        self.assertEqual(h["RISER"][0], 1)                                   # weakest eight weeks ago
+        self.assertEqual(h["RISER"][-1], items[0]["plus"]["rsRating"])      # ends on today's rating
+        self.assertEqual(h["FALLER"][0], 99)
+
+    def test_too_few_scores_gives_no_history(self):
+        import pead_plus
+        items = [self.item("A", 1, 1), self.item("B", 2, 2)] + [
+            {"symbol": f"N{i}", "plus": {"price": {"ret_63d_pct": i, "ret_126d_pct": i}}} for i in range(10)]
+        pead_plus.rs_ratings(items)
+        self.assertTrue(all(i["plus"].get("rsHist") is None for i in items))   # 2 of 12 rebuilt: wait
+        self.assertIsNotNone(items[0]["plus"]["rsRating"])                  # the rating itself is untouched
+
+    def test_index_strip(self):
+        import pead_plus
+        s = {"NIFTY 50": {"dates": [f"d{i:02d}" for i in range(30)], "closes": [100 + i for i in range(30)]},
+             "NIFTY MIDCAP 150": {"dates": ["a", "b"], "closes": [1, 2]}}
+        out = pead_plus.index_strip(s, ("NIFTY 50", "NIFTY MIDCAP 150", "NIFTY SMALLCAP 250"))
+        self.assertEqual([r["name"] for r in out], ["NIFTY 50"])           # short or missing series left out
+        self.assertEqual(out[0]["last"], 129)
+        self.assertAlmostEqual(out[0]["chg1dPct"], 0.78, places=2)
+
+    def test_strip_indices_fetched_first(self):
+        import pead_v2
+        self.assertEqual(pead_v2.STRIP_INDICES, ("NIFTY 50", "NIFTY MIDCAP 150", "NIFTY SMALLCAP 250"))
+
+        class Store:
+            def all(self):
+                return []
+        self.assertEqual(pead_v2.sector_index_names(Store()), list(pead_v2.STRIP_INDICES))
+
+    def test_page_strings(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        js = (root / "intelligence.js").read_text(encoding="utf-8")
+        html = (root / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(html, (root / "intelligence.html").read_text(encoding="utf-8"))
+        self.assertIn("${trendBlock(it)}", js)
+        self.assertIn("['rs4w', 'RS 4w', rs4w]", js)
+        self.assertIn("['rsup', 'RS rising',", js)
+        self.assertIn("(r.strip || [])", js)
+        self.assertIn(".emc{", html)
+        self.assertIn(".rs-spark polyline{", html)
+
+
+def pead_plus_points():
+    import pead_plus
+    return pead_plus.RS_HIST_POINTS
+
+
+class RsHistoryRebuildTests(unittest.TestCase):
+    """2.9.142: stored price features without rs_scores are rebuilt once by the end-of-day replay."""
+
+    def test_stock_without_rs_scores_is_rebuilt(self):
+        import pead_v2 as p
+        day = {"date": date(2026, 12, 11), "nse": {"A": [1, 1, 1, 1, 1, 1]}, "bse": {}, "provisional": False}
+        old = {"eventId": "OLD", "plus": {"price": {"last_session": "2026-12-11", "ema50": 1.0}, "eodRev": p.EOD_REPLAY_REV}}
+        new = {"eventId": "NEW", "plus": {"price": {"last_session": "2026-12-11", "ema50": 1.0, "rs_scores": [1.0]},
+                                          "eodRev": p.EOD_REPLAY_REV}}
+        store = mock.Mock()
+        store.all.return_value = [old, new]
+        with mock.patch.object(p, "load_eod", return_value=[day]), \
+                mock.patch.object(p, "dashboard_activity", return_value=True), \
+                mock.patch.object(p, "close_only_range", return_value=False), \
+                mock.patch.object(p, "_built_before_official", return_value=False), \
+                mock.patch.object(p, "rebuild_plus_from_raw", return_value=True) as rb:
+            p.replay_eod(store, budget_seconds=60)
+        self.assertEqual([c.args[1]["eventId"] for c in rb.call_args_list], ["OLD"])

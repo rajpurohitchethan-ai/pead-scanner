@@ -410,6 +410,22 @@
     return `<details class="pretrade ${bad ? 'fail' : 'pass'}"><summary>${bad ? `Rule check: ${bad} rule${bad > 1 ? 's' : ''} broken at ${inr(price)}` : `Rule check: passes at ${inr(price)}`}</summary>
       <ul>${checks.map(([ok, txt]) => `<li class="${ok ? 'ok' : 'no'}">${ok ? '✓' : '✗'} ${esc(txt)}</li>`).join('')}</ul></details>`;
   }
+  // 2.9.142 (owner, 13 Dec: "start with all three"): distance from the 10 / 20 / 50 EMA and the 200-day average,
+  // and the RS rating week by week for 8 weeks. Display only: no rule reads either.
+  const emaDist = (it, k) => { const l = scrLast(it), a = k === 'sma200' ? num(px(it).stage?.sma200) : num(px(it)[k]); return l && a ? (l / a - 1) * 100 : null; };
+  const rsHist = it => { const h = P(it).rsHist; return Array.isArray(h) && h.filter(v => num(v) !== null).length >= 2 ? h : null; };
+  const rs4w = it => { const h = rsHist(it); return h && num(h[h.length - 5]) !== null ? h[h.length - 1] - h[h.length - 5] : null; };
+  function rsSpark(h) {
+    const W = 96, H = 26, n = h.length, pts = h.map((v, i) => num(v) === null ? null : [(i / (n - 1)) * W, H - 2 - (num(v) / 99) * (H - 4)]).filter(Boolean);
+    return `<svg class="rs-spark" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true"><line x1="0" x2="${W}" y1="${H - 2 - (80 / 99) * (H - 4)}" y2="${H - 2 - (80 / 99) * (H - 4)}" class="rs-80"/><polyline points="${pts.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ')}"/><circle cx="${pts[pts.length - 1][0].toFixed(1)}" cy="${pts[pts.length - 1][1].toFixed(1)}" r="2.5"/></svg>`;
+  }
+  function trendBlock(it) {
+    const chips = [['ema10', '10 EMA'], ['ema20', '20 EMA'], ['ema50', '50 EMA'], ['sma200', '200 DMA']].map(([k, l]) => {
+      const d = emaDist(it, k); return d === null ? '' : `<span class="emc ${d >= 0 ? 'up' : 'down'}" title="Price ${d >= 0 ? 'above' : 'below'} the ${l}"><b>${l}</b>${pct(d)}</span>`; }).join('');
+    const h = rsHist(it), now = num(P(it).rsRating), ch = rs4w(it);
+    const rs = h ? `<div class="rs-hist">${rsSpark(h)}<span>RS <b>${now ?? '—'}</b>${ch !== null ? ` <b class="${ch > 0 ? 'up' : ch < 0 ? 'down' : ''}">${ch > 0 ? '▲' : ch < 0 ? '▼' : ''}${Math.abs(ch)}</b> in 4 weeks` : ''}${num(h[0]) !== null ? ` · ${h[0]} eight weeks ago` : ''}</span></div>` : '';
+    return chips || rs ? `<div class="trend">${chips ? `<div class="emas" aria-label="Distance from the moving averages">${chips}</div>` : ''}${rs}</div>` : '';
+  }
   function card(it) {
     const p = P(it), x1 = px(it), plan = p.plan || {};
     const slimNote = p.slim ? '<p class="meta">Below the liquidity test: chart and checklists are left out of the page to keep it light on phones.</p>' : '';
@@ -459,6 +475,7 @@
         <div class="score"><div class="v">${num(it.convictionScore) ?? '—'}</div><div class="l">conviction</div></div></div>
       ${it.resultsReleased === false ? '' : (v => `<p class="vline">${vPill(v)} ${esc(v[1])}</p>`)(verdict(it))}
       <div class="tags">${(P(it).themes || []).map(t => `<span class="tag theme">${esc(t)}</span>`).join('')}${tags.join('')}</div>
+      ${trendBlock(it)}
       <div class="meta">Result ${dt(it.resultDate)}${it.reactionSession ? `, reaction ${it.reactionWindowStart && it.reactionWindowStart !== it.reactionSession ? dt(it.reactionWindowStart) + '–' : ''}${dt(it.reactionSession)}` : ''}${it.reactionWindowStart && it.reactionWindowStart !== it.reactionSession ? ' (filed in market hours)' : ''}${num(pc.lastClose) !== null ? `, ${p.live && num(p.live.price) !== null ? 'prev close' : 'last close'} ${inr(pc.lastClose)}${oldClose(it)}` : ''}</div>
       ${survLine(p.surveillance)}
       ${p.evidence ? evLine(p.evidence) : edgeLine(p.edge)}
@@ -604,6 +621,8 @@
     ['stage2', 'Stage 2', it => px(it).stage?.stage === 2],
     ['hands', 'Not weak hands', it => !!P(it).hands?.label && P(it).hands.label !== 'WEAK'],      // 2.9.113: strong is no better than mixed; weak is the warning
     ['rs80', 'RS 80+', it => num(P(it).rsRating) !== null && P(it).rsRating >= 80],
+    ['rsup', 'RS rising', it => (rs4w(it) ?? -99) >= 10],                                           // 2.9.142: up 10+ in 4 weeks
+    ['e50', 'Above 50 EMA', it => (emaDist(it, 'ema50') ?? -1) >= 0],                                // 2.9.142
     ['smart', 'Smart money buying', it => P(it).smartMoney?.label === 'BUYING'],
     ['clean', 'Clean earnings', it => P(it).earningsQuality?.label === 'CLEAN'],
     ['strong', 'Strong earnings', it => P(it).strength === 'STRONG'],
@@ -637,8 +656,10 @@
     ['grade', 'Grade', it => { const g = grade(it); return g.score === undefined || g.score === null ? null : ('DCBA'.indexOf(g.tier) + 1) * 1000 + g.score; }],   // 2.9.111: tier first (a C 84 is not above a B 80)
     ['edge', 'Evidence', it => P(it).evidence ? P(it).evidence.score : null],      // 2.9.112
     ['rs', 'RS', it => num(P(it).rsRating)],
+    ['rs4w', 'RS 4w', rs4w],                                                                         // 2.9.142
     ['signal', 'Signal', it => -(RADAR[P(it).plan?.signal] ?? 99)],
     ['stage', 'Stage', it => px(it).stage?.stage === 2 ? 2 : px(it).stage?.stage === 4 ? -1 : px(it).stage ? 0 : null],
+    ['e50', 'vs 50 EMA', it => emaDist(it, 'ema50')],                                                // 2.9.142
     ['hands', 'Hands', it => P(it).hands?.known ? P(it).hands.passed / P(it).hands.known : null],
     ['last', 'Last', scrLast],
     ['trig', 'Trigger', it => { const e = num(P(it).plan?.entry), l = scrLast(it); return e !== null && l ? (e / l - 1) * 100 : null; }],
@@ -652,7 +673,7 @@
     ['date', 'Result', it => it.resultDate, 'text']
   ];
   // 2.9.141: a band of column groups over the screener head, as on the bigger screeners (display only)
-  const SCR_GRP = { sym: 'Stock', verdict: 'Setup quality', grade: 'Setup quality', edge: 'Setup quality', rs: 'Setup quality', signal: 'Setup quality', stage: 'Setup quality', hands: 'Setup quality',
+  const SCR_GRP = { sym: 'Stock', verdict: 'Setup quality', grade: 'Setup quality', edge: 'Setup quality', rs: 'Setup quality', rs4w: 'Setup quality', e50: 'Setup quality', signal: 'Setup quality', stage: 'Setup quality', hands: 'Setup quality',
     last: 'Levels', trig: 'Levels', stop: 'Levels', risk: 'Levels', t1: 'Levels', react: 'Result', rev: 'Result', pat: 'Result', high: 'Result', date: 'Result' };
   function scrGroups() {
     const out = [];
@@ -703,6 +724,8 @@
         case 'grade': return `<td><span class="gpill g${g.tier}">${g.tier} ${g.score}</span>${gradeWas(it, last, false)}</td>`;
         case 'edge': return `<td>${P(it).evidence ? evTag(P(it).evidence).trim() : '—'}</td>`;
         case 'rs': { const r = num(P(it).rsRating); return `<td class="n">${r === null ? '—' : `<b class="${r >= 80 ? 'up' : r < 40 ? 'down' : ''}">${r}</b>`}</td>`; }
+        case 'rs4w': { const c = rs4w(it); return `<td class="n">${c === null ? '—' : `<b class="${c > 0 ? 'up' : c < 0 ? 'down' : ''}">${c > 0 ? '+' : c < 0 ? '−' : ''}${Math.abs(c)}</b>`}</td>`; }
+        case 'e50': { const d = emaDist(it, 'ema50'); return `<td class="n ${cls(d)}">${pct(d)}</td>`; }
         case 'signal': return `<td><span class="tag ${s[1]}">${esc(s[0])}</span></td>`;
         case 'stage': return `<td>${sg ? `<span class="tag ${sg.stage === 2 ? 'good' : sg.stage === 4 ? 'bad' : ''}">${sg.stage === 2 ? 'Stage 2' : sg.stage === 4 ? 'Stage 4' : 'No'}</span>` : '—'}</td>`;
         case 'hands': return `<td>${h && HANDS[h.label] ? `<span class="tag ${HANDS[h.label][1]}">${h.passed}/${h.known}</span>` : '—'}</td>`;
@@ -2090,7 +2113,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.141';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.142';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';
@@ -2136,6 +2159,8 @@
     // 2.9.141: market strip (index levels from the last data run) and market-health tiles; display only, no rule reads them
     { const gm = ((d.globalMarkets || {}).markets || []), ix = [];
       if (num(r.last) !== null) ix.push(`<span class="ix lead"><b>${esc(r.index || 'NIFTY 500')}</b><span class="v">${num(r.last).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>${num(r.index1w) !== null ? `<span class="${cls(r.index1w)}">${pct(r.index1w, 2)}</span><small>1 week</small>` : ''}${num(r.ret20dPct) !== null ? `<span class="${cls(r.ret20dPct)}">${pct(r.ret20dPct)}</span><small>20 days</small>` : ''}</span>`);
+      const SN = { 'NIFTY 50': 'Nifty 50', 'NIFTY MIDCAP 150': 'Midcap 150', 'NIFTY SMALLCAP 250': 'Smallcap 250' };     // 2.9.142
+      (r.strip || []).filter(m => num(m.last) !== null).forEach(m => ix.push(`<span class="ix"><b>${esc(SN[m.name] || m.name)}</b><span class="v">${num(m.last).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>${num(m.chg1dPct) !== null ? `<span class="${cls(m.chg1dPct)}">${pct(m.chg1dPct, 2)}</span>` : ''}${num(m.ret1w) !== null ? `<span class="${cls(m.ret1w)}">${pct(m.ret1w, 2)}</span><small>1 week</small>` : ''}</span>`));
       const nm = { 'S&P 500': 'S&P 500', Nasdaq: 'Nasdaq', 'US VIX': 'VIX', 'USD/INR': 'USD/INR', 'Brent crude': 'Brent', Gold: 'Gold', 'Nikkei 225': 'Nikkei', 'Hang Seng': 'Hang Seng', 'Dollar index': 'DXY', 'US 10Y yield': 'US 10Y' };
       gm.filter(m => num(m.last) !== null).forEach(m => ix.push(`<span class="ix"><b>${esc(nm[m.name] || m.name)}</b><span class="v">${num(m.last).toLocaleString('en-IN', { maximumFractionDigits: num(m.last) < 200 ? 2 : 0 })}</span>${num(m.chg1dPct) !== null ? `<span class="${cls(m.chg1dPct)}">${pct(m.chg1dPct, 2)}</span>` : ''}</span>`));
       $('istrip').innerHTML = ix.join(''); }
