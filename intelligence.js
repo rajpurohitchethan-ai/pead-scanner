@@ -113,6 +113,7 @@
     }
     return out;
   }
+  const bigW = () => Math.round(Math.min(920, Math.max(320, (window.innerWidth || 700) - 48)));   // 1:1 on a phone, so labels stay readable
   function chart(it, h = 120, ov = null, big = false) {
     const c = P(it).chart;
     const closes = (c?.close || []).map(num);
@@ -128,7 +129,7 @@
     }
     const vols = (c.volume || []).map(num);
     const VB = vols.filter(v => v).length >= 5 ? 22 : 0;     // 2.9.23: volume strip under the price
-    const W = big ? 700 : 340, XB = big ? 16 : 0, RB = big ? 64 : 0, H = h + VB + XB, pad = 6;
+    const W = big ? bigW() : 340, XB = big ? 16 : 0, RB = big ? 64 : 0, H = h + VB + XB, pad = 6;
     const ema = big ? [] : (c.ema21 || []).map(num);
     const emas = big ? [10, 20, 50].map(n => [n, emaLine(closes, n, (c.emaSeed || {})[n])]) : [];
     const levels = [num(plan.entry), num(plan.sl), tgt].filter(v => v !== null);
@@ -196,7 +197,7 @@
     }
     const seeded = !!(P(it).chart?.emaSeed);
     box.innerHTML = `<div class="bigc-in"><div class="bigc-h"><b>${esc(sym)}</b> <span class="meta">${esc(it.name || '')}</span><button type="button" class="bigc-x" data-act="big-close" aria-label="Close">✕</button></div>
-      ${chart(it, 300, ov, true)}
+      ${chart(it, Math.round(Math.min(420, Math.max(230, bigW() * 0.62))), ov, true)}
       <p class="meta">Last ${(P(it).chart?.close || []).length} sessions (about 3½ months) on daily closes.${seeded ? '' : ' The 50 EMA line starts partway in until the next engine run fills its history.'} For a longer view, open the interactive chart below.</p>${tvChart(it)}</div>`;
     box.hidden = false; document.body.classList.add('noscroll');
     const x = box.querySelector('.bigc-x'); if (x) x.focus();
@@ -2272,7 +2273,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.147';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.148';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';
