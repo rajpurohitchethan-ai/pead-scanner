@@ -82,7 +82,7 @@ class Page(unittest.TestCase):
         js = (ROOT / "intelligence.js").read_text(encoding="utf-8")
         self.assertIn("function rslChips(it)", js)
         self.assertIn("+ rslChips(it)", js)
-        self.assertIn("buys.filter(x => !x.held).sort((a, z) => rsKey(z) - rsKey(a))", js)
+        self.assertIn("rsKey(z) - rsKey(a)", js)   # 2.9.153: RS now orders buys inside each daily-range band
         self.assertIn("slots free", js)
         for f in ("index.html", "intelligence.html"):
             self.assertIn(".emc.flat{", (ROOT / f).read_text(encoding="utf-8"))

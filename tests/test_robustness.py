@@ -5820,16 +5820,16 @@ class ProvisionalCloseReplacedTests(unittest.TestCase):
         return [c[0][1] for c in rb.call_args_list]
 
     def test_history_built_before_the_exchange_file_is_rebuilt(self):
-        early = {"eventId": "THELEELA", "plus": {"computedAt": "2026-12-04T10:18:32Z", "price": {"last_session": "2026-12-04", "ema50": 1.0, "rs_scores": [], "rsl": None}}}
-        late = {"eventId": "OK", "plus": {"computedAt": "2026-12-04T13:00:00Z", "price": {"last_session": "2026-12-04", "ema50": 1.0, "rs_scores": [], "rsl": None}}}
+        early = {"eventId": "THELEELA", "plus": {"computedAt": "2026-12-04T10:18:32Z", "price": {"last_session": "2026-12-04", "ema50": 1.0, "rs_scores": [], "rsl": None, "adr20": None}}}
+        late = {"eventId": "OK", "plus": {"computedAt": "2026-12-04T13:00:00Z", "price": {"last_session": "2026-12-04", "ema50": 1.0, "rs_scores": [], "rsl": None, "adr20": None}}}
         self.assertEqual(self._run([early, late]), [early])
 
     def test_not_rebuilt_while_the_file_is_still_provisional(self):
-        early = {"eventId": "THELEELA", "plus": {"computedAt": "2026-12-04T10:18:32Z", "price": {"last_session": "2026-12-04", "ema50": 1.0, "rs_scores": [], "rsl": None}}}
+        early = {"eventId": "THELEELA", "plus": {"computedAt": "2026-12-04T10:18:32Z", "price": {"last_session": "2026-12-04", "ema50": 1.0, "rs_scores": [], "rsl": None, "adr20": None}}}
         self.assertEqual(self._run([early], provisional=True), [])
 
     def test_rebuilt_once_only(self):
-        early = {"eventId": "THELEELA", "plus": {"computedAt": "2026-12-04T10:18:32Z", "price": {"last_session": "2026-12-04", "ema50": 1.0, "rs_scores": [], "rsl": None}}}
+        early = {"eventId": "THELEELA", "plus": {"computedAt": "2026-12-04T10:18:32Z", "price": {"last_session": "2026-12-04", "ema50": 1.0, "rs_scores": [], "rsl": None, "adr20": None}}}
         self.assertEqual(len(self._run([early])), 1)
         # rebuild_plus_from_raw is mocked (plus not replaced): the stamp stops a second try
         self.assertEqual(self._run([early]), [])
@@ -5876,9 +5876,9 @@ class BseFrameVolumeBasisTests(unittest.TestCase):
     def test_stored_bse_history_with_old_rev_is_rebuilt_once(self):
         from datetime import date as _d
         ev = {"eventId": "LALPATHLAB", "plus": {"priceSource": "BSE_PRICE", "eodRev": "2.9.67",
-                                               "computedAt": "2026-12-04T14:00:00Z", "price": {"last_session": "2026-12-04", "ema50": 1.0, "rs_scores": [], "rsl": None}}}
+                                               "computedAt": "2026-12-04T14:00:00Z", "price": {"last_session": "2026-12-04", "ema50": 1.0, "rs_scores": [], "rsl": None, "adr20": None}}}
         nse = {"eventId": "N", "plus": {"priceSource": "NSE_PRICE", "eodRev": "2.9.67",
-                                        "computedAt": "2026-12-04T14:00:00Z", "price": {"last_session": "2026-12-04", "ema50": 1.0, "rs_scores": [], "rsl": None}}}
+                                        "computedAt": "2026-12-04T14:00:00Z", "price": {"last_session": "2026-12-04", "ema50": 1.0, "rs_scores": [], "rsl": None, "adr20": None}}}
         store = mock.Mock(); store.all.return_value = [ev, nse]; store.value.return_value = None
         days = [{"date": _d(2026, 12, 4), "nse": {}, "bse": {}}]
         with mock.patch.object(p, "load_eod", return_value=days), \
@@ -6098,7 +6098,7 @@ class Ema50RebuildTests(unittest.TestCase):
         import pead_v2 as p
         day = {"date": date(2026, 12, 4), "nse": {"A": [1, 1, 1, 1, 1, 1]}, "bse": {}, "provisional": False}
         ev_old = {"eventId": "OLD", "plus": {"price": {"last_session": "2026-12-04", "ema20": 1.0}, "eodRev": "2.9.104"}}
-        ev_new = {"eventId": "NEW", "plus": {"price": {"last_session": "2026-12-04", "ema20": 1.0, "ema50": 1.0, "rs_scores": [], "rsl": None},
+        ev_new = {"eventId": "NEW", "plus": {"price": {"last_session": "2026-12-04", "ema20": 1.0, "ema50": 1.0, "rs_scores": [], "rsl": None, "adr20": None},
                                              "eodRev": p.EOD_REPLAY_REV}}
         store = mock.Mock()
         store.all.return_value = [ev_old, ev_new]
@@ -7026,7 +7026,7 @@ class RsBadgeTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         js = (root / "intelligence.js").read_text(encoding="utf-8")
         self.assertIn("v >= 90 ? 2 : v >= 85 ? 1 : 0", js)
-        self.assertIn("${rsBadge(x.sym)}${/Darvas/.test(x.kind) ? heatTag(x.sym) : ''}", js)          # ready to buy (2.9.150: RS on every row)
+        self.assertIn("${rsBadge(x.sym)}${adrTag(x.sym)}${/Darvas/.test(x.kind) ? heatTag(x.sym) : ''}", js)          # ready to buy (2.9.150: RS on every row)
         self.assertIn("${/^Darvas/.test(kind) ? rsBadge(sym, true) + heatTag(sym) : ''}", js)        # near entry / watching
         self.assertIn("rsLevel(b.w.r.symbol) - rsLevel(a.w.r.symbol)", js)             # Darvas tab: strongest first
         self.assertIn("<b class=\"dv-name\">${esc(r.symbol)}</b>${rsBadge(r.symbol, true)}", js)
@@ -7400,7 +7400,7 @@ class RsHistoryRebuildTests(unittest.TestCase):
         import pead_v2 as p
         day = {"date": date(2026, 12, 11), "nse": {"A": [1, 1, 1, 1, 1, 1]}, "bse": {}, "provisional": False}
         old = {"eventId": "OLD", "plus": {"price": {"last_session": "2026-12-11", "ema50": 1.0}, "eodRev": p.EOD_REPLAY_REV}}
-        new = {"eventId": "NEW", "plus": {"price": {"last_session": "2026-12-11", "ema50": 1.0, "rs_scores": [1.0], "rsl": None},
+        new = {"eventId": "NEW", "plus": {"price": {"last_session": "2026-12-11", "ema50": 1.0, "rs_scores": [1.0], "rsl": None, "adr20": None},
                                           "eodRev": p.EOD_REPLAY_REV}}
         store = mock.Mock()
         store.all.return_value = [old, new]

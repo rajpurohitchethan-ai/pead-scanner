@@ -494,8 +494,12 @@
   // 2.9.150 (owner, 14 Dec: "Top 3 and the check"): RS line and RS days chips. Display only, no rule reads them.
   // RS line = close / NIFTY 500. The 13 Dec site backtest (Darvas 4% day, 0.6% cost, 2019-23 / 2024-26) found an
   // edge for each: RS line at a 1-year high, beating the index on 60%+ of 20 days, rising on half the index's down days.
+  function adrChip(it) {                                  // 2.9.153: average daily range, shown with or without an RS line
+    const a = num(px(it).adr20); if (a === null) return '';
+    return `<span class="emc ${a >= 4 ? 'up' : 'flat'}" title="Average daily range over 20 sessions (high / low). In the 2019-26 backtest, setups with 4%+ made the most a trade"><b>Daily range</b>${a.toFixed(1)}%</span>`;
+  }
   function rslChips(it) {
-    const r = px(it).rsl; if (!r || typeof r !== 'object') return '';
+    const r = px(it).rsl; if (!r || typeof r !== 'object') return adrChip(it);
     const out = [], months = Math.round(num(r.win) / 21), off = num(r.offPct);
     if (r.high === true) out.push(`<span class="emc up" title="Price divided by NIFTY 500 is at its highest of the last ${r.win} sessions (about ${months} months)"><b>RS line</b>new high</span>`);
     else if (off !== null) out.push(`<span class="emc ${off > -5 ? 'flat' : 'down'}" title="Price divided by NIFTY 500, below its highest of the last ${r.win} sessions"><b>RS line</b>${Math.abs(off).toFixed(1)}% off high</span>`);
@@ -503,7 +507,7 @@
     if (d !== null && n) out.push(`<span class="emc ${d / n >= 0.6 ? 'up' : d / n < 0.4 ? 'down' : 'flat'}" title="Sessions out of the last ${n} where the stock did better than NIFTY 500"><b>Beat index</b>${d} of ${n} days</span>`);
     const u = num(r.dn), m = num(r.dnN);
     if (u !== null && m >= 4) out.push(`<span class="emc ${u / m >= 0.5 ? 'up' : u === 0 ? 'down' : 'flat'}" title="Of the last ${n || 20} sessions, NIFTY 500 fell on ${m}; the stock rose on ${u} of them"><b>Index down days</b>up on ${u} of ${m}</span>`);
-    return out.join('');
+    return out.join('') + adrChip(it);
   }
   function trendBlock(it) {
     const chips = [['ema10', '10 EMA'], ['ema20', '20 EMA'], ['ema50', '50 EMA'], ['sma200', '200 DMA']].map(([k, l]) => {
@@ -1503,18 +1507,19 @@
     // 2.9.150 (owner, 14 Dec: "Top 3 and the check"): buys in RS rating order, highest first, unrated last. Display
     // only: the 13 Dec site backtest (Darvas only, 10 seeds) grew the account 20.3% a year taking the highest RS first
     // vs 12.7% in random order. Which to pick when there are more buys than slots stays a February review question.
+    // 2.9.153 (owner, 14 Dec: "Add the display"): daily range band first (4%+, 3-4%, under 3%, unknown), RS inside each band.
     const rsKey = x => rsOf(x.sym) ?? -1;
-    const open = buys.filter(x => !x.held).sort((a, z) => rsKey(z) - rsKey(a)), done = buys.filter(x => x.held);
+    const open = buys.filter(x => !x.held).sort((a, z) => adrBand(z.sym) - adrBand(a.sym) || rsKey(z) - rsKey(a)), done = buys.filter(x => x.held);
     const closed = hm > 930 || !tradingDay;
     const buyRow = x => { const q = bear ? null : boardQty(x.price, x.stop, x.f), risk = x.price && x.stop && x.price > x.stop ? (x.price - x.stop) / x.price * 100 : null;
-      return `<div class="dv-row${x.probs.length ? '' : ' dv-ok'}"><div class="dv-top"><b class="dv-name">${esc(x.sym)}</b><span class="tag">${esc(x.kind)}</span>${rsBadge(x.sym)}${/Darvas/.test(x.kind) ? heatTag(x.sym) : ''}${x.ev !== null && x.ev !== undefined ? ` <span class="tag ${x.ev >= 2 ? 'good' : x.ev < 0 ? 'bad' : ''}">Evidence ${evNum(x.ev)}</span>` : ''}<span class="dv-px n">${inr(x.price)}</span></div>
+      return `<div class="dv-row${x.probs.length ? '' : ' dv-ok'}"><div class="dv-top"><b class="dv-name">${esc(x.sym)}</b><span class="tag">${esc(x.kind)}</span>${rsBadge(x.sym)}${adrTag(x.sym)}${/Darvas/.test(x.kind) ? heatTag(x.sym) : ''}${x.ev !== null && x.ev !== undefined ? ` <span class="tag ${x.ev >= 2 ? 'good' : x.ev < 0 ? 'bad' : ''}">Evidence ${evNum(x.ev)}</span>` : ''}<span class="dv-px n">${inr(x.price)}</span></div>
         <div class="dv-line">${!tradingDay ? `Was a buy at the ${esc(lastName)} close` : closed ? 'Was a buy' : 'Buy 3:15-3:25 pm'} near <b class="n">${inr(x.price)}</b> · stop <b class="n">${inr(x.stop)}</b>${risk !== null ? ` <span class="meta">(risk ${risk.toFixed(1)}%)</span>` : ''}</div>
         <div class="dv-line">${bear ? '<span class="tag bad">Bear market: no new trades</span>' : qtyTxt(q, x.f)}</div>
         <div class="dv-sub">${x.note ? esc(x.note) + '. ' : ''}Exit: ${x.exit}.</div>
         ${x.probs.length ? `<div class="dv-sub">${x.probs.map(t => `<span class="tag warn">${esc(t)}</span>`).join(' ')}</div>` : ''}${(sv => sv ? `<div class="dv-sub"><span class="tag ${sv.level === 'BLOCK' ? 'bad' : 'warn'}" title="${esc(sv.text || '')}">${esc((sv.tags || []).join(', ') || 'Exchange caution')}${sv.level === 'BLOCK' ? ': no new entry' : ''}</span></div>` : '')(survOf(x.sym))}</div>`; };
     const limitNote = !bear && full && open.length ? `<p class="note warn-t">${pos.length} of ${maxT} trades open. ${sw ? `To take a buy, sell <b>${esc(sw.symbol)}</b> first (held ${sw.held} sessions, ${sw.r >= 0 ? '+' : ''}${sw.r.toFixed(1)}R; the swap rule).` : 'No trade fits the swap rule (held 10+ sessions and under +0.5R), so no new buy.'}</p>` : '';
     const free = Math.max(0, maxT - pos.length);
-    const slotNote = !bear && !full && open.length ? `<p class="meta slots"><b>${free} of ${maxT} slots free</b>${open.length > free ? `, ${open.length} buys` : ''}. Highest RS rating first; one trade per sector.</p>` : '';
+    const slotNote = !bear && !full && open.length ? `<p class="meta slots"><b>${free} of ${maxT} slots free</b>${open.length > free ? `, ${open.length} buys` : ''}. Widest daily range first (4%+, then 3-4%, then under 3%), highest RS inside each; one trade per sector.</p>` : '';
     let status;
     if (!tradingDay) status = open.length ? `Market closed today. These formed at the ${esc(lastName)} close, and that close was the buy. Missed one? It is not a buy on the next session unless it qualifies again then (see Near entry).` : `Market closed today. No buy formed at the ${esc(lastName)} close.`;
     else if (closed) status = open.length ? 'The market has closed; these were today\'s buys.' : 'The market has closed. No buy qualified today.';
@@ -2016,6 +2021,18 @@
     return RSMAP[sym] ?? null;
   }
   const rsLevel = sym => { const v = rsOf(sym); return v === null ? 0 : v >= 90 ? 2 : v >= 85 ? 1 : 0; };
+  // 2.9.153 (owner, 14 Dec: "Add the display"): average daily range (ADR, mean of high / low - 1 over 20 sessions).
+  // 14 Dec fast-move backtest (live setups, 0.6% cost, 2019-23 / 2024-26): ADR 4%+ +0.87R / +0.38R a trade, 3-4%
+  // +0.62R / -0.04R, under 3% +0.51R / +0.19R; account taking ADR 4%+, then 3-4%, then the rest (RS inside each) 30.8%
+  // a year vs 28.2% now, same worst fall. Display only: which buy to take stays a February review question.
+  let ADRMAP = null, ADRMAP_OF = null, ADRMAP_N = -1;
+  function adrOf(sym) {
+    const nIt = (S.data.items || []).length;
+    if (ADRMAP_OF !== S.data || ADRMAP_N !== nIt) { ADRMAP = {}; (S.data.items || []).forEach(it => { if (!(it.symbol in ADRMAP)) ADRMAP[it.symbol] = num(px(it).adr20); }); ADRMAP_OF = S.data; ADRMAP_N = nIt; }
+    return ADRMAP[sym] ?? null;
+  }
+  const adrBand = sym => { const v = adrOf(sym); return v === null ? -1 : v >= 4 ? 2 : v >= 3 ? 1 : 0; };
+  const adrTag = sym => { const v = adrOf(sym); return v === null ? '' : ` <span class="tag ${v >= 4 ? 'good' : ''}" title="Average daily range over 20 sessions (high / low). Wider-range buys made more a trade in the 2019-26 backtest">Range ${v.toFixed(1)}%/day</span>`; };
   // 2.9.133 (owner, 9 Dec: "when the sector leader is locked in UC the others get attention; make something like that"):
   // industries with a spark (a stock up 10%+ on 3x volume, or locked in its upper circuit on 3x volume) in the last 10
   // sessions. A where-to-look flag: the buy stays a peer's Darvas pullback (10 EMA reversal), best with RS 90+.
@@ -2384,7 +2401,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.152';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.153';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';

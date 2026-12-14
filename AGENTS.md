@@ -1123,3 +1123,9 @@ Sizing, one account 2019-26 (CAGR / worst fall / 2024-26): Darvas RS 85+ only: n
 
 ## 2.9.152 — off-rule plan line after a part sell (display only)
 - planNote: an off-rule trade with partialExits now says "Half sold; sell the rest on a close below the 20 EMA ...; emergency stop ..." instead of still telling you to sell half below the 10 EMA (MARSONS after the 14 Dec part sell). No rule change.
+
+## 2.9.153 — daily range (ADR) on Today and stock cards; Today buys by range band, then RS (owner, 14 Dec 2026: "Add the display")
+Display only. No buy, stop, exit or sizing rule changed; which buy to take stays a February review question.
+- Engine: `pead_plus.daily_range_pct(highs, lows, n=20)` = mean of high / low − 1 over the last 20 sessions, in %. Stored as `plus.price.adr20`, published via PAGE_PRICE_KEEP. EOD_REPLAY_REV 2.9.153 rebuilds every stock once (replay also skips only when `adr20` is present).
+- Page: "Daily range x%" chip with the EMA/RS chips (stock cards, My trades); "Range x%/day" tag on Today buy rows (green at 4%+). Today's open buys sort by range band (4%+, 3–4%, under 3%, unknown), then RS inside each band; slot note says so.
+- Why (14 Dec fast-move study, research scripts in the project folder, not the repo): of 26,590 +10%-in-5-sessions moves (2019–26), the live setups flagged 5.1%; wide-range stocks start more fast moves up (ADR 4%+ lift 1.54) and more drops. Live signals per trade at 0.6% cost (2019–23 / 2024–26): ADR 4%+ +0.87R / +0.38R, 3–4% +0.62R / −0.04R, under 3% +0.51R / +0.19R. Account (10 seeds): live order 28.2% a year, worst fall 21%; range band then RS 30.8% (seeds 30.5–31.4), worst fall 21%, 2024–26 31.8% vs 26.4%. Momentum-burst, chase, tight-anticipation and intraday-breakout entries all lost money or added drawdown out of sample, so none was added. Survivorship caveat: universe is today's listed symbols.

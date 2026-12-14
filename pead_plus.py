@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.152"
+MODULE_VERSION = "2.9.153"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -297,6 +297,20 @@ def _index_map() -> dict[str, float]:
     return _INDEX["map"]
 
 
+def daily_range_pct(highs: list[Any], lows: list[Any], n: int = 20) -> float | None:
+    """2.9.153 (owner, 14 Dec: "Add the display"): average daily range (ADR), the mean of high / low - 1 over the last
+    n sessions, in %. None with fewer than n usable sessions. Display only. The 14 Dec fast-move backtest found the
+    live setups made +0.87R / +0.38R a trade (2019-23 / 2024-26, 0.6% cost) with ADR 4%+ vs +0.51R / +0.19R under 3%."""
+    pairs = []
+    for h, l in zip(highs[-n:], lows[-n:]):
+        h, l = _num(h), _num(l)
+        if h is not None and l is not None and l > 0 and h >= l:
+            pairs.append(h / l - 1)
+    if len(pairs) < n:
+        return None
+    return round(sum(pairs) / len(pairs) * 100, 2)
+
+
 def rs_line_stats(dates: list[str], closes: list[Any], index: dict[str, float]) -> dict[str, Any] | None:
     """Pure. RS line = close / index close on the sessions both have, up to RSL_WINDOW of the stock's last
     sessions. high: the line's latest value is at its highest of the window (the window length is in win).
@@ -351,6 +365,7 @@ def extended_features(frame: Any, reaction_date: date | None, *, released: bool,
         "high_52w": _r2(close.tail(252).max()),
         "low_52w": _r2(close.tail(252).min()),
         "last_session": f["Date"].iloc[-1].date().isoformat(),
+        "adr20": None,                                  # 2.9.153: average daily range %, set below when highs / lows exist
     }
     # 2.9.142 (owner, 13 Dec: "start with all three"): the RS score (2 x 3-month + 6-month move) every
     # RS_HIST_STEP sessions back, newest first, so rs_ratings can rank each past week too. Display only.
@@ -376,6 +391,7 @@ def extended_features(frame: Any, reaction_date: date | None, *, released: bool,
         tr = pd.concat([(f["High"] - f["Low"]), (f["High"] - prev).abs(), (f["Low"] - prev).abs()], axis=1).max(axis=1)
         out["atr14"] = _r2(tr.tail(14).mean())
         out["high_52w_hl"] = _r2(f["High"].tail(252).max())      # 2.9.105: the 8-year backtest's 52-week high (daily highs)
+        out["adr20"] = daily_range_pct(list(f["High"]), list(f["Low"]))   # 2.9.153 (display only)
     elif len(f) > 15:
         out["atr14"] = _r2(close.diff().abs().tail(14).mean() * 1.25)   # close-only proxy (BSE data)
 
@@ -4653,7 +4669,7 @@ def theme_tags(items: list[dict[str, Any]], themes: list[dict[str, Any]] | None)
 # for illiquid stocks you do not hold, no chart / peers / checklists. The full
 # intelligence.json is still published for the alerts and the checks.
 # ---------------------------------------------------------------------------
-PAGE_PRICE_KEEP = ("rsl", "stage", "ret_21d_pct", "ret_63d_pct", "base_broken", "return_since_result_pct", "hv_label",
+PAGE_PRICE_KEEP = ("rsl", "adr20", "stage", "ret_21d_pct", "ret_63d_pct", "base_broken", "return_since_result_pct", "hv_label",
                    "ema10", "ema20", "ema21", "ema50",       # 2.9.142: ema50 for the EMA-distance chips "last_session", "close_in_range_pct", "sessions_since_reaction",
                    "q1_reaction_return_pct", "q1_reaction_rvol", "q1_return_to_q2_pct")
 PAGE_ILLIQUID_DROP_PLUS = ("chart", "peers", "topDown", "hands", "links", "identity", "lens", "margins",
