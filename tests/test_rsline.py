@@ -74,6 +74,7 @@ class RsLine(unittest.TestCase):
         src = (ROOT / "pead_v2.py").read_text(encoding="utf-8")
         self.assertIn("pead_plus.INDEX_LOADER = load_index_cache", src)
         self.assertIn("pead_plus.reset_index_series()", src)
+        self.assertIn('and "rsl" in (plus.get("price") or {})', src)     # an up-to-date stock without rsl is rebuilt once
 
 
 class Page(unittest.TestCase):

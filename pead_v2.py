@@ -8823,7 +8823,8 @@ def replay_eod(store: "EventStore", *, budget_seconds: float | None = None) -> d
                 and not (not days[-1].get("provisional") and _built_before_official(plus, latest)) \
                 and not (plus.get("priceSource") == "BSE_PRICE" and plus.get("eodRev") != EOD_REPLAY_REV) \
                 and "ema50" in (plus.get("price") or {}) \
-                and "rs_scores" in (plus.get("price") or {}):      # 2.9.107: price features from before 2.9.105; 2.9.142: RS history
+                and "rs_scores" in (plus.get("price") or {}) \
+                and "rsl" in (plus.get("price") or {}):            # 2.9.107: price features from before 2.9.105; 2.9.142: RS history; 2.9.150: RS line
             continue
         todo.append(event)
     try:
