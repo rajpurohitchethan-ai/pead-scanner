@@ -1120,3 +1120,6 @@ Sizing, one account 2019-26 (CAGR / worst fall / 2024-26): Darvas RS 85+ only: n
 - master/positions.json MARSONS: partialExits 14 Dec, 190.06 (market, 10:45 am), fraction 0.48 (about half; a share of the position, never a quantity). +1.30R on the sold part. The off-rule card already shows "Half sold; hold rest", the rest sells below the 20 EMA, emergency stop 159.37.
 - review_scorecard: each open trade gets bookedR (sum of fraction x R of each part sell) and each row openBookedR; the Feb review table shows "x.xxR banked" next to an open trade's R. Closed trades already blend part sells (closed_trade_view).
 - Test: tests/test_review.py BookedRTests.
+
+## 2.9.152 — off-rule plan line after a part sell (display only)
+- planNote: an off-rule trade with partialExits now says "Half sold; sell the rest on a close below the 20 EMA ...; emergency stop ..." instead of still telling you to sell half below the 10 EMA (MARSONS after the 14 Dec part sell). No rule change.

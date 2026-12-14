@@ -1030,6 +1030,7 @@
   // the card's plan line: an off-rule trade gets its own exit in words (the engine's note gives the PEAD plan)
   function planNote(p) {
     if (!isOffRule(p)) return p.note || '';
+    if ((p.partialExits || []).length) return `Off-rule: your own exit. Half sold; sell the rest on a close below the 20 EMA (${inr(p.ema20)}); emergency stop ${inr(p.initialStop)}.`;   // 2.9.152
     return `Off-rule: your own exit. Sell half on a close below the 10 EMA (${inr(p.ema10)}) and the rest on a close below the 20 EMA (${inr(p.ema20)}); emergency stop ${inr(p.initialStop)}.`;
   }
   function blotter(list) {
@@ -2383,7 +2384,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.151';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.152';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';
