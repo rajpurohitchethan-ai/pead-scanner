@@ -491,9 +491,23 @@
     const W = 96, H = 26, n = h.length, pts = h.map((v, i) => num(v) === null ? null : [(i / (n - 1)) * W, H - 2 - (num(v) / 99) * (H - 4)]).filter(Boolean);
     return `<svg class="rs-spark" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true"><line x1="0" x2="${W}" y1="${H - 2 - (80 / 99) * (H - 4)}" y2="${H - 2 - (80 / 99) * (H - 4)}" class="rs-80"/><polyline points="${pts.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ')}"/><circle cx="${pts[pts.length - 1][0].toFixed(1)}" cy="${pts[pts.length - 1][1].toFixed(1)}" r="2.5"/></svg>`;
   }
+  // 2.9.150 (owner, 14 Dec: "Top 3 and the check"): RS line and RS days chips. Display only, no rule reads them.
+  // RS line = close / NIFTY 500. The 13 Dec site backtest (Darvas 4% day, 0.6% cost, 2019-23 / 2024-26) found an
+  // edge for each: RS line at a 1-year high, beating the index on 60%+ of 20 days, rising on half the index's down days.
+  function rslChips(it) {
+    const r = px(it).rsl; if (!r || typeof r !== 'object') return '';
+    const out = [], months = Math.round(num(r.win) / 21), off = num(r.offPct);
+    if (r.high === true) out.push(`<span class="emc up" title="Price divided by NIFTY 500 is at its highest of the last ${r.win} sessions (about ${months} months)"><b>RS line</b>new high</span>`);
+    else if (off !== null) out.push(`<span class="emc ${off > -5 ? 'flat' : 'down'}" title="Price divided by NIFTY 500, below its highest of the last ${r.win} sessions"><b>RS line</b>${Math.abs(off).toFixed(1)}% off high</span>`);
+    const d = num(r.days), n = num(r.daysN);
+    if (d !== null && n) out.push(`<span class="emc ${d / n >= 0.6 ? 'up' : d / n < 0.4 ? 'down' : 'flat'}" title="Sessions out of the last ${n} where the stock did better than NIFTY 500"><b>Beat index</b>${d} of ${n} days</span>`);
+    const u = num(r.dn), m = num(r.dnN);
+    if (u !== null && m >= 4) out.push(`<span class="emc ${u / m >= 0.5 ? 'up' : u === 0 ? 'down' : 'flat'}" title="Of the last ${n || 20} sessions, NIFTY 500 fell on ${m}; the stock rose on ${u} of them"><b>Index down days</b>up on ${u} of ${m}</span>`);
+    return out.join('');
+  }
   function trendBlock(it) {
     const chips = [['ema10', '10 EMA'], ['ema20', '20 EMA'], ['ema50', '50 EMA'], ['sma200', '200 DMA']].map(([k, l]) => {
-      const d = emaDist(it, k); return d === null ? '' : `<span class="emc ${d >= 0 ? 'up' : 'down'}" title="Price ${d >= 0 ? 'above' : 'below'} the ${l}"><b>${l}</b>${pct(d)}</span>`; }).join('');
+      const d = emaDist(it, k); return d === null ? '' : `<span class="emc ${d >= 0 ? 'up' : 'down'}" title="Price ${d >= 0 ? 'above' : 'below'} the ${l}"><b>${l}</b>${pct(d)}</span>`; }).join('') + rslChips(it);
     const h = rsHist(it), now = num(P(it).rsRating), ch = rs4w(it);
     const rs = h ? `<div class="rs-hist">${rsSpark(h)}<span>RS <b>${now ?? '—'}</b>${ch !== null ? ` <b class="${ch > 0 ? 'up' : ch < 0 ? 'down' : ''}">${ch > 0 ? '▲' : ch < 0 ? '▼' : ''}${Math.abs(ch)}</b> in 4 weeks` : ''}${num(h[0]) !== null ? ` · ${h[0]} eight weeks ago` : ''}</span></div>` : '';
     return chips || rs ? `<div class="trend">${chips ? `<div class="emas" aria-label="Distance from the moving averages">${chips}</div>` : ''}${rs}</div>` : '';
@@ -1485,22 +1499,28 @@
           note: r.next && r.next.ok ? `Next session it is judged again: zone ${inr(r.next.low)}–${inr(r.next.high)}, stop ${inr(r.next.stop)}` : 'No buy zone for the next session' });
       }
     }
-    const open = buys.filter(x => !x.held), done = buys.filter(x => x.held);
+    // 2.9.150 (owner, 14 Dec: "Top 3 and the check"): buys in RS rating order, highest first, unrated last. Display
+    // only: the 13 Dec site backtest (Darvas only, 10 seeds) grew the account 20.3% a year taking the highest RS first
+    // vs 12.7% in random order. Which to pick when there are more buys than slots stays a February review question.
+    const rsKey = x => rsOf(x.sym) ?? -1;
+    const open = buys.filter(x => !x.held).sort((a, z) => rsKey(z) - rsKey(a)), done = buys.filter(x => x.held);
     const closed = hm > 930 || !tradingDay;
     const buyRow = x => { const q = bear ? null : boardQty(x.price, x.stop, x.f), risk = x.price && x.stop && x.price > x.stop ? (x.price - x.stop) / x.price * 100 : null;
-      return `<div class="dv-row${x.probs.length ? '' : ' dv-ok'}"><div class="dv-top"><b class="dv-name">${esc(x.sym)}</b><span class="tag">${esc(x.kind)}</span>${/Darvas/.test(x.kind) ? rsBadge(x.sym) + heatTag(x.sym) : ''}${x.ev !== null && x.ev !== undefined ? ` <span class="tag ${x.ev >= 2 ? 'good' : x.ev < 0 ? 'bad' : ''}">Evidence ${evNum(x.ev)}</span>` : ''}<span class="dv-px n">${inr(x.price)}</span></div>
+      return `<div class="dv-row${x.probs.length ? '' : ' dv-ok'}"><div class="dv-top"><b class="dv-name">${esc(x.sym)}</b><span class="tag">${esc(x.kind)}</span>${rsBadge(x.sym)}${/Darvas/.test(x.kind) ? heatTag(x.sym) : ''}${x.ev !== null && x.ev !== undefined ? ` <span class="tag ${x.ev >= 2 ? 'good' : x.ev < 0 ? 'bad' : ''}">Evidence ${evNum(x.ev)}</span>` : ''}<span class="dv-px n">${inr(x.price)}</span></div>
         <div class="dv-line">${!tradingDay ? `Was a buy at the ${esc(lastName)} close` : closed ? 'Was a buy' : 'Buy 3:15-3:25 pm'} near <b class="n">${inr(x.price)}</b> · stop <b class="n">${inr(x.stop)}</b>${risk !== null ? ` <span class="meta">(risk ${risk.toFixed(1)}%)</span>` : ''}</div>
         <div class="dv-line">${bear ? '<span class="tag bad">Bear market: no new trades</span>' : qtyTxt(q, x.f)}</div>
         <div class="dv-sub">${x.note ? esc(x.note) + '. ' : ''}Exit: ${x.exit}.</div>
         ${x.probs.length ? `<div class="dv-sub">${x.probs.map(t => `<span class="tag warn">${esc(t)}</span>`).join(' ')}</div>` : ''}${(sv => sv ? `<div class="dv-sub"><span class="tag ${sv.level === 'BLOCK' ? 'bad' : 'warn'}" title="${esc(sv.text || '')}">${esc((sv.tags || []).join(', ') || 'Exchange caution')}${sv.level === 'BLOCK' ? ': no new entry' : ''}</span></div>` : '')(survOf(x.sym))}</div>`; };
     const limitNote = !bear && full && open.length ? `<p class="note warn-t">${pos.length} of ${maxT} trades open. ${sw ? `To take a buy, sell <b>${esc(sw.symbol)}</b> first (held ${sw.held} sessions, ${sw.r >= 0 ? '+' : ''}${sw.r.toFixed(1)}R; the swap rule).` : 'No trade fits the swap rule (held 10+ sessions and under +0.5R), so no new buy.'}</p>` : '';
+    const free = Math.max(0, maxT - pos.length);
+    const slotNote = !bear && !full && open.length ? `<p class="meta slots"><b>${free} of ${maxT} slots free</b>${open.length > free ? `, ${open.length} buys` : ''}. Highest RS rating first; one trade per sector.</p>` : '';
     let status;
     if (!tradingDay) status = open.length ? `Market closed today. These formed at the ${esc(lastName)} close, and that close was the buy. Missed one? It is not a buy on the next session unless it qualifies again then (see Near entry).` : `Market closed today. No buy formed at the ${esc(lastName)} close.`;
     else if (closed) status = open.length ? 'The market has closed; these were today\'s buys.' : 'The market has closed. No buy qualified today.';
     else if (hm < 870) status = 'The board checks today\'s candles from 2:30 pm; phone alerts come from 3:08 pm with the stop and size. Buy only 3:15-3:25 pm, at the close.';
     else status = open.length ? `Checked ${b ? esc(b.at) + ' IST' : 'today'}; it re-checks every 5 minutes until 3:27. Buy only if the row is still here at 3:15-3:25 pm (limit order), then place the stop.` : `Nothing qualifies right now${b ? ` (checked ${b.checked} stocks at ${esc(b.at)} IST)` : ''}. It re-checks every 5 minutes until 3:27.`;
     const buySec = `<div class="bl-grp"><h4><span class="vpill v-buy">1</span> ${!tradingDay ? `Were buys at the ${esc(lastName)} close` : closed ? 'Was ready to buy today' : 'Ready to buy, 3:15-3:25 pm'} <span class="meta">${open.length || ''}</span></h4>
-      ${bear && open.length ? '<p class="note warn-t">Bear market: these are shown for the record only. No new trades.</p>' : limitNote}
+      ${bear && open.length ? '<p class="note warn-t">Bear market: these are shown for the record only. No new trades.</p>' : limitNote || slotNote}
       ${open.length ? `<div class="dv-list">${open.map(buyRow).join('')}</div>` : ''}
       <p class="meta">${status}</p>
       ${done.length ? `<p class="meta">Bought today: ${done.map(x => `<b>${esc(x.sym)}</b> (${esc(x.kind)})`).join(', ')}.</p>` : ''}</div>`;
@@ -2363,7 +2383,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.149';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.150';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';

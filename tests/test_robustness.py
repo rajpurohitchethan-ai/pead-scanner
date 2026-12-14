@@ -7026,7 +7026,7 @@ class RsBadgeTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         js = (root / "intelligence.js").read_text(encoding="utf-8")
         self.assertIn("v >= 90 ? 2 : v >= 85 ? 1 : 0", js)
-        self.assertIn("${/Darvas/.test(x.kind) ? rsBadge(x.sym) + heatTag(x.sym) : ''}", js)          # ready to buy
+        self.assertIn("${rsBadge(x.sym)}${/Darvas/.test(x.kind) ? heatTag(x.sym) : ''}", js)          # ready to buy (2.9.150: RS on every row)
         self.assertIn("${/^Darvas/.test(kind) ? rsBadge(sym, true) + heatTag(sym) : ''}", js)        # near entry / watching
         self.assertIn("rsLevel(b.w.r.symbol) - rsLevel(a.w.r.symbol)", js)             # Darvas tab: strongest first
         self.assertIn("<b class=\"dv-name\">${esc(r.symbol)}</b>${rsBadge(r.symbol, true)}", js)

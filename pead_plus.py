@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.149"
+MODULE_VERSION = "2.9.150"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -270,6 +270,57 @@ def trend_stage(close: Any) -> dict[str, Any] | None:
 
 RS_HIST_STEP, RS_HIST_POINTS = 5, 9      # 2.9.142: RS rating history, one point a week for 8 weeks
 
+# 2.9.150 (owner, 14 Dec: "Top 3 and the check"): the RS line (close / NIFTY 500) and how often the stock beat the
+# index, as other screeners show them. Display only: no rule reads them. The 13 Dec site backtest (Darvas 4% day,
+# 0.6% cost) found both separate winners in 2019-23 and 2024-26. The engine hands the index in through INDEX_LOADER.
+RSL_WINDOW, RSL_DAYS, RSL_MIN = 252, 20, 120
+INDEX_LOADER = None
+_INDEX: dict[str, Any] = {}
+
+
+def reset_index_series() -> None:
+    _INDEX.clear()
+
+
+def _index_map() -> dict[str, float]:
+    if "map" not in _INDEX:
+        m: dict[str, float] = {}
+        try:
+            cache = INDEX_LOADER() if INDEX_LOADER else {}
+            for d, c in zip(cache.get("dates") or [], cache.get("closes") or []):
+                v = _num(c)
+                if v and v > 0:
+                    m[str(d)[:10]] = v
+        except Exception:
+            m = {}
+        _INDEX["map"] = m
+    return _INDEX["map"]
+
+
+def rs_line_stats(dates: list[str], closes: list[Any], index: dict[str, float]) -> dict[str, Any] | None:
+    """Pure. RS line = close / index close on the sessions both have, up to RSL_WINDOW of the stock's last
+    sessions. high: the line's latest value is at its highest of the window (the window length is in win).
+    days / daysN: sessions out of the last RSL_DAYS where the stock's daily move beat the index's.
+    dn / dnN: of those sessions, the index's down days and how many the stock rose on. None when the index
+    and the stock share fewer than RSL_MIN sessions (missing stays missing)."""
+    pts = [(str(d)[:10], _num(c)) for d, c in zip(dates[-RSL_WINDOW:], closes[-RSL_WINDOW:])]
+    pts = [(d, c, index[d]) for d, c in pts if c and c > 0 and d in index]
+    if len(pts) < RSL_MIN:
+        return None
+    line = [c / ix for _, c, ix in pts]
+    top = max(line[:-1])
+    days = dn = dnn = 0
+    tail = pts[-(RSL_DAYS + 1):]
+    for (_, c0, i0), (_, c1, i1) in zip(tail, tail[1:]):
+        sr, ir = c1 / c0 - 1, i1 / i0 - 1
+        days += sr > ir
+        if ir < 0:
+            dnn += 1
+            dn += sr > 0
+    return {"high": line[-1] >= top, "win": len(pts), "offPct": _r2((line[-1] / max(top, line[-1]) - 1) * 100),
+            "days": days, "daysN": len(tail) - 1, "dn": dn, "dnN": dnn, "asOf": pts[-1][0]}
+
+
 
 def extended_features(frame: Any, reaction_date: date | None, *, released: bool,
                       q1_reaction_date: date | None = None, q2_boundary: date | None = None,
@@ -312,6 +363,13 @@ def extended_features(frame: Any, reaction_date: date | None, *, released: bool,
         else:
             break
     out["rs_scores"] = rs_scores
+    try:                                                  # 2.9.150: RS line and RS days (display only)
+        im = _index_map()
+        if im:
+            t = f.tail(RSL_WINDOW)
+            out["rsl"] = rs_line_stats([d.date().isoformat() for d in t["Date"]], list(t["Close"]), im)
+    except Exception:
+        out["rsl"] = None
     has_hl = f["High"].notna().sum() > len(f) * 0.8 and f["Low"].notna().sum() > len(f) * 0.8
     if has_hl and len(f) > 15:
         prev = close.shift(1)
@@ -4595,7 +4653,7 @@ def theme_tags(items: list[dict[str, Any]], themes: list[dict[str, Any]] | None)
 # for illiquid stocks you do not hold, no chart / peers / checklists. The full
 # intelligence.json is still published for the alerts and the checks.
 # ---------------------------------------------------------------------------
-PAGE_PRICE_KEEP = ("stage", "ret_21d_pct", "ret_63d_pct", "base_broken", "return_since_result_pct", "hv_label",
+PAGE_PRICE_KEEP = ("rsl", "stage", "ret_21d_pct", "ret_63d_pct", "base_broken", "return_since_result_pct", "hv_label",
                    "ema10", "ema20", "ema21", "ema50",       # 2.9.142: ema50 for the EMA-distance chips "last_session", "close_in_range_pct", "sessions_since_reaction",
                    "q1_reaction_return_pct", "q1_reaction_rvol", "q1_return_to_q2_pct")
 PAGE_ILLIQUID_DROP_PLUS = ("chart", "peers", "topDown", "hands", "links", "identity", "lens", "margins",
