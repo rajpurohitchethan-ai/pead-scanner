@@ -1827,7 +1827,7 @@
     if (sc && (sc.rows || []).length) {
       h += `<section class="card gm"><h3>Live vs backtest <span class="meta">${sc.closed} closed trade${sc.closed === 1 ? '' : 's'}${num(sc.avgR) !== null ? ` · ${R(sc.avgR)} a trade` : ''}</span></h3>
         <div class="tscroll"><table class="sectbl rvtbl"><thead><tr><th>Setup</th><th class="r">Closed</th><th class="r">Live / trade</th><th class="r">Backtest</th></tr></thead><tbody>
-        ${sc.rows.map(r => `<tr><td>${esc(r.label)}${r.open ? `<div class="meta">${r.open} open${num(r.openR) !== null ? ` · <span class="${cls(r.openR)}">${R(r.openR)}</span>` : ''}</div>` : ''}${r.closed && !r.enough ? '<div class="meta">too few to judge</div>' : ''}</td>
+        ${sc.rows.map(r => `<tr><td>${esc(r.label)}${r.open ? `<div class="meta">${r.open} open${num(r.openR) !== null ? ` · <span class="${cls(r.openR)}">${R(r.openR)}</span>` : ''}${num(r.openBookedR) !== null ? ` · <span class="${cls(r.openBookedR)}">${R(r.openBookedR)} banked</span>` : ''}</div>` : ''}${r.closed && !r.enough ? '<div class="meta">too few to judge</div>' : ''}</td>
           <td class="r n">${r.closed}${num(r.winRate) !== null ? `<div class="meta">${Math.round(r.winRate)}% won</div>` : ''}</td>
           <td class="r n ${cls(r.avgR)}">${R(r.avgR)}${num(r.vsBacktestR) !== null ? `<div class="meta ${cls(r.vsBacktestR)}">${R(r.vsBacktestR)} vs test</div>` : ''}</td>
           <td class="r n">${r.backtest ? R(r.backtest.r2426) + `<div class="meta">2024-26 · 2019-23 ${R(r.backtest.r1923)}</div>` : '<span class="meta">none</span>'}</td></tr>`).join('')}
@@ -2383,7 +2383,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.150';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.151';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';

@@ -249,3 +249,18 @@ class Followup(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BookedRTests(unittest.TestCase):
+    def test_part_sell_banks_r_on_open_trade(self):
+        """2.9.151: MARSONS sold 48% at 190.06 (entry 172.74, stop 159.37): 0.48 x 1.2954R = 0.62R banked."""
+        import pead_plus as pp
+        pos = {"symbol": "MARSONS", "entryDate": "2026-12-10", "entryPrice": 172.74, "stop": 159.37, "status": "OPEN",
+               "partialExits": [{"date": "2026-12-14", "price": 190.06, "fraction": 0.48}]}
+        sc = pp.review_scorecard([pos], [{"symbol": "MARSONS", "rNow": 1.2}])
+        row = next(r for r in sc["rows"] if r["open"])
+        self.assertEqual(row["openTrades"][0]["bookedR"], 0.62)
+        self.assertEqual(row["openBookedR"], 0.62)
+        self.assertEqual(row["openR"], 1.2)
+        self.assertTrue(all(r["openBookedR"] is None for r in sc["rows"] if not r["open"]))
+

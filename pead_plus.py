@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.150"
+MODULE_VERSION = "2.9.151"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -5814,7 +5814,11 @@ def review_scorecard(raw: list[dict[str, Any]], open_views: list[dict[str, Any]]
                 acc[k]["closed"].append({"symbol": v["symbol"], "entryDate": v["entryDate"], "exitDate": v["exitDate"], "r": v["r"]})
         else:
             vw = views.get(str(pos["symbol"]).upper()) or {}
-            acc[k]["open"].append({"symbol": pos["symbol"], "entryDate": pos.get("entryDate"), "rNow": _r2(vw.get("rNow"))})
+            e_, s_ = _num(pos.get("entryPrice")), _num(pos.get("stop"))   # 2.9.151: R already banked by part sells
+            bk = [(_num(x.get("fraction")), _num(x.get("price"))) for x in pos.get("partialExits") or [] if isinstance(x, dict)]
+            booked = sum(f * (px - e_) / (e_ - s_) for f, px in bk if f and px) if bk and e_ and s_ and e_ > s_ else None
+            acc[k]["open"].append({"symbol": pos["symbol"], "entryDate": pos.get("entryDate"), "rNow": _r2(vw.get("rNow")),
+                                   "bookedR": _r2(booked)})
     rows = []
     for k, a in acc.items():
         rs = [c["r"] for c in a["closed"]]
@@ -5828,6 +5832,8 @@ def review_scorecard(raw: list[dict[str, Any]], open_views: list[dict[str, Any]]
                      "bestR": _r2(max(rs)) if rs else None, "worstR": _r2(min(rs)) if rs else None,
                      "profitFactor": _r2(sum(wins) / abs(sum(losses))) if wins and losses else None,
                      "open": len(a["open"]), "openR": _r2(sum(opr)) if opr else None,
+                     "openBookedR": _r2(sum(o["bookedR"] for o in a["open"] if o.get("bookedR") is not None))
+                                    if any(o.get("bookedR") is not None for o in a["open"]) else None,
                      "backtest": bt, "vsBacktestR": _r2(avg - bt["r2426"]) if bt and avg is not None else None,
                      "enough": len(rs) >= REVIEW_MIN_TRADES,
                      "trades": sorted(a["closed"], key=lambda c: str(c.get("exitDate") or ""), reverse=True),

@@ -1115,3 +1115,8 @@ Sizing, one account 2019-26 (CAGR / worst fall / 2024-26): Darvas RS 85+ only: n
 - Header: with the market gauge, one breadth number (the gauge's % above the 50-day); the 21/63-day tiles, the "Breadth:" line and the "Older regime read" are dropped. Pre-trade check and risk hint read the gauge (BEAR = no new trades). Market read notes its prices are from its own session.
 - Feb review: Live vs backtest is 4 columns (open count under the setup, win rate under Closed). master/positions.json: DCI, AONESTEELS, DYNAMATECH carry `offRule: true` (their own setup texts say they were outside the entry rules), so `review_kind` scores them as off-rule after the next engine run.
 - Small: "Market closed · Last close" pill, "1 session held", screener opens with 9 core columns and 8 chips ("Show all N columns", "More filters").
+
+## 2.9.151 — MARSONS part sell recorded; banked R on open trades in the Feb review (owner, 14 Dec 2026: "Update the trade", broker order screen); display only, no rule changed
+- master/positions.json MARSONS: partialExits 14 Dec, 190.06 (market, 10:45 am), fraction 0.48 (about half; a share of the position, never a quantity). +1.30R on the sold part. The off-rule card already shows "Half sold; hold rest", the rest sells below the 20 EMA, emergency stop 159.37.
+- review_scorecard: each open trade gets bookedR (sum of fraction x R of each part sell) and each row openBookedR; the Feb review table shows "x.xxR banked" next to an open trade's R. Closed trades already blend part sells (closed_trade_view).
+- Test: tests/test_review.py BookedRTests.
