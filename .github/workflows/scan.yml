@@ -65,7 +65,8 @@ jobs:
           if [ "$D" -le 5 ] && [ "$M" -ge 480 ] && [ "$M" -le 925 ]; then
             busy=0
             for st in queued in_progress pending waiting requested; do
-              n=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/live.yml/runs?status=${st}&per_page=1" --jq '.total_count' || echo 0)
+              n=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/live.yml/runs?status=${st}&per_page=1" --jq '.total_count' 2>/dev/null || true)
+              case "$n" in ''|*[!0-9]*) n=0 ;; esac
               busy=$((busy + n))
             done
             [ "$busy" -eq 0 ] && gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/live.yml/dispatches" -f ref="${GITHUB_REF_NAME}" && echo "Live price job started." || echo "Live price job already running or queued."
@@ -200,20 +201,41 @@ jobs:
           if [ "$D" -gt 6 ] || [ "$H" -lt 7 ] || [ "$H" -gt 22 ]; then
             echo "Outside Mon-Sat 07:00-22:59 IST: not queuing."; exit 0
           fi
+          # 2.9.155: a GitHub API blip (15 Dec 8:19 pm: "unexpected end of JSON
+          # input", empty reply) failed this step after the scan had already
+          # published, and the owner got a false "scan failed" alert. Counts
+          # must be numbers, and the dispatch is retried before giving up.
           waiting=0
           for st in queued pending waiting requested; do
-            n=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/scan.yml/runs?status=${st}&per_page=1" --jq '.total_count' || echo 0)
+            n=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/scan.yml/runs?status=${st}&per_page=1" --jq '.total_count' 2>/dev/null || true)
+            case "$n" in ''|*[!0-9]*) n=0 ;; esac
             waiting=$((waiting + n))
           done
           if [ "$waiting" -gt 0 ]; then echo "A run is already waiting: not queuing."; exit 0; fi
-          gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/scan.yml/dispatches" -f ref="${GITHUB_REF_NAME}" -f 'inputs[mode]=run'
+          queued=0
+          for i in 1 2 3 4; do
+            if gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/scan.yml/dispatches" -f ref="${GITHUB_REF_NAME}" -f 'inputs[mode]=run'; then
+              queued=1; break
+            fi
+            echo "Dispatch failed (attempt $i); checking whether it went through anyway."
+            sleep $((i * 10))
+            n=0
+            for st in queued pending waiting requested; do
+              c=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/scan.yml/runs?status=${st}&per_page=1" --jq '.total_count' 2>/dev/null || true)
+              case "$c" in ''|*[!0-9]*) c=0 ;; esac
+              n=$((n + c))
+            done
+            if [ "$n" -gt 0 ]; then queued=1; break; fi
+          done
+          if [ "$queued" -ne 1 ]; then echo "::error::Could not queue the next run after 4 tries."; exit 1; fi
           echo "Next run queued."
           # 2.9.59: keep the 5-minute live price job running in market hours
           M=$(( 10#$(TZ=Asia/Kolkata date +%H) * 60 + 10#$(TZ=Asia/Kolkata date +%M) ))
           if [ "$D" -le 5 ] && [ "$M" -ge 540 ] && [ "$M" -le 925 ]; then
             busy=0
             for st in queued in_progress pending waiting requested; do
-              n=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/live.yml/runs?status=${st}&per_page=1" --jq '.total_count' || echo 0)
+              n=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/live.yml/runs?status=${st}&per_page=1" --jq '.total_count' 2>/dev/null || true)
+              case "$n" in ''|*[!0-9]*) n=0 ;; esac
               busy=$((busy + n))
             done
             [ "$busy" -eq 0 ] && gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/live.yml/dispatches" -f ref="${GITHUB_REF_NAME}" && echo "Live price job started." || true
