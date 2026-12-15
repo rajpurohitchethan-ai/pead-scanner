@@ -7614,6 +7614,12 @@ class ScanChainRobustTests(unittest.TestCase):
         self.assertIn("Could not queue the next run after 4 tries", step)
         self.assertIn("live_watchdog.yml/dispatches", step)
 
+    def test_runs_are_counted_from_the_list(self):
+        # GitHub's total_count said 4-7 runs were active while it listed none: the next scan was not queued
+        y = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "scan.yml").read_text(encoding="utf-8")
+        self.assertNotIn("'.total_count'", y)
+        self.assertEqual(y.count("--jq '.workflow_runs | length'"), 4)
+
 
 class StopWordingTests(unittest.TestCase):
     """2.9.155: "1% under the result-day low" only when the stop really is that (CMLL: stop 547.24, low 516.00)."""

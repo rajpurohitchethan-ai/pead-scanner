@@ -65,7 +65,7 @@ jobs:
           if [ "$D" -le 5 ] && [ "$M" -ge 480 ] && [ "$M" -le 925 ]; then
             busy=0
             for st in queued in_progress pending waiting requested; do
-              n=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/live.yml/runs?status=${st}&per_page=1" --jq '.total_count' 2>/dev/null || true)
+              n=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/live.yml/runs?status=${st}&per_page=20" --jq '.workflow_runs | length' 2>/dev/null || true)
               case "$n" in ''|*[!0-9]*) n=0 ;; esac
               busy=$((busy + n))
             done
@@ -205,9 +205,11 @@ jobs:
           # input", empty reply) failed this step after the scan had already
           # published, and the owner got a false "scan failed" alert. Counts
           # must be numbers, and the dispatch is retried before giving up.
+          # Count the runs GitHub LISTS, not total_count: at 21:24 IST on 15 Dec total_count said a run was waiting
+          # (and 7, then 4, in progress) while the list was empty, and the chain stopped with nothing queued.
           waiting=0
           for st in queued pending waiting requested; do
-            n=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/scan.yml/runs?status=${st}&per_page=1" --jq '.total_count' 2>/dev/null || true)
+            n=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/scan.yml/runs?status=${st}&per_page=20" --jq '.workflow_runs | length' 2>/dev/null || true)
             case "$n" in ''|*[!0-9]*) n=0 ;; esac
             waiting=$((waiting + n))
           done
@@ -221,7 +223,7 @@ jobs:
             sleep $((i * 10))
             n=0
             for st in queued pending waiting requested; do
-              c=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/scan.yml/runs?status=${st}&per_page=1" --jq '.total_count' 2>/dev/null || true)
+              c=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/scan.yml/runs?status=${st}&per_page=20" --jq '.workflow_runs | length' 2>/dev/null || true)
               case "$c" in ''|*[!0-9]*) c=0 ;; esac
               n=$((n + c))
             done
@@ -239,7 +241,7 @@ jobs:
           if [ "$D" -le 5 ] && [ "$M" -ge 540 ] && [ "$M" -le 925 ]; then
             busy=0
             for st in queued in_progress pending waiting requested; do
-              n=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/live.yml/runs?status=${st}&per_page=1" --jq '.total_count' 2>/dev/null || true)
+              n=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/live.yml/runs?status=${st}&per_page=20" --jq '.workflow_runs | length' 2>/dev/null || true)
               case "$n" in ''|*[!0-9]*) n=0 ;; esac
               busy=$((busy + n))
             done
