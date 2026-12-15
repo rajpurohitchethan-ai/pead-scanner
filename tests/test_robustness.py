@@ -7026,8 +7026,8 @@ class RsBadgeTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         js = (root / "intelligence.js").read_text(encoding="utf-8")
         self.assertIn("v >= 90 ? 2 : v >= 85 ? 1 : 0", js)
-        self.assertIn("${rsBadge(x.sym)}${adrTag(x.sym)}${/Darvas/.test(x.kind) ? heatTag(x.sym) : ''}", js)          # ready to buy (2.9.150: RS on every row)
-        self.assertIn("${/^Darvas/.test(kind) ? rsBadge(sym, true) + heatTag(sym) : ''}", js)        # near entry / watching
+        self.assertIn("${rsBadge(x.sym)}${adrTag(x.sym)}${indTag(x.sym)}", js)          # ready to buy (2.9.150: RS on every row; 2.9.154: industry rank, no Heating tag)
+        self.assertIn("${/^Darvas/.test(kind) ? rsBadge(sym, true) : ''}${indTag(sym)}", js)        # near entry / watching
         self.assertIn("rsLevel(b.w.r.symbol) - rsLevel(a.w.r.symbol)", js)             # Darvas tab: strongest first
         self.assertIn("<b class=\"dv-name\">${esc(r.symbol)}</b>${rsBadge(r.symbol, true)}", js)
         self.assertNotIn("rsLevel(x.symbol) >= ", js)                                  # nothing filtered out
@@ -7120,7 +7120,7 @@ class IndustryHeatTests(unittest.TestCase):
         js = (root / "intelligence.js").read_text(encoding="utf-8")
         self.assertIn("const hot = heatCard(false);", js)
         self.assertIn("if (seg === 'hot') return segBar + heatCard(true);", js)
-        self.assertIn("rsBadge(sym, true) + heatTag(sym)", js)
+        self.assertIn("rsBadge(sym, true) : ''}${indTag(sym)}", js)
         self.assertIn("Watch, not a buy.", js)
         eng = (root / "pead_v2.py").read_text(encoding="utf-8")
         self.assertIn('"industryHeat": pead_plus.industry_heat(ih_states, ih_ind)', eng)
@@ -7496,3 +7496,45 @@ class ChartActionSectorTests(unittest.TestCase):
         s = self.js()
         view = s[s.index("function viewTrades()"):s.index("function signalOf(")]
         self.assertIn("trendBlock(it)", view)
+
+
+class PageReview154Tests(unittest.TestCase):
+    """2.9.154 (owner, 15 Dec: "Build both"): display fixes from the 15 Dec page review; no rule changed."""
+
+    def js(self):
+        from pathlib import Path
+        return (Path(__file__).resolve().parents[1] / "intelligence.js").read_text(encoding="utf-8")
+
+    def test_industry_rank_replaces_heating_tag(self):
+        js = self.js()
+        self.assertIn("function indRank(sym)", js)
+        self.assertIn("Industry ${r.rank} of ${r.n}", js)
+        self.assertNotIn("heatTag(x.sym)", js)
+        self.assertNotIn("heatTag(r.symbol)", js)
+        self.assertNotIn("+ heatTag(sym)", js)
+
+    def test_sector_tables_sort_by_stage2_share(self):
+        js = self.js()
+        self.assertIn("const sorted = rows.slice().sort((a, b) => s2p(b) - s2p(a)", js)
+        self.assertIn("${sorted.map(r => {", js)
+        self.assertIn(".sort((a, b) => b.s2 / b.n - a.s2 / a.n || (b.rs ?? 0) - (a.rs ?? 0));", js)
+
+    def test_darvas_wording(self):
+        js = self.js()
+        self.assertIn("`only at ${w(z.low)}`", js)
+        self.assertNotIn("the today's zone", js)
+        self.assertNotIn("Closed inside the ${sw === 'today' ? \"today's\"", js)
+        self.assertIn("`Risk if bought ${when}`", js)
+        self.assertIn("% at this price)", js)
+
+    def test_my_trades_old_news_and_result_day_low(self):
+        js = self.js()
+        self.assertIn("function freshNote(n)", js)
+        self.assertIn("${freshNote(p.notes) ? noteBlock(p.notes) : ''}", js)
+        self.assertIn("p.strategy !== 'DARVAS' && num(p.resultDayLow) !== null", js)
+
+    def test_screener_default_filters(self):
+        js = self.js()
+        self.assertIn("'{\"stage2\":true,\"rs80\":true,\"e50\":true}'", js)
+        self.assertIn("store.set('scr2', JSON.stringify(st", js)
+        self.assertNotIn("store.set('scr', ", js)

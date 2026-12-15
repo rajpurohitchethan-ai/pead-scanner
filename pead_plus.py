@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.153"
+MODULE_VERSION = "2.9.154"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -4669,7 +4669,7 @@ def theme_tags(items: list[dict[str, Any]], themes: list[dict[str, Any]] | None)
 # for illiquid stocks you do not hold, no chart / peers / checklists. The full
 # intelligence.json is still published for the alerts and the checks.
 # ---------------------------------------------------------------------------
-PAGE_PRICE_KEEP = ("rsl", "adr20", "stage", "ret_21d_pct", "ret_63d_pct", "base_broken", "return_since_result_pct", "hv_label",
+PAGE_PRICE_KEEP = ("rsl", "adr20", "stage", "ret_21d_pct", "ret_63d_pct", "ret_126d_pct", "base_broken", "return_since_result_pct", "hv_label",
                    "ema10", "ema20", "ema21", "ema50",       # 2.9.142: ema50 for the EMA-distance chips "last_session", "close_in_range_pct", "sessions_since_reaction",
                    "q1_reaction_return_pct", "q1_reaction_rvol", "q1_return_to_q2_pct")
 PAGE_ILLIQUID_DROP_PLUS = ("chart", "peers", "topDown", "hands", "links", "identity", "lens", "margins",
