@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -466,6 +467,32 @@ def _lines(pos: dict) -> tuple[str, str]:
     return hl, rl
 
 
+def off_rule_action(pos: dict, price: float) -> tuple[str, str] | None:
+    """2.9.155: an off-rule trade follows the exit the owner set when buying (2.9.149, the same lines as My trades):
+    half on a close below the 10 EMA, the rest below the 20 EMA, an emergency stop. The phone messages still used the
+    PEAD stop / +1R plan, so CMLL closing under its 10 EMA would have read "Hold". Returns (action, line text);
+    action HOLD, HALF, REST, ALL or EXIT; None for a trade on the rules."""
+    if str(pos.get("strategy") or "").upper() == "DARVAS":
+        return None
+    if pos.get("offRule") is not True and not re.search(r"\boff[- ]rule\b", str(pos.get("setup") or ""), re.I):
+        return None
+    e10, e20, es = _f(pos.get("ema10")), _f(pos.get("ema20")), _f(pos.get("initialStop"))
+    sold = bool(pos.get("partialExits"))
+    at = lambda v: inr(v) if v is not None else "(no data yet)"
+    if es is not None and price < es:
+        return "EXIT", f"the emergency stop {inr(es)}"
+    if e20 is not None and price < e20:
+        return ("REST" if sold else "ALL"), f"the 20 EMA {inr(e20)}"
+    if not sold and e10 is not None and price < e10:
+        return "HALF", f"the 10 EMA {inr(e10)}"
+    if sold:
+        return "HOLD", f"half sold, rest below the 20 EMA {at(e20)}"
+    return "HOLD", f"your exit: half below the 10 EMA {at(e10)}, rest below the 20 EMA {at(e20)}"
+
+
+OFF_RULE_WORDS = {"EXIT": "EXIT", "ALL": "SELL ALL", "REST": "SELL REST", "HALF": "SELL HALF"}
+
+
 def close_summary(page: dict, prices: dict[str, dict]) -> tuple[str, str] | None:
     """2.9.77: one message after 3:30 pm with what the rule says on the closing price for every trade."""
     acts, holds = [], []
@@ -482,6 +509,13 @@ def close_summary(page: dict, prices: dict[str, dict]) -> tuple[str, str] | None
             tr = _f(pos.get("trailStop")) or s0
             (acts if tr is not None and price < tr else holds).append(
                 f"{'EXIT' if tr is not None and price < tr else 'Hold'}: {head} Darvas, 10 EMA trail {inr(tr)}")
+            continue
+        off = off_rule_action(pos, price)                              # 2.9.155
+        if off:
+            if off[0] == "HOLD":
+                holds.append(f"Hold: {head}, {off[1]}")
+            else:
+                acts.append(f"{OFF_RULE_WORDS[off[0]]}: {head} closed below {off[1]} (your off-rule exit)")
             continue
         hl, rl = _lines(pos)
         if pos.get("oneRHit"):
@@ -530,6 +564,14 @@ def alerts_for(page: dict, prices: dict[str, dict]) -> list[tuple[str, str, str,
                 out.append((f"{sym}:half", f"{sym} at +2R {inr(ht)}: sell half",
                             f"Darvas trade {sym} {inr(price)} ({pnl:+.1f}%) reached +2R {inr(ht)}. The rule sells half here; the rest "
                             "keeps trailing the 10 EMA.", "default"))
+            continue
+        off = off_rule_action(pos, price)                              # 2.9.155
+        if off:
+            if off[0] != "HOLD":
+                key = {"EXIT": "stop", "HALF": "half"}.get(off[0], "rest")
+                out.append((f"{sym}:{key}", f"{sym} below {off[1]}",
+                            f"Off-rule trade {sym} {inr(price)} ({pnl:+.1f}%) is below {off[1]}. If it CLOSES below, your own exit "
+                            f"says {OFF_RULE_WORDS[off[0]].lower()}.", "default" if off[0] == "HALF" else "high"))
             continue
         hl, rl = _lines(pos)
         if pos.get("oneRHit"):

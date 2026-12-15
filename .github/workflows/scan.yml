@@ -231,6 +231,11 @@ jobs:
           echo "Next run queued."
           # 2.9.59: keep the 5-minute live price job running in market hours
           M=$(( 10#$(TZ=Asia/Kolkata date +%H) * 60 + 10#$(TZ=Asia/Kolkata date +%M) ))
+          # 2.9.155: GitHub ran the 14:50 live price check 21 hours late (14 Dec's at 12:20 on 15 Dec), so a scan that
+          # ends between 14:40 and 15:20 starts it too. It sends a message only when live prices are stale.
+          if [ "$D" -le 5 ] && [ "$M" -ge 880 ] && [ "$M" -le 920 ]; then
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/live_watchdog.yml/dispatches" -f ref="${GITHUB_REF_NAME}" || true
+          fi
           if [ "$D" -le 5 ] && [ "$M" -ge 540 ] && [ "$M" -le 925 ]; then
             busy=0
             for st in queued in_progress pending waiting requested; do

@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.154"
+MODULE_VERSION = "2.9.155"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -1171,17 +1171,40 @@ def entry_timing_scorecard(logs: list[dict[str, Any]]) -> list[dict[str, Any]]:
 _SPLIT_FACTORS = (1 / 2, 1 / 3, 2 / 3, 1 / 4, 3 / 4, 1 / 5, 2 / 5, 1 / 10, 1 / 20, 1 / 25, 1 / 50, 1 / 100, 4 / 5, 3 / 5)
 
 
+# 2.9.155: share consolidation (reverse split): CCAVENUE 10:1 on 19 Oct 2026, 13.83 -> open 135.65, close 130.05.
+_CONSOLIDATION_FACTORS = (5, 10, 20, 25, 50, 100)
+
+
+def consolidation_factor(prev, close, open_=None, low=None):
+    """5, 10, 20 ... when a session's price sits on a consolidation ratio of the previous close, else None. The close
+    or the open must be within 6% of the ratio (the first session can move up to its band on the new base) and the
+    whole session must trade at least 3x the old close. No ordinary move does that; a relisting at some other
+    multiple (MELSTAR 81x) is not adjusted."""
+    num = lambda v: float(v) if v is not None and v == v and float(v) > 0 else None
+    prev, close, open_, low = num(prev), num(close), num(open_), num(low)
+    if not prev or not close or close < prev * 3 or (low is not None and low < prev * 3):
+        return None
+    for price in (close, open_):
+        if price:
+            best = min(_CONSOLIDATION_FACTORS, key=lambda k: abs(price / prev / k - 1))
+            if abs(price / prev / best - 1) <= 0.06:
+                return best
+    return None
+
+
 def adjust_corporate_actions(frame):
     """Detect overnight price steps that match a split/bonus ratio and divide
     all earlier prices by it (volumes multiplied). A step counts only when the
     close drops by >=35% to within 6% of a standard ratio AND the whole new
-    session trades below the old close (gap, not an intraday collapse)."""
+    session trades below the old close (gap, not an intraday collapse).
+    2.9.155: a share consolidation is the mirror (consolidation_factor)."""
     if frame is None or getattr(frame, "empty", True) or len(frame) < 2:
         return frame
     f = frame.sort_values("Date").reset_index(drop=True).copy()
     closes = f["Close"].astype(float).tolist()
     highs = f["High"].tolist() if "High" in f else [None] * len(f)
     opens = f["Open"].tolist() if "Open" in f else [None] * len(f)
+    lows = f["Low"].tolist() if "Low" in f else [None] * len(f)
     factor_after = [1.0] * len(f)
     events = []
     for i in range(1, len(f)):
@@ -1190,6 +1213,9 @@ def adjust_corporate_actions(frame):
             continue
         r = cur / prev
         if r > 0.65:
+            up = consolidation_factor(prev, cur, opens[i], lows[i])
+            if up:
+                events.append((i, float(up)))
             continue
         hi = highs[i]
         if hi is not None and hi == hi and float(hi) > prev * 0.8:
@@ -2281,7 +2307,8 @@ def position_view(pos: dict[str, Any], item: dict[str, Any] | None, state: dict[
             f"+1R reached: stop at cost {rest:,.2f}.")
     elif last is not None and last < entry:
         view["status"], view["note"] = "BELOW_ENTRY", (f"Below entry; the stop {stop0:,.2f} (1% under the result-day "
-                                                       f"low {low:,.2f}) stands until +1R at {one_r:,.2f}." if low else
+                                                       f"low {low:,.2f}) stands until +1R at {one_r:,.2f}."
+                                                       if low and abs(stop0 / (low * 0.99) - 1) <= 0.005 else
                                                        f"Below entry; stop {stop0:,.2f} stands until +1R at {one_r:,.2f}.")
     else:
         view["status"], view["note"] = "HOLD", (f"Hold. Stop {stop0:,.2f} until a close at +1R ({one_r:,.2f}); then the stop "

@@ -7538,3 +7538,87 @@ class PageReview154Tests(unittest.TestCase):
         self.assertIn("'{\"stage2\":true,\"rs80\":true,\"e50\":true}'", js)
         self.assertIn("store.set('scr2', JSON.stringify(st", js)
         self.assertNotIn("store.set('scr', ", js)
+
+
+class ShareConsolidationTests(unittest.TestCase):
+    """2.9.155 (evening check, 15 Dec): CCAVENUE's 10:1 consolidation (13.83 on 12 Oct -> open 135.65, close 130.05 on
+    19 Oct) was read as a price rise: run-up +788%, RS rating 98, Stage 2 on a stock in a Stage 4 downtrend."""
+
+    def _frame(self, opens, lows, closes):
+        import pandas as pd
+        days = pd.date_range("2026-10-08", periods=len(closes), freq="B")
+        return pd.DataFrame({"Date": days, "Open": opens, "High": [c * 1.05 for c in closes], "Low": lows,
+                             "Close": closes, "Volume": [1000.0] * len(closes)})
+
+    def test_consolidation_scales_the_old_prices_up(self):
+        import pead_plus as pp
+        out = pp.adjust_corporate_actions(self._frame([15, 14.9, 14, 135.65], [14.8, 14.7, 13.8, 122.42], [15.02, 14.9, 13.83, 130.05]))
+        self.assertEqual(out.attrs["corporateActions"][0]["factor"], 10.0)
+        self.assertAlmostEqual(out["Close"].iloc[2], 138.3)
+        self.assertAlmostEqual(out["Volume"].iloc[2], 100.0)
+        self.assertAlmostEqual(out["Close"].iloc[3], 130.05)
+
+    def test_other_jumps_are_left_alone(self):
+        import pead_plus as pp
+        for o, l, c in ((418.7, 418.7, 454.05), (1600.0, 1500.0, 2305.0), (285.0, 284.0, 2846.0)):   # +60%, 8x, touched the old price
+            out = pp.adjust_corporate_actions(self._frame([280, 281, 284, o], [279, 280, 283, l], [281, 282, 284.6, c]))
+            self.assertEqual(out["Close"].iloc[0], 281)
+
+    def test_stored_chart_with_the_step_is_rebuilt(self):
+        import pead_v2 as v
+        self.assertTrue(v._unadjusted_consolidation({"chart": {"close": [14.9, 13.83, 130.05, 123.66]}}))
+        self.assertFalse(v._unadjusted_consolidation({"chart": {"close": [149.0, 138.3, 130.05, None]}}))
+        self.assertFalse(v._unadjusted_consolidation({}))
+        src = Path(v.__file__).read_text(encoding="utf-8")
+        body = src[src.index("def replay_eod("):]
+        self.assertLess(body.index("_unadjusted_consolidation(plus)"), body.index('plus.get("eodTried") == signature'))
+
+
+class OffRulePhoneAlertTests(unittest.TestCase):
+    """2.9.155: phone messages for an off-rule trade use the exit the owner set (the lines My trades has shown since
+    2.9.149), not the PEAD stop / +1R plan (CMLL, bought 14 Dec)."""
+
+    def pos(self, **kw):
+        return {"symbol": "CMLL", "setup": "Off-rule by the owner's choice", "strategy": "PEAD", "entryPrice": 596.23,
+                "initialStop": 547.24, "oneR": 645.22, "oneRHit": False, "ema10": 573.06, "ema20": 559.44, "last": 594.2, **kw}
+
+    def test_lines(self):
+        import live_prices as lp
+        act = lambda price, **kw: lp.off_rule_action(self.pos(**kw), price)[0]
+        self.assertEqual([act(x) for x in (594.2, 570.0, 555.0, 540.0)], ["HOLD", "HALF", "ALL", "EXIT"])
+        part = [{"fraction": 0.5}]
+        self.assertEqual([act(x, partialExits=part) for x in (570.0, 555.0)], ["HOLD", "REST"])
+        self.assertIn("no data yet", lp.off_rule_action(self.pos(ema10=None, ema20=None), 594.2)[1])
+        self.assertIsNone(lp.off_rule_action(self.pos(setup="PEAD pullback entry"), 570.0))
+        self.assertIsNone(lp.off_rule_action(self.pos(strategy="DARVAS"), 570.0))
+
+    def test_messages(self):
+        import live_prices as lp
+        page = {"positions": [self.pos()], "items": []}
+        self.assertIn("SELL HALF: CMLL", lp.close_summary(page, {"CMLL": {"price": 570.0}})[1])
+        self.assertIn("Hold: CMLL", lp.close_summary(page, {"CMLL": {"price": 650.0}})[1])     # no PEAD +1R step
+        got = lp.alerts_for(page, {"CMLL": {"price": 570.0}})
+        self.assertEqual(got[0][0], "CMLL:half")
+        self.assertIn("your own exit says sell half", got[0][2])
+        self.assertEqual(lp.alerts_for(page, {"CMLL": {"price": 594.2}}), [])
+
+
+class ScanChainRobustTests(unittest.TestCase):
+    """2.9.155: on 15 Dec one empty GitHub answer while queuing the next run marked a good scan as failed (phone
+    message) and stopped the chain; the 14:50 live price check ran 21 hours late."""
+
+    def test_queue_step_retries_and_starts_the_watchdog(self):
+        y = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "scan.yml").read_text(encoding="utf-8")
+        step = y[y.index("- name: Queue the next run"):y.index("- name: Tell the owner when the scan breaks")]
+        self.assertIn("for i in 1 2 3 4; do", step)
+        self.assertIn("Could not queue the next run after 4 tries", step)
+        self.assertIn("live_watchdog.yml/dispatches", step)
+
+
+class StopWordingTests(unittest.TestCase):
+    """2.9.155: "1% under the result-day low" only when the stop really is that (CMLL: stop 547.24, low 516.00)."""
+
+    def test_note(self):
+        import pead_plus as pp
+        src = Path(pp.__file__).read_text(encoding="utf-8")
+        self.assertIn("if low and abs(stop0 / (low * 0.99) - 1) <= 0.005 else", src)

@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.154"
+ENGINE_VERSION = "2.9.155"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -8800,6 +8800,12 @@ def _built_before_official(plus: dict[str, Any], latest: str) -> bool:
     return built < official
 
 
+def _unadjusted_consolidation(plus: dict[str, Any]) -> bool:
+    """2.9.155: the stored chart still has a share-consolidation step in it (built before the adjuster knew them)."""
+    closes = (plus.get("chart") or {}).get("close") or []
+    return any(pead_plus.consolidation_factor(a, b) for a, b in zip(closes, closes[1:]))
+
+
 def replay_eod(store: "EventStore", *, budget_seconds: float | None = None) -> dict[str, int]:
     """Rebuild the analytics of every stock whose stored history ends before the
     newest end-of-day file, or whose result-day range is still close-only. Each
@@ -8816,6 +8822,9 @@ def replay_eod(store: "EventStore", *, budget_seconds: float | None = None) -> d
         if not dashboard_activity(event):
             continue
         plus = event.get("plus") or {}
+        if _unadjusted_consolidation(plus):
+            todo.append(event)
+            continue
         if plus.get("eodTried") == signature and plus.get("eodRev") == EOD_REPLAY_REV:
             continue
         last = str((plus.get("price") or {}).get("last_session") or "")[:10]
