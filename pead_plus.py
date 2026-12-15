@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.155"
+MODULE_VERSION = "2.9.156"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -1108,6 +1108,27 @@ def hold_triggered_entry(plan: dict[str, Any], log: dict[str, Any] | None, last_
     (swing) and cost / 63 EMA (position), as in the plan."""
     last = _num(last_price)
     if str(plan.get("signal") or "").startswith("ENTRY_") or not log or last is None:
+        return plan
+    # 2.9.156 (owner approved 15 Dec 2026, "Build it"): a fresh pullback to the
+    # 10/21 EMA after an earlier entry is a new buy zone, not part of the old
+    # trade. Holding the old entry hid it all day (LENSKART, LALPATHLAB 15 Dec
+    # read "missed: buying now is late" at 3:15 pm and turned ENTRY_PULLBACK
+    # only at the close), so the zone and its trigger are published for the
+    # session, with the earlier entry kept for reference.
+    if plan.get("signal") == "PULLBACK_ZONE" and _num(plan.get("entry")) is not None and _num(plan.get("sl")) is not None:
+        for key in ("full", "starter"):
+            c = log.get(key)
+            if c and not c.get("stopped") and _num(c.get("entry")) is not None:
+                out = dict(plan)
+                out["earlierEntry"] = {"date": c.get("date"), "entry": _r2(_num(c.get("entry"))),
+                                       "sl": _r2(_num(c.get("sl"))), "signal": c.get("signal"), "stage": key.upper()}
+                try:
+                    on = date.fromisoformat(str(c.get("date"))[:10]).strftime("%d %b")
+                except ValueError:
+                    on = str(c.get("date"))
+                out["why"] = (f"{plan.get('why') or ''} A new buy zone: the earlier entry ({on} above "
+                              f"{_num(c.get('entry')):,.2f}) is not counted.").strip()
+                return out
         return plan
     t = None
     for key in ("full", "starter"):

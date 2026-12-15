@@ -1943,6 +1943,28 @@ class TriggeredEntryTests(unittest.TestCase):
         # close below the stop: not held
         self.assertEqual(pp.hold_triggered_entry(plan, log, 1220.0, {}, None, date(2026, 10, 16))["signal"], "RISK_TOO_WIDE")
 
+    def test_fresh_pullback_zone_not_hidden_by_old_entry(self):
+        # 2.9.156 (owner, 15 Dec): LENSKART triggered 12 Nov at 725.60; on 14 Dec it closed 713.00 on its
+        # 21 EMA, a new pullback zone (trigger = 14 Dec high 722.70). The old entry must not hide it.
+        import pead_plus as pp
+        from datetime import date
+        log = {"full": {"date": "2026-11-12", "entry": 725.6, "sl": 699.09, "signal": "ENTRY_PULLBACK",
+                        "minSeen": 712.4, "maxSeen": 744.35, "last": 713.0}}
+        zone = {"signal": "PULLBACK_ZONE", "why": "Pulled back to the 10/21 EMA while the result base holds.",
+                "entry": 722.7, "sl": 699.09, "riskPct": 3.27, "stage": "FULL", "sizeFraction": 1.0}
+        out = pp.hold_triggered_entry(zone, log, 713.0, {"ema21": 716.56, "ema63": 690.0}, {"status": "DONE"},
+                                      date(2026, 12, 14))
+        self.assertEqual((out["signal"], out["entry"], out["sl"]), ("PULLBACK_ZONE", 722.7, 699.09))
+        self.assertEqual(out["earlierEntry"]["date"], "2026-11-12")
+        self.assertIn("12 Nov", out["why"])
+        self.assertNotIn("triggeredOn", out)
+        # other waiting states still keep the earlier entry
+        self.assertEqual(pp.hold_triggered_entry({"signal": "EXTENDED", "stage": "FULL"}, log, 713.0, {}, None,
+                                                 date(2026, 12, 14))["signal"], "ENTRY_TRIGGERED")
+        # a zone without levels is not released
+        self.assertEqual(pp.hold_triggered_entry(dict(zone, entry=None), log, 713.0, {}, None,
+                                                 date(2026, 12, 14))["signal"], "ENTRY_TRIGGERED")
+
     def test_held_trail_after_one_r_uses_best_close(self):
         import pead_plus as pp
         from datetime import date
