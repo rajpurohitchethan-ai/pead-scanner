@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.159"
+MODULE_VERSION = "2.9.160"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -1407,7 +1407,8 @@ def self_audit(items: list[dict[str, Any]], regime: dict[str, Any], health: dict
             if it.get("halfYearOnly"):
                 half.append(it["symbol"])
                 continue
-            if set(it.get("financialIssues") or []) & {"UNIT_SUSPECT", "EXTREME_REVENUE_YOY", "NEGATIVE_REVENUE", "PERIOD_MISMATCH"}:
+            if set(it.get("financialIssues") or []) & {"UNIT_SUSPECT", "EXTREME_REVENUE_YOY", "NEGATIVE_REVENUE", "PERIOD_MISMATCH",
+                                                        "QUARTER_EQUALS_YTD"}:
                 suspect.append(it["symbol"])   # 2.9.6: read, then withheld on purpose
                 continue
             (no_fin_old if age >= 2 else no_fin_new).append(it["symbol"])

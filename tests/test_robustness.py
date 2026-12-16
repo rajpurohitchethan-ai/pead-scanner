@@ -7688,3 +7688,33 @@ class HalfYearRefiledTests(unittest.TestCase):
         self.assertFalse(p._half_year_refile_due(self._ev(issues=())))        # a quarterly filing was read
         ev = self._ev(); ev["security"] = {"bseCode": "500001"}
         self.assertFalse(p._half_year_refile_due(ev))
+
+
+class QuarterHoldsHalfYearTests(unittest.TestCase):
+    """2.9.160: MTARTECH's refiled Q2 FY27 XBRL (12 Dec 2026) has the April-September figures in the quarter's
+    context: revenue 767.49 Cr = the year to date, PAT 110.06 Cr = the year to date, though April-June alone was
+    360.7 Cr. The card showed revenue +466% and profit +2,298%."""
+    from datetime import date as _d
+    Q2, Q1 = _d(2026, 9, 30), _d(2026, 6, 30)
+
+    def _v(self, **kw):
+        v = {"revenue_cr": 767.49, "ytd_revenue_cr": 767.49, "pat_cr": 110.06, "ytd_pat_cr": 110.06,
+             "revenue_qoq_pct": 112.76, "pat_qoq_pct": 117.92, "revenue_yoy_pct": 466.02}
+        v.update(kw)
+        return v
+
+    def test_half_year_in_the_quarter_column_is_withheld(self):
+        r = p.validate_financial_snapshot(self._v(), "NSE_XBRL", self.Q2)
+        self.assertEqual(r["status"], "REJECTED")
+        self.assertIn("QUARTER_EQUALS_YTD", r["issues"])
+
+    def test_real_cases_are_kept(self):
+        ok = lambda v, pe: "QUARTER_EQUALS_YTD" not in p.validate_financial_snapshot(v, "NSE_XBRL", pe)["issues"]
+        self.assertTrue(ok(self._v(), self.Q1))                                       # April-June: the same by definition
+        self.assertTrue(ok(self._v(revenue_qoq_pct=None), self.Q2))                   # no revenue in April-June (JKSHAH)
+        self.assertTrue(ok(self._v(revenue_qoq_pct=-28.74), self.Q2))                 # below last quarter: not a half-year (HILINFRA)
+        self.assertTrue(ok(self._v(revenue_cr=406.8, pat_cr=59.5), self.Q2))
+
+    def test_a_corrected_filing_is_looked_for(self):
+        ev = HalfYearRefiledTests()._ev(issues=("QUARTER_EQUALS_YTD",))
+        self.assertTrue(p._half_year_refile_due(ev))

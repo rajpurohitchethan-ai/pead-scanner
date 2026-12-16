@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.159"
+ENGINE_VERSION = "2.9.160"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -2142,7 +2142,7 @@ def _half_year_refile_due(event: dict[str, Any]) -> bool:
     if not (event.get("security") or {}).get("nseSymbol") or _known_illiquid(event):
         return False
     snap = (event.get("financialSnapshots") or {}).get("NSE_XBRL") or {}
-    if "NO_QUARTER_CONTEXT_FOR_PERIOD" not in ((snap.get("validation") or {}).get("issues") or []):
+    if not {"NO_QUARTER_CONTEXT_FOR_PERIOD", "QUARTER_EQUALS_YTD"} & set((snap.get("validation") or {}).get("issues") or []):
         return False
     asked = parse_datetime(((event.get("fetch") or {}).get("NSE_RESULT_LISTING") or {}).get("lastAttempt"))
     if asked is not None and (now_ist() - asked).total_seconds() < 24 * 3600:
@@ -5041,11 +5041,13 @@ FINANCIAL_SNAPSHOT_RANK = {
     "YAHOO_QUARTERLY": 55,
 }
 # Issues that make a snapshot unusable.
-SNAPSHOT_REJECT_ISSUES = ("NO_CORE_VALUES", "PERIOD_MISMATCH", "NEGATIVE_REVENUE", "NO_QUARTER_CONTEXT_FOR_PERIOD", "UNIT_SUSPECT")
+SNAPSHOT_REJECT_ISSUES = ("NO_CORE_VALUES", "PERIOD_MISMATCH", "NEGATIVE_REVENUE", "NO_QUARTER_CONTEXT_FOR_PERIOD", "UNIT_SUSPECT",
+                          "QUARTER_EQUALS_YTD")
 # Issues produced by validate_financial_snapshot itself (recomputed every run);
 # anything else in a snapshot's issue list came from the parser and is kept.
 VALIDATOR_ISSUES = {"NO_CORE_VALUES", "PERIOD_MISMATCH", "NEGATIVE_REVENUE", "ZERO_REVENUE", "EXTREME_REVENUE_YOY",
-                    "PAT_EXCEEDS_REVENUE", "UNOFFICIAL_SOURCE", "UNIT_SUSPECT", "CROSS_SOURCE_MISMATCH", "PAT_SWING"}
+                    "PAT_EXCEEDS_REVENUE", "UNOFFICIAL_SOURCE", "UNIT_SUSPECT", "CROSS_SOURCE_MISMATCH", "PAT_SWING",
+                    "QUARTER_EQUALS_YTD"}
 # Issues that keep the snapshot usable but require a visible review flag.
 SNAPSHOT_FLAG_ISSUES = (
     "EXTREME_REVENUE_YOY", "PAT_EXCEEDS_REVENUE", "REVENUE_IS_TOTAL_INCOME",
@@ -5104,6 +5106,14 @@ def validate_financial_snapshot(parsed: dict[str, Any], source: str, period_end:
         fy = safe_num(ref.get(key))
         if fy not in (None, 0) and value is not None and abs(value) >= 1 and abs(value) > 10 * abs(fy):
             issues.append("UNIT_SUSPECT" if key == "fy_revenue_cr" else pat_unit_issue)
+    # 2.9.160: after June, quarter = year to date (revenue and profit) although the previous quarter had sales:
+    # the half-year was filed in the quarter's column (MTARTECH, refiled 12 Dec 2026). Below last quarter's
+    # revenue it cannot be a half-year (HILINFRA), and a company with no sales before is left alone.
+    ytd_rev, ytd_pat = safe_num(parsed.get("ytd_revenue_cr")), safe_num(parsed.get("ytd_pat_cr"))
+    if (period_end is not None and period_end.month != 6 and None not in (rev, pat, ytd_rev, ytd_pat) and rev > 0
+            and abs(rev - ytd_rev) <= 0.001 * rev and abs(pat - ytd_pat) <= max(0.001 * abs(pat), 0.01)
+            and rev_qoq is not None and 0 <= rev_qoq <= 1900):
+        issues.append("QUARTER_EQUALS_YTD")
     if FINANCIAL_SNAPSHOT_RANK.get(source, 0) < 90:
         issues.append("UNOFFICIAL_SOURCE")
     issues = sorted(set(issues))
