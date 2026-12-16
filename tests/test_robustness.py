@@ -6848,9 +6848,11 @@ class NewsWatchlistTests(unittest.TestCase):
         from pathlib import Path
         from unittest import mock
         import pead_v2 as pv
+        from datetime import datetime, timedelta, timezone
+        d0 = (datetime.now(timezone(timedelta(hours=5, minutes=30))) - timedelta(days=1)).date().isoformat()   # 2.9.157: was a fixed 8 Dec date that aged out of the scan window
         rows = [{"NEWSID": "n1", "SCRIP_CD": "500001", "NEWSSUB": "Bagging of order worth Rs 300 Cr", "HEADLINE": "",
-                 "NEWS_DT": "2026-12-08T11:05:00", "ATTACHMENTNAME": "a.pdf", "SLONGNAME": "ABC Ltd"},
-                {"NEWSID": "n2", "SCRIP_CD": "500001", "NEWSSUB": "Closure of Trading Window", "NEWS_DT": "2026-12-08T11:06:00"}]
+                 "NEWS_DT": f"{d0}T11:05:00", "ATTACHMENTNAME": "a.pdf", "SLONGNAME": "ABC Ltd"},
+                {"NEWSID": "n2", "SCRIP_CD": "500001", "NEWSSUB": "Closure of Trading Window", "NEWS_DT": f"{d0}T11:06:00"}]
 
         class FakeBse:
             def __init__(self, ctx): pass
