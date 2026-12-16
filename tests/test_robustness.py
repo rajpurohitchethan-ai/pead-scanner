@@ -7656,7 +7656,7 @@ class StopWordingTests(unittest.TestCase):
 
 class HalfYearRefiledTests(unittest.TestCase):
     """2.9.159: KRISHNADEF's Q2 FY27 XBRL held half-year figures only; the company refiled both files with the
-    quarter on 16 Dec and was re-read only because it has no sector (group C). 45 others (PATANJALI, TVSHLTD,
+    quarter on 16 Dec; nothing in the scheduler asks for such a refiling. 45 others (PATANJALI, TVSHLTD,
     MOIL ...) sat in group D with a listing 1-6 weeks old, so a corrected filing would never be seen."""
 
     def _ev(self, listing_days=10, asked_days=10, issues=("HALF_YEAR_ONLY", "NO_QUARTER_CONTEXT_FOR_PERIOD")):
