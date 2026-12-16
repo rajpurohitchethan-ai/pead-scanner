@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.156"
+MODULE_VERSION = "2.9.157"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -4867,6 +4867,34 @@ def parse_surveillance(asm: Any = None, gsm: Any = None, esm: Any = None, sec_li
             if b <= 5 or series in ("BE", "BZ"):
                 rec(sym).update(band=b if b <= 20 else None, series=series)
     return {k: v for k, v in out.items() if v}
+
+
+def parse_price_bands(sec_list: str | None) -> dict[str, int]:
+    """2.9.157 (owner, 16 Dec: "Build all 7"): every symbol's daily price band (circuit limit) from
+    NSE's sec_list.csv, for display: 2 / 5 / 10 / 20, or 0 for no band. EQ series wins over BE / BZ.
+    Display only; the entry block still reads parse_surveillance (2% band, BZ)."""
+    if not sec_list:
+        return {}
+    import csv as _csv, io as _io
+    best: dict[str, tuple[int, str]] = {}
+    for r in _csv.DictReader(_io.StringIO(sec_list)):
+        r = {str(k or "").strip().lower(): str(v or "").strip() for k, v in r.items()}
+        sym, series, band = r.get("symbol", "").upper(), r.get("series", "").upper(), r.get("band", "")
+        if not sym or series not in ("EQ", "BE", "BZ"):
+            continue
+        b = int(band) if band.isdigit() else 0
+        if sym not in best or (series == "EQ") > (best[sym][1] == "EQ"):
+            best[sym] = (b, series)
+    return {sym: b for sym, (b, _s) in best.items()}
+
+
+def bands_view(bands: dict[str, int], symbols: Any) -> dict[str, list[str]]:
+    """2.9.157: {band: [symbols]} for the page (compact; '0' = no band), only these symbols."""
+    want = {str(x or "").upper() for x in symbols or []}
+    out: dict[str, list[str]] = {}
+    for sym in sorted(want & set(bands)):
+        out.setdefault(str(bands[sym]), []).append(sym)
+    return out
 
 
 def surveillance_view(rec: dict[str, Any] | None) -> dict[str, Any] | None:

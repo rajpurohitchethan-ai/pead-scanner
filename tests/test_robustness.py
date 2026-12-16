@@ -6781,7 +6781,7 @@ class MobilePolishTests(unittest.TestCase):
         from pathlib import Path
         root = Path(__file__).resolve().parents[1]
         js = (root / "intelligence.js").read_text(encoding="utf-8"); html = (root / "index.html").read_text(encoding="utf-8")
-        self.assertEqual(js.count("act ${/^Hold/.test(a[0]) ? '' : a[1]}"), 2)   # Hold is plain on Today and My trades
+        self.assertEqual(js.count("act ${/^Hold/.test(a[0]) ? '' : a[1]}"), 3)   # Hold is plain on Today, My trades and (2.9.157) the trade card
         self.assertIn(".appbar{position:static", html)                            # only the tab bar stays pinned
         self.assertIn(".tabs.top4{position:sticky;top:0", html)
         self.assertIn(".bl-sym{white-space:nowrap;text-overflow:ellipsis", html)   # DYNAMATECH no longer breaks mid-word

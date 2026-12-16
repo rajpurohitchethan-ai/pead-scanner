@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.156"
+ENGINE_VERSION = "2.9.157"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -6153,7 +6153,8 @@ def refresh_surveillance(ctx: SourceContext) -> dict[str, Any]:
         cache = json.loads(SURVEILLANCE_PATH.read_text(encoding="utf-8"))
     except Exception:
         cache = {}
-    if not _due(cache.get("checkedAt"), SURVEILLANCE_EVERY_MIN) and cache.get("date") == now_ist().date().isoformat():
+    if not _due(cache.get("checkedAt"), SURVEILLANCE_EVERY_MIN) and cache.get("date") == now_ist().date().isoformat() \
+            and "bands" in (cache.get("parts") or {}):          # 2.9.157: fetch once more if the all-bands part is missing
         _SURV_MEMO.clear()
         return cache
     parts = cache.setdefault("parts", {})
@@ -6173,6 +6174,7 @@ def refresh_surveillance(ctx: SourceContext) -> dict[str, Any]:
         text = _eod_get(SEC_LIST_URL)
         if text and "Symbol" in text[:200]:
             parts["band"] = {"at": iso_now(), "symbols": pead_plus.parse_surveillance(sec_list=text)}
+            parts["bands"] = {"at": iso_now(), "all": pead_plus.parse_price_bands(text)}   # 2.9.157 display only
     except Exception as exc:
         errors.append(f"band: {type(exc).__name__}")
     cache.update(date=now_ist().date().isoformat(), checkedAt=iso_now(), errors=errors)
@@ -6196,6 +6198,26 @@ def surveillance_map() -> dict[str, dict[str, Any]]:
                 merged.setdefault(sym, {}).update(rec)
         _SURV_MEMO["symbols"] = merged
     return _SURV_MEMO["symbols"]
+
+
+def price_bands_map() -> dict[str, int]:
+    """2.9.157: every symbol's price band from the last sec_list.csv (display only)."""
+    try:
+        return ((json.loads(SURVEILLANCE_PATH.read_text(encoding="utf-8")).get("parts") or {}).get("bands") or {}).get("all") or {}
+    except Exception:
+        return {}
+
+
+def stock_info_view(store: "EventStore", items: list[dict[str, Any]], darvas: Any, today: date) -> dict[str, Any]:
+    """2.9.157 (owner, 16 Dec: "Build all 7"): display facts for Today rows: each stock's price band and its next
+    announced result date (not yet declared). Display only: no rule reads them."""
+    syms = {normalize_symbol(it.get("symbol")) for it in items if it.get("symbol")}
+    if isinstance(darvas, dict):
+        syms |= {normalize_symbol(r.get("symbol")) for r in darvas.get("rows") or [] if r.get("symbol")}
+    syms.discard("")
+    bands = price_bands_map()
+    return {"asOf": today.isoformat(), "bands": pead_plus.bands_view(bands, syms), "bandsKnown": bool(bands),
+            "nextResults": next_results_for(store, syms, today)}
 
 
 def surveillance_for(*symbols: Any) -> dict[str, Any] | None:
@@ -10262,8 +10284,14 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
             POLICY_LOG_PATH.write_text(json.dumps(plog, separators=(",", ":")), encoding="utf-8")
     except Exception as exc:
         print(f"Policy view skipped: {type(exc).__name__}: {exc}")
+    try:                                                              # 2.9.157 price bands + next results (display)
+        stock_info = stock_info_view(store, items, darvas, now_ist().date())
+    except Exception as exc:
+        print(f"Stock info skipped: {type(exc).__name__}: {exc}")
+        stock_info = None
     intel_payload = {
         "schemaVersion": SCHEMA_VERSION,
+        "stockInfo": stock_info,                                       # 2.9.157
         "policy": policy,                                              # 2.9.136
         "generatedAt": iso_now(),
         "version": f"PEAD Intelligence v2 {ENGINE_VERSION}",
