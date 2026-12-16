@@ -7652,3 +7652,39 @@ class StopWordingTests(unittest.TestCase):
         import pead_plus as pp
         src = Path(pp.__file__).read_text(encoding="utf-8")
         self.assertIn("if low and abs(stop0 / (low * 0.99) - 1) <= 0.005 else", src)
+
+
+class HalfYearRefiledTests(unittest.TestCase):
+    """2.9.159: KRISHNADEF's Q2 FY27 XBRL held half-year figures only; the company refiled both files with the
+    quarter on 16 Dec and was re-read only because it has no sector (group C). 45 others (PATANJALI, TVSHLTD,
+    MOIL ...) sat in group D with a listing 1-6 weeks old, so a corrected filing would never be seen."""
+
+    def _ev(self, listing_days=10, asked_days=10, issues=("HALF_YEAR_ONLY", "NO_QUARTER_CONTEXT_FOR_PERIOD")):
+        from datetime import timedelta as _td
+        now = p.now_ist()
+        ago = lambda n: (now - _td(days=n)).isoformat()
+        f = lambda x: {"value": x, "status": "OK"}
+        return {"eventId": "E|2026-09-30", "period": {"end": "2026-09-30"},
+                "security": {"nseSymbol": "ABC", "symbol": "ABC", "sector": "FMCG"},
+                "fields": {"results_released": f(True), "result_date": f((now - _td(days=40)).date().isoformat()),
+                           "revenue_cr": f(100.0), "pat_cr": f(10.0), "sector": f("FMCG")},
+                "plus": {"price": {"last_session": now.date().isoformat()}},
+                "xbrlNoQuarter": ["https://x/C.xml", "https://x/S.xml"], "yoyRereads": 2,
+                "nseResultListing": {"v": 2, "fetchedAt": ago(listing_days), "rows": [
+                    {"periodEnd": "2026-09-30", "basis": "CONSOLIDATED", "cumulative": False, "xbrlUrl": "https://x/C.xml"},
+                    {"periodEnd": "2026-09-30", "basis": "STANDALONE", "cumulative": False, "xbrlUrl": "https://x/S.xml"}]},
+                "fetch": {"NSE_RESULT_LISTING": {"lastAttempt": ago(asked_days)}, "NSE_XBRL": {"lastAttempt": ago(listing_days)}},
+                "financialSnapshots": {"NSE_XBRL": {"documentUrl": "https://x/S.xml",
+                                                    "validation": {"status": "REJECTED", "issues": list(issues)}}}}
+
+    def test_listing_is_asked_again_weekly(self):
+        self.assertFalse(p._yoy_reread_due(self._ev()))                       # nothing new in the cached listing
+        self.assertTrue(p._half_year_refile_due(self._ev()))
+        self.assertEqual(p.enrichment_group(self._ev()), ("A", 3))
+        self.assertFalse(p._half_year_refile_due(self._ev(listing_days=3, asked_days=3)))
+
+    def test_no_loop_and_only_half_year_documents(self):
+        self.assertFalse(p._half_year_refile_due(self._ev(asked_days=0)))     # a failed ask waits a day
+        self.assertFalse(p._half_year_refile_due(self._ev(issues=())))        # a quarterly filing was read
+        ev = self._ev(); ev["security"] = {"bseCode": "500001"}
+        self.assertFalse(p._half_year_refile_due(ev))

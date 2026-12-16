@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.158"
+ENGINE_VERSION = "2.9.159"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -1916,7 +1916,7 @@ def enrichment_group(event: dict[str, Any], today: date | None = None,
         yoy_missing = yoy_missing or filing_unread
         # 2.9.112: NSE answered an EMPTY listing (MCX, TIMEX, ELANTAS ... Rs 1,000 Cr+, no YoY for weeks): the
         # rules above need a listed row, so these sat in group D. Ask again once a day, at most EMPTY_LISTING_REREADS.
-        if not tried_recently and _listing_empty_due(event):
+        if not tried_recently and (_listing_empty_due(event) or _half_year_refile_due(event)):
             return "A", 3
         if age is not None and 0 <= age <= 2 and (behind or (no_figures and not tried_recently)):
             return "A", 0
@@ -2130,6 +2130,25 @@ def _listing_empty_due(event: dict[str, Any]) -> bool:
         return False
     fetched = parse_datetime(listing.get("fetchedAt"))
     return fetched is None or (now_ist() - fetched).total_seconds() >= 24 * 3600
+
+
+HALF_YEAR_REFILE_DAYS = 7
+
+
+def _half_year_refile_due(event: dict[str, Any]) -> bool:
+    """2.9.159: the quarter's XBRL held half-year figures only. Companies refile it with the quarter weeks later
+    (KRISHNADEF: filed 30 Oct, corrected 16 Dec), so NSE's listing is asked again HALF_YEAR_REFILE_DAYS after the
+    last read (a failed ask waits a day). A new document is then read by enrich_financials as usual."""
+    if not (event.get("security") or {}).get("nseSymbol") or _known_illiquid(event):
+        return False
+    snap = (event.get("financialSnapshots") or {}).get("NSE_XBRL") or {}
+    if "NO_QUARTER_CONTEXT_FOR_PERIOD" not in ((snap.get("validation") or {}).get("issues") or []):
+        return False
+    asked = parse_datetime(((event.get("fetch") or {}).get("NSE_RESULT_LISTING") or {}).get("lastAttempt"))
+    if asked is not None and (now_ist() - asked).total_seconds() < 24 * 3600:
+        return False
+    fetched = parse_datetime((event.get("nseResultListing") or {}).get("fetchedAt"))
+    return fetched is None or (now_ist() - fetched).total_seconds() >= HALF_YEAR_REFILE_DAYS * 86400
 
 
 def _listing_lacks_period(event: dict[str, Any]) -> bool:
