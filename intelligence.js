@@ -2247,11 +2247,27 @@
     else if (!z || !z.ok) st = { o: 5, key: 'off', label: `Not possible ${sw}`, cls: '', step: 2, text: z && z.why ? z.why.join('; ') : 'buy zone not worked out yet' };
     else if (e20 && p < e20) st = { o: 4, key: 'fail', label: 'Below the 20 EMA', cls: 'bad', step: 2, text: `The pullback went too deep: no buy unless it gets back above ${inr(e20)}.` };
     else if (p >= z.low && p <= z.high) st = live
-      ? { o: 1, key: 'zone', label: 'In the buy zone: reversal possible', cls: 'good', step: 3, text: `Buy at 3:15-3:25 pm ${sw} if it is still ${num(z.low) === num(z.high) ? `at ${inr(z.low)}` : `between ${inr(z.low)} and ${inr(z.high)}`}, the day's low has touched ${inr(z.touch)} and it is in the upper half of the day's range.` }
-      : { o: 1, key: 'zone', label: `Closed inside ${sw === 'today' ? "today's" : "the next session's"} zone`, cls: fails.length ? 'warn' : 'good', step: 2, text: `${failTxt}Buy at 3:15-3:25 pm ${sw} only if it is ${num(z.low) === num(z.high) ? `at ${inr(z.low)}` : `between ${inr(z.low)} and ${inr(z.high)}`} then, the day's low has touched ${inr(z.touch)} and it is in the upper half of the day's range.` };
+      ? { o: 1, key: 'zone', label: 'In the buy zone: reversal possible', cls: 'good', step: 3, text: `Buy at 3:15-3:25 pm ${sw} if it is still ${num(z.low) === num(z.high) ? `at ${inr(z.low)}` : `between ${inr(z.low)} and ${inr(z.high)}`}, today's low has come down to ${inr(z.touch)} or lower (the dip reached the 10 EMA zone) and the price is in the upper half of today's range.` }
+      : { o: 1, key: 'zone', label: `Closed inside ${sw === 'today' ? "today's" : "the next session's"} zone`, cls: fails.length ? 'warn' : 'good', step: 2, text: `${failTxt}Buy at 3:15-3:25 pm ${sw} only if it is ${num(z.low) === num(z.high) ? `at ${inr(z.low)}` : `between ${inr(z.low)} and ${inr(z.high)}`} then, today's low has come down to ${inr(z.touch)} or lower (the dip reached the 10 EMA zone) and the price is in the upper half of today's range.` };
     else if (p > z.high) { const g = (p / z.high - 1) * 100; st = { o: g <= 2 ? 2 : 3, key: 'ext', label: g <= 2 ? 'Just above the zone' : 'Extended: wait', cls: g <= 2 ? 'warn' : '', step: 2, text: `${failTxt}${g.toFixed(1)}% above the buy zone. Wait for a dip toward the 10 EMA (${inr(e10)}); no buy up here.` }; }
     else { const g = (z.low / p - 1) * 100; st = { o: 3, key: 'under', label: 'Under the zone', cls: 'warn', step: 2, text: `${failTxt}${g.toFixed(1)}% under the buy zone: it needs to bounce back to ${inr(z.low)} by 3:15 pm ${sw}.` }; }
-    return { p, live, when, e10, e20, dist, z, hit, ago, fails: live ? [] : fails, ...st };
+    // 2.9.158 (owner, 16 Dec 3:16 pm: "buy zone 734-743 but low must touch 752?"; cards still said "reversal possible"
+    // for BANCOINDIA / HIKAL after the 3 pm check had ruled them out): once today's live check exists, it decides.
+    // darvasList = stocks that can still make the reversal at today's close, with today's zone; darvasSetups = confirmed at 3:15.
+    let zl = null;
+    const dl = (lv.darvasList || {}).date === today ? (lv.darvasList.rows || []) : null;
+    const ds = (lv.darvasSetups || {}).date === today ? (lv.darvasSetups.setups || {}) : {};
+    if (dl && live && sw === 'today' && st.key !== 'fail') {
+      const row = dl.find(x => x.symbol === r.symbol), cf = ds[r.symbol];
+      if (row) zl = { low: num(row.low), high: num(row.high), stop: num(cf ? cf.stop : row.stop), riskPct: num(row.riskPct) };
+      if (cf && (!zl || p <= zl.high)) { const ist = new Date(Date.now() + 330 * 60000), shut = ist.getUTCHours() * 60 + ist.getUTCMinutes() > 930;
+        st = { o: 0, key: 'zone', label: shut ? 'Was a buy at 3:15 today' : 'Confirmed at 3:15: buy', cls: 'good', step: 3, text: `The 3:15 check passed. ${shut ? 'The buy was' : 'Buy'} 3:15-3:25 pm${zl ? ` between ${inr(zl.low)} and ${inr(zl.high)}` : ''}; stop ${inr(cf.stop)}, sell half at ${inr(cf.halfTarget)}.` }; }
+      else if (zl && p >= zl.low && p <= zl.high) st = { o: 1, key: 'zone', label: "In today's buy zone", cls: 'good', step: 3, text: `Buy 3:15-3:25 pm if it is still between ${inr(zl.low)} and ${inr(zl.high)}; stop ${inr(zl.stop)}.` };
+      else if (zl && p > zl.high) st = { o: 2, key: 'ext', label: "Above today's zone", cls: 'warn', step: 2, text: `${((p / zl.high - 1) * 100).toFixed(1)}% above today's zone: no buy unless it comes back to ${inr(zl.high)} or lower by 3:25 pm.` };
+      else if (zl) st = { o: 3, key: 'under', label: "Under today's zone", cls: 'warn', step: 2, text: `${((zl.low / p - 1) * 100).toFixed(1)}% under today's zone: no buy unless it gets back to ${inr(zl.low)} by 3:25 pm.` };
+      else st = { o: 5, key: 'off', label: 'No buy today', cls: '', step: 2, text: "Ruled out at the 3 pm check: today's candle can't make the 10 EMA reversal (it is near the day's low, didn't dip to the 10 EMA zone, or the stop would be more than 5% away)." };
+    }
+    return { p, live, when, e10, e20, dist, z, zl, hit, ago, fails: live ? [] : fails, ...st };
   }
   function dvCard(r, dv) {
     const x = dvLive(r, dv), z = x.z, chg = x.live ? (x.p / num(r.close) - 1) * 100 : null;
@@ -2264,7 +2280,10 @@
       <div class="dvx-grid">
         <span>Breakout</span><span>${x.hit ? `${dt(x.hit.date)}: up ${num(x.hit.changePct).toFixed(1)}%${num(x.hit.volX) ? ` on ${num(x.hit.volX).toFixed(1)}x volume` : ''}${x.ago !== null ? ` · ${x.ago} session${x.ago === 1 ? '' : 's'} ago` : ''}` : '—'}</span>
         <span>Now</span><span><b class="n">${inr(x.p)}</b> <span class="meta">(${esc(x.when)}${chg !== null ? `, ${chg >= 0 ? '+' : ''}${chg.toFixed(1)}% today` : ''})</span> · ${x.dist !== null ? `${Math.abs(x.dist).toFixed(1)}% ${x.dist >= 0 ? 'above' : 'below'} the 10 EMA ${inr(x.e10)}` : ''}</span>
-        ${z && z.ok ? `<span>Buy zone</span><span>${zoneTxt(z, true)} at 3:15-3:25 pm · low must touch ${inr(z.touch)}</span>
+        ${x.zl ? `<span>Today's zone</span><span><b class="n">${inr(x.zl.low)} – ${inr(x.zl.high)}</b> at 3:15-3:25 pm <span class="meta">(from the 3 pm check)</span></span>
+        <span>Stop</span><span><b class="n">${inr(x.zl.stop)}</b>${num(x.zl.riskPct) !== null ? ` <span class="meta">(risk up to ${num(x.zl.riskPct).toFixed(1)}%)</span>` : ''}</span>`
+        : z && z.ok && x.key !== 'off' ? `<span>Buy zone</span><span>${zoneTxt(z, true)} at 3:15-3:25 pm</span>
+        <span>Needs</span><span>today's low at or below <b class="n">${inr(z.touch)}</b> (a dip into the 10 EMA zone) and the price in the upper half of today's range</span>
         <span>Stop</span><span><b class="n">${inr(z.stop)}</b> <span class="meta">(risk up to ${num(z.riskPct).toFixed(1)}% if bought in this zone)</span></span>` : ''}
       </div>${dvChart(r, z)}${dvFlags(r)}</div>`;
   }
@@ -2545,7 +2564,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.157';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.158';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';
