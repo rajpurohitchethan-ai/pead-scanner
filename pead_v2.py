@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.161"
+ENGINE_VERSION = "2.9.162"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -1964,6 +1964,8 @@ def enrichment_group(event: dict[str, Any], today: date | None = None,
         # prices are never "behind", so AARTIIND / UDS / NIVABUPA sat in group D and the fix never ran.
         if not no_figures and _yoy_reread_due(event):
             return "A", 3
+        if not behind and _history_leaves_window(event):               # 2.9.162: refetch before it freezes
+            return "A", 3
         # 2.9.39: a tradable stock's figure gap goes before plain price
         # catch-up (select_for_enrichment orders rank 3 before 2). After every
         # close ~1,000 rows are "prices behind", so a gap ranked under them was
@@ -2024,6 +2026,27 @@ def other_quarterly_filing(rows: list[dict[str, Any]], period_end: date, tried: 
     """2.9.96: the period's first listed filing whose document is not among `tried` (host-independent)."""
     keys = {xbrl_doc_key(u) for u in tried if u}
     return next((r for r in listing_rows(rows, period_end) if r.get("xbrlUrl") and xbrl_doc_key(r.get("xbrlUrl")) not in keys), None)
+
+
+HISTORY_REFRESH_MARGIN = 5     # 2.9.162: sessions before a saved history falls out of the end-of-day window
+
+
+def _history_leaves_window(event: dict[str, Any]) -> bool:
+    """2.9.162: the last full price history is about to be (or already is) older
+    than the first stored end-of-day file. After that the daily files can no
+    longer extend it (a session would be missing): PHOENIXLTD froze on 2 Nov
+    when the 3 Nov file was dropped on 17 Dec. NSE stocks that can be traded;
+    one try a day."""
+    if not normalize_symbol((event.get("security") or {}).get("nseSymbol")) or _known_illiquid(event):
+        return False
+    pf = (event.get("fetch") or {}).get("PRICE_HISTORY") or {}
+    done, tried = parse_datetime(pf.get("lastSuccess")), parse_datetime(pf.get("lastAttempt"))
+    days = load_eod()
+    if done is None or len(days) < 2 * HISTORY_REFRESH_MARGIN:
+        return False
+    if tried is not None and (now_ist() - tried).total_seconds() < 20 * 3600:
+        return False
+    return done.astimezone(IST).date() <= days[HISTORY_REFRESH_MARGIN]["date"]
 
 
 def _yoy_reread_due(event: dict[str, Any]) -> bool:
@@ -9024,9 +9047,15 @@ def event_nse_frame(event: dict[str, Any], days: list[dict[str, Any]], raw_root:
     return frame
 
 
+def _bars_current(last: str | None, latest: str) -> bool:
+    """2.9.162: the history reaches the newest file (10 calendar days of grace for a stock that did not trade)."""
+    a, b = parse_date(last), parse_date(latest)
+    return bool(a and b) and (b - a).days <= 10
+
+
 DARVAS_PATH = MASTER_DIR / "darvas.json"
 HEAT_LOG_PATH = Path("master/heat_log.json")    # 2.9.133 industries heating up: every spark with its peers
-DARVAS_REV = "2.9.135"  # a new rev re-runs the scan on the same close (2.9.89: rules v2; 2.9.96: next-session zone;
+DARVAS_REV = "2.9.162"  # 2.9.162: frozen histories left out; a new rev re-runs the scan on the same close (2.9.89: rules v2; 2.9.96: next-session zone;
                         # 2.9.105: the early-entry paper tests; 2.9.109: market gauge and tomorrow's buy board;
                         # 2.9.112: evidence score; 2.9.127: Humble / Ziddi patterns)
 EARLY_PATH = MASTER_DIR / "early_log.json"
@@ -9288,9 +9317,10 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
         scanned += 1
         col = lambda k: [None if x != x else float(x) for x in fr[k].tolist()]
         bars = ([d.date().isoformat() for d in fr["Date"]], col("Open"), col("High"), col("Low"), col("Close"), col("Volume"))
+        current = _bars_current(bars[0][-1], latest)                   # 2.9.162: a frozen history says nothing about today
         row = pead_plus.darvas_radar({"symbol": it["symbol"], "name": it.get("name"),
                                       "sector": (it.get("plus") or {}).get("sectorKey") or it.get("sector"),
-                                      "marketCapCr": mc, "eventId": it.get("eventId")}, *bars)
+                                      "marketCapCr": mc, "eventId": it.get("eventId")}, *bars) if current else None
         if row:
             try:                                                      # 2.9.89 v2 setup on today's candle + tomorrow's live state
                 st_ = pead_plus.darvas_v2_state(*bars)
@@ -9326,10 +9356,11 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
         except Exception as exc:
             print(f"Early paper {it['symbol']}: {type(exc).__name__}: {exc}")
         try:                                                          # 2.9.109 gauge and tomorrow's buy board
-            pead_plus.breadth_add(breadth, *bars)
+            if current:
+                pead_plus.breadth_add(breadth, *bars)
             d_, c_, v_ = bars[0], bars[4], bars[5]
             to_ = pead_plus._turnover_cr(c_, v_, len(c_) - 1)
-            if to_ is not None and to_ >= pead_plus.EARLY_MIN_TURNOVER_CR and (c_[-1] or 0) >= 20:
+            if current and to_ is not None and to_ >= pead_plus.EARLY_MIN_TURNOVER_CR and (c_[-1] or 0) >= 20:
                 vs_ = [x for x in v_[-50:] if x]
                 if len(vs_) >= 40:
                     vol50[it["symbol"]] = round(sum(vs_) / len(vs_))
@@ -9360,7 +9391,7 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
                     if nm_:
                         near_rows.append(nm_)
             if it.get("resultsReleased") and rd_ == d_[-1]:
-                d2_ = pead_plus.d2_candidate(it["symbol"], *bars, rd_)
+                d2_ = pead_plus.d2_candidate(it["symbol"], *bars, rd_, latest=latest)
                 e2_ = evid.get(str(it["symbol"]).upper())
                 if d2_ and (e2_ is None or e2_["score"] >= pead_plus.EVIDENCE_BOARD_MIN):
                     d2s.append({**d2_, "name": it.get("name"), "sector": (it.get("plus") or {}).get("sectorKey") or it.get("sector"),
@@ -9374,7 +9405,7 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
                 pt_ = pead_plus.pattern_state(*bars)
                 if pt_:
                     patterns[it["symbol"]] = pt_
-            st4_ = pead_plus.dv4_state(it["symbol"], *bars)
+            st4_ = pead_plus.dv4_state(it["symbol"], *bars) if d_[-1] == latest else None
             if st4_:
                 dv4s.append({**st4_, "sector": (it.get("plus") or {}).get("sectorKey") or it.get("sector")})
         except Exception as exc:

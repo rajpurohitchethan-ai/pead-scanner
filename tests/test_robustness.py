@@ -7807,3 +7807,58 @@ class CutOffEodFileTests(unittest.TestCase):
             return next(c["status"] for c in a["checks"] if c["check"].startswith("End-of-day file"))
         self.assertEqual(status({"date": "2026-12-17", "nse": 1252, "typical": 3451, "ok": False}), "FAIL")
         self.assertEqual(status({"date": "2026-12-17", "nse": 3450, "typical": 3451, "ok": True}), "OK")
+
+
+class HistoryLeavesEodWindowTests(unittest.TestCase):
+    """2.9.162 (evening check, 17 Dec 2026): saved NSE histories are extended by
+    the daily files only while no session is missing between their last bar and
+    the first stored day. The window rolls (30 sessions): on 17 Dec it dropped
+    3 Nov and every history ending 2 Nov froze there. PHOENIXLTD (result
+    reaction 2 Nov) then looked as if its reaction day were today and went on
+    tomorrow's buy board as a day-2 entry. About 700 liquid stocks would have
+    frozen over the next two weeks."""
+
+    def _days(self, n=30, start="2026-11-04"):
+        import pandas as pd
+        return [{"date": d.date(), "nse": {"ABC": [1] * 6}, "bse": {}, "provisional": False} for d in pd.bdate_range(start, periods=n)]
+
+    def _ev(self, fetched, **kw):
+        return {"eventId": "ABC|2026-09-30", "period": {"end": "2026-09-30"}, "security": {"nseSymbol": "ABC", "symbol": "ABC", "sector": "IT"},
+                "fields": {"results_released": {"value": True, "status": "OK"}, "result_date": {"value": "2026-10-20", "status": "OK"},
+                           "revenue_cr": {"value": 1.0, "status": "OK"}, "pat_cr": {"value": 1.0, "status": "OK"},
+                           "revenue_yoy_pct": {"value": 1.0, "status": "OK"}, "pat_yoy_pct": {"value": 1.0, "status": "OK"},
+                           "avg_turnover_20d_cr": {"value": 50.0, "status": "OK"}, "last_price": {"value": 500.0, "status": "OK"}},
+                "plus": {"price": {"last_session": "2026-12-15"}},
+                "fetch": {"PRICE_HISTORY": {"lastSuccess": fetched, "lastAttempt": fetched}}, **kw}
+
+    def test_due_before_the_history_falls_out_of_the_window(self):
+        with mock.patch.object(p, "load_eod", return_value=self._days()):
+            self.assertTrue(p._history_leaves_window(self._ev("2026-11-05T10:00:00Z")))
+            self.assertTrue(p._history_leaves_window(self._ev("2026-10-20T10:00:00Z")))       # already out
+            self.assertFalse(p._history_leaves_window(self._ev("2026-12-01T10:00:00Z")))
+            ev = self._ev("2026-11-05T10:00:00Z")
+            ev["fetch"]["PRICE_HISTORY"]["lastAttempt"] = p.iso_now()                          # failed just now: wait a day
+            self.assertFalse(p._history_leaves_window(ev))
+            self.assertFalse(p._history_leaves_window({**self._ev("2026-11-05T10:00:00Z"), "security": {"bseCode": "500001"}}))
+
+    def test_settled_row_moves_up_for_the_refresh(self):
+        with mock.patch.object(p, "load_eod", return_value=self._days()), mock.patch.object(p, "_listing_empty_due", return_value=False):
+            today, last = date(2026, 12, 15), date(2026, 12, 15)
+            self.assertEqual(p.enrichment_group(self._ev("2026-11-05T10:00:00Z"), today, last, set()), ("A", 3))
+            self.assertEqual(p.enrichment_group(self._ev("2026-12-01T10:00:00Z"), today, last, set())[0], "D")
+
+    def test_frozen_history_is_never_a_day_two_entry(self):
+        import pead_plus as pp
+        import pandas as pd
+        n = 60
+        dates = [d.date().isoformat() for d in pd.bdate_range(end="2026-11-02", periods=n)]
+        c = [100.0] * (n - 1) + [104.0]
+        bars = (dates, c, [x * 1.01 for x in c], [x * 0.99 for x in c], c, [5_000_000.0] * n)
+        self.assertIsNotNone(pp.d2_candidate("X", *bars, "2026-11-02", latest="2026-11-02"))
+        self.assertIsNone(pp.d2_candidate("X", *bars, "2026-11-02", latest="2026-12-17"))
+
+    def test_scan_leaves_frozen_histories_out(self):
+        self.assertTrue(p._bars_current("2026-12-17", "2026-12-17"))
+        self.assertTrue(p._bars_current("2026-12-14", "2026-12-17"))                           # did not trade for a few days
+        self.assertFalse(p._bars_current("2026-11-02", "2026-12-17"))
+        self.assertFalse(p._bars_current(None, "2026-12-17"))

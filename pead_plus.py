@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.161"
+MODULE_VERSION = "2.9.162"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -4090,10 +4090,10 @@ def evidence_live(base: dict[str, Any] | None, price: Any) -> int | None:
     return base["base"] + (1 if below <= 10 else -1 if below > 25 else 0)
 
 
-def d2_candidate(symbol: str, dates: list[str], o, h, l, c, v, reaction_day: str) -> dict[str, Any] | None:
+def d2_candidate(symbol: str, dates: list[str], o, h, l, c, v, reaction_day: str, latest: str | None = None) -> dict[str, Any] | None:
     """Tomorrow's PEAD day-2 entry when today (the last bar) was the result-reaction day: +2%+, within 10% of the
     52-week high, liquid. Bought tomorrow at 3:15-3:25 pm if the price holds at or above today's close."""
-    if not dates or dates[-1] != reaction_day:
+    if not dates or dates[-1] != reaction_day or (latest and dates[-1] != latest):     # 2.9.162: a frozen history ends in the past
         return None
     r = len(c) - 1
     if r < 21 or None in (c[r], c[r - 1], h[r], l[r]) or c[r - 1] <= 0:
