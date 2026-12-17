@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.160"
+ENGINE_VERSION = "2.9.161"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -8627,7 +8627,13 @@ def eod_signature(days: list[dict[str, Any]]) -> str:
         return ""
     latest = days[-1]["date"].isoformat() + ("p" if days[-1].get("provisional") else "")   # 2.9.96
     extra = [d["date"].isoformat() for d in days if d["date"].weekday() >= 5]
-    return latest + ("+" + ",".join(extra) if extra else "")
+    rep = eod_repaired_at(days)                                                    # 2.9.161
+    return latest + ("+" + ",".join(extra) if extra else "") + (f"r{rep}" if rep else "")
+
+
+def eod_repaired_at(days: list[dict[str, Any]]) -> str | None:
+    """2.9.161: when a full end-of-day file last replaced a cut-off one (None: never)."""
+    return max((str(d["repairedAt"]) for d in days if d.get("repairedAt")), default=None)
 
 
 def _eod_get(url: str) -> str:
@@ -8637,31 +8643,68 @@ def _eod_get(url: str) -> str:
     return resp.content.decode("utf-8", "replace")
 
 
+EOD_MIN_SHARE = 0.8        # 2.9.161: a day's file must hold this share of the usual number of stocks
+
+
+def _eod_typical(counts: list[int]) -> int | None:
+    """The usual number of stocks in a full day's file (median), None under 5 days."""
+    c = sorted(x for x in counts if x)
+    return c[len(c) // 2] if len(c) >= 5 else None
+
+
+def _eod_counts(root: Path) -> dict[str, dict[str, Any]]:
+    out = {}
+    for f in sorted(root.glob("*.json")) if root.exists() else []:
+        day = _eod_read(f) or {}
+        out[f.name] = {"date": day.get("date"), "provisional": bool(day.get("provisional")),
+                       "nse": len(day.get("nse") or {}), "bse": len(day.get("bse") or {})}
+    return out
+
+
+def eod_file_health(root: Path | None = None) -> dict[str, Any]:
+    """2.9.161, for the self-check: exchange files stored with far fewer stocks than usual."""
+    days = [d for d in _eod_counts(root or EOD_DIR).values() if d["nse"] and not d["provisional"]]
+    typical = _eod_typical([d["nse"] for d in days])
+    short = [d for d in days if typical and d["nse"] < EOD_MIN_SHARE * typical]
+    worst = short[-1] if short else (days[-1] if days else {})
+    return {"date": worst.get("date"), "nse": worst.get("nse"), "typical": typical, "ok": not short}
+
+
 def refresh_eod(now: datetime | None = None) -> dict[str, int]:
     """Fetch the missing end-of-day files. A day is stored once NSE's file has
-    parsed (1,000+ stocks); BSE's is added when it arrives and retried 4 times."""
+    parsed (1,000+ stocks, and 80% of the usual number: 2.9.161, the 17 Dec file
+    was cut off at HEALTHCARE); BSE's is added when it arrives and retried 4
+    times. A stored cut-off file is asked for again until the full one replaces it."""
     now = now or now_ist()
     EOD_DIR.mkdir(parents=True, exist_ok=True)
     wanted = eod_wanted_sessions(now, load_holidays(), special=load_special_sessions())
     stats = {"fetched": 0, "failed": 0, "stored": 0}
     budget = EOD_FETCH_MAX
+    counts = _eod_counts(EOD_DIR)
+    nse_usual = _eod_typical([c["nse"] for c in counts.values() if not c["provisional"]])
+    bse_usual = _eod_typical([c["bse"] for c in counts.values()])
+    nse_min, bse_min = (max(1000, EOD_MIN_SHARE * (u or 0)) for u in (nse_usual, bse_usual))
     for d in reversed(wanted):                       # newest first
         path = EOD_DIR / f"{d.isoformat()}.json"
         day = _eod_read(path) if path.exists() else None
         if day is None:
             day = {"date": d.isoformat(), "nse": {}, "bse": {}, "bseTries": 0}
         changed = False
-        if (not day.get("nse") or "deliv" not in day) and budget > 0:   # 2.9.64: older days lack delivery %
+        cut_off = bool(nse_usual and day.get("nse") and not day.get("provisional") and len(day["nse"]) < nse_min)   # 2.9.161
+        if (not day.get("nse") or "deliv" not in day or cut_off) and budget > 0:   # 2.9.64: older days lack delivery %
             budget -= 1
             try:
                 text = _eod_get(f"https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_{d:%d%m%Y}.csv")
                 rows = parse_nse_bhav(text)
-                if len(rows) >= 1000:
+                if len(rows) >= nse_min:
                     day["nse"], day["deliv"], changed = rows, parse_nse_deliv(text), True
+                    if cut_off:
+                        day["repairedAt"] = now.isoformat(timespec="seconds")     # histories built before this are rebuilt
                     day.pop("provisional", None); day.pop("at", None)          # 2.9.96: the exchange file wins
                     stats["fetched"] += 1
                 else:
                     stats["failed"] += 1
+                    print(f"EOD NSE {d}: only {len(rows)} stocks (usually {nse_usual}): not stored, asked again next run")
             except Exception as exc:
                 stats["failed"] += 1
                 print(f"EOD NSE {d}: {type(exc).__name__}: {str(exc)[:100]}")
@@ -8671,7 +8714,7 @@ def refresh_eod(now: datetime | None = None) -> dict[str, int]:
             changed = True
             try:
                 rows = parse_bse_bhav(_eod_get(f"https://www.bseindia.com/download/BhavCopy/Equity/BhavCopy_BSE_CM_0_0_0_{d:%Y%m%d}_F_0000.CSV"))
-                if len(rows) >= 1000:
+                if len(rows) >= bse_min:
                     day["bse"] = rows
                     stats["fetched"] += 1
             except Exception as exc:
@@ -8702,7 +8745,8 @@ def load_eod(root: Path | None = None) -> list[dict[str, Any]]:
         d = parse_date((day or {}).get("date"))
         if d and (day.get("nse") or day.get("bse")):
             days.append({"date": d, "nse": day.get("nse") or {}, "bse": day.get("bse") or {},
-                         "provisional": bool(day.get("provisional"))})          # 2.9.96: Upstox 3:30 close
+                         "provisional": bool(day.get("provisional")),           # 2.9.96: Upstox 3:30 close
+                         "repairedAt": day.get("repairedAt")})                  # 2.9.161: full file replaced a cut-off one
     holidays = load_holidays()
     start = 0
     for i in range(1, len(days)):
@@ -8832,6 +8876,17 @@ EOD_REPLAY_REV = "2.9.153"   # 2.9.153: daily range (adr20); 2.9.67: charts carr
 EOD_OFFICIAL_HOUR = 18     # the exchange's end-of-day file is asked for from 18:00 IST
 
 
+def _built_before(plus: dict[str, Any], when: str | None) -> bool:
+    """2.9.161: the stored price analytics were computed before `when` (a repaired end-of-day file)."""
+    if not when or not plus.get("computedAt"):
+        return False
+    try:
+        built, ref = (datetime.fromisoformat(str(x).replace("Z", "+00:00")) for x in (plus["computedAt"], when))
+        return (built if built.tzinfo else built.replace(tzinfo=timezone.utc)) < (ref if ref.tzinfo else ref.replace(tzinfo=IST))
+    except ValueError:
+        return False
+
+
 def _built_before_official(plus: dict[str, Any], latest: str) -> bool:
     """2.9.104: price analytics that cover day `latest` but were built before
     18:00 IST that day used the provisional Upstox file (or an intraday
@@ -8868,6 +8923,7 @@ def replay_eod(store: "EventStore", *, budget_seconds: float | None = None) -> d
         return out
     latest = days[-1]["date"].isoformat()
     signature = eod_signature(days)
+    repaired = eod_repaired_at(days)
     todo = []
     for event in store.all():
         if not dashboard_activity(event):
@@ -8881,6 +8937,7 @@ def replay_eod(store: "EventStore", *, budget_seconds: float | None = None) -> d
         last = str((plus.get("price") or {}).get("last_session") or "")[:10]
         if last >= latest and not close_only_range(event) and not (plus.get("eodProv") and not days[-1].get("provisional")) \
                 and not (not days[-1].get("provisional") and _built_before_official(plus, latest)) \
+                and not _built_before(plus, repaired) \
                 and not (plus.get("priceSource") == "BSE_PRICE" and plus.get("eodRev") != EOD_REPLAY_REV) \
                 and "ema50" in (plus.get("price") or {}) \
                 and "rs_scores" in (plus.get("price") or {}) \
@@ -9188,7 +9245,8 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
     latest = days[-1]["date"].isoformat()
     state = _eod_read(DARVAS_PATH) or {} if DARVAS_PATH.exists() else {}
     prov = bool(days[-1].get("provisional"))
-    if state.get("asOf") == latest and state.get("rev") == DARVAS_REV and bool(state.get("provisional")) == prov:
+    if state.get("asOf") == latest and state.get("rev") == DARVAS_REV and bool(state.get("provisional")) == prov \
+            and state.get("eodRepairedAt") == eod_repaired_at(days):           # 2.9.161: once more on a repaired file
         return state
     started, rows, scanned, bt_trades, bt_v2 = time.time(), [], 0, [], []
     early_log = (_eod_read(EARLY_PATH) or {}) if EARLY_PATH.exists() else {}     # 2.9.105 paper tests
@@ -9322,7 +9380,7 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
         except Exception as exc:
             print(f"Buy board {it['symbol']}: {type(exc).__name__}: {exc}")
     rs = pead_plus.darvas_sector_rs(heat)
-    out = {"rev": DARVAS_REV, "asOf": latest, "provisional": prov, "at": iso_now(), "scanned": scanned, "seconds": round(time.time() - started),
+    out = {"rev": DARVAS_REV, "asOf": latest, "provisional": prov, "eodRepairedAt": eod_repaired_at(days), "at": iso_now(), "scanned": scanned, "seconds": round(time.time() - started),
            "sessions": [d["date"].isoformat() for d in days[-pead_plus.DARVAS_KEEP_SESSIONS:]],
            "sectorRs": rs, "rows": pead_plus.darvas_finish_v2(pead_plus.darvas_finish(rows, rs)), "market": market, "rules": "v2",
            "backtest": pead_plus.darvas_backtest_summary(bt_v2), "patterns": patterns,
@@ -10294,6 +10352,7 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
         print(f"Positions skipped: {type(exc).__name__}: {exc}")
         positions = []
     try:
+        health["eodFile"] = eod_file_health()                                      # 2.9.161
         health["selfAudit"] = pead_plus.self_audit(items, regime, health, now_ist().date())
         json_dump_atomic(LOG_DIR / "self_audit.json", health["selfAudit"])
     except Exception as exc:   # the audit must never block publishing

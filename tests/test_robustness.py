@@ -1264,7 +1264,6 @@ class LiveQuoteOrderTests(unittest.TestCase):
         out = [s for _, s in p.order_live_quotes(picks, {"MINE"})]
         self.assertEqual(out[:4], ["MINE", "BIG", "SMALL", "NEAR"])
 
-
 if __name__ == "__main__":
     unittest.main()
 
@@ -7718,3 +7717,93 @@ class QuarterHoldsHalfYearTests(unittest.TestCase):
     def test_a_corrected_filing_is_looked_for(self):
         ev = HalfYearRefiledTests()._ev(issues=("QUARTER_EQUALS_YTD",))
         self.assertTrue(p._half_year_refile_due(ev))
+
+
+class CutOffEodFileTests(unittest.TestCase):
+    """2.9.161 (evening check, 17 Dec 2026): NSE's end-of-day file fetched at
+    18:08 IST was cut off at HEALTHCARE (1,252 stocks, normally about 3,450).
+    "1,000+ stocks" let it through as the official file, so every stock from
+    HEALTHX to Z got BSE's row on its NSE history: JYOTICNC's volume 33,364
+    against a usual 5 lakh (0.06x), 787 liquid stocks the same. The 4% screen,
+    breadth and the buy board read those volumes."""
+
+    HEAD = ("SYMBOL, SERIES, DATE1, PREV_CLOSE, OPEN_PRICE, HIGH_PRICE, LOW_PRICE, LAST_PRICE, CLOSE_PRICE, AVG_PRICE, "
+            "TTL_TRD_QNTY, TURNOVER_LACS, NO_OF_TRADES, DELIV_QTY, DELIV_PER\n")
+
+    def _csv(self, n):
+        return self.HEAD + "".join(f"S{i:04d}, EQ, 17-Dec-2026, 100, 100, 102, 99, 101, 101, 100, 5000, 5, 10, 2500, 50\n" for i in range(n))
+
+    def _run(self, today, served):
+        """Nine full stored days, `today` as the stored 17 Dec file, NSE serving `served` stocks."""
+        import tempfile
+        from datetime import datetime
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            now = datetime(2026, 12, 17, 20, 30, tzinfo=p.IST)
+            row = [100.0, 102.0, 99.0, 101.0, 100.0, 5000.0]
+            wanted = p.eod_wanted_sessions(now, set(), 10)
+            for d in wanted[:-1]:
+                (root / f"{d}.json").write_text(json.dumps({"date": str(d), "nse": {f"S{i:04d}": row for i in range(3450)},
+                                                           "bse": {"1": row}, "deliv": {"S0001": 50.0}}))
+            if today is not None:
+                (root / f"{wanted[-1]}.json").write_text(json.dumps({"date": str(wanted[-1]), "bse": {"1": row}, **today}))
+            with mock.patch.object(p, "EOD_DIR", root), mock.patch.object(p, "EOD_SESSIONS", 10), \
+                    mock.patch.object(p, "eod_wanted_sessions", return_value=wanted), \
+                    mock.patch.object(p.time, "sleep"), \
+                    mock.patch.object(p, "_eod_get", return_value=self._csv(served)) as get:
+                stats = p.refresh_eod(now)
+                health = p.eod_file_health(root)
+            f = root / f"{wanted[-1]}.json"
+            p._EOD_CACHE.clear()
+            return stats, json.loads(f.read_text()) if f.exists() else None, get.call_count, health
+
+    def _rows(self, n):
+        return {f"S{i:04d}": [100.0, 102.0, 99.0, 101.0, 100.0, 5000.0] for i in range(n)}
+
+    def test_cut_off_file_is_not_stored_and_the_provisional_close_stays(self):
+        stats, day, _, health = self._run({"nse": self._rows(1500), "provisional": "UPSTOX"}, 1252)
+        self.assertEqual(stats["failed"], 1)
+        self.assertEqual((day["provisional"], len(day["nse"])), ("UPSTOX", 1500))
+        self.assertTrue(health["ok"])                                   # provisional is labelled as such, not a cut-off file
+
+    def test_stored_cut_off_file_is_replaced_and_stamped(self):
+        _, day, calls, health = self._run({"nse": self._rows(1252), "deliv": {"S0001": 50.0}}, 3450)
+        self.assertEqual((len(day["nse"]), calls), (3450, 1))
+        self.assertTrue(day["repairedAt"])
+        self.assertTrue(health["ok"])
+
+    def test_stored_cut_off_file_is_kept_when_the_exchange_still_serves_it(self):
+        _, day, _, health = self._run({"nse": self._rows(1252), "deliv": {"S0001": 50.0}}, 1252)
+        self.assertEqual(len(day["nse"]), 1252)
+        self.assertNotIn("repairedAt", day)
+        self.assertFalse(health["ok"])                                  # the self-check names it
+
+    def test_full_file_is_not_fetched_again(self):
+        _, day, calls, _ = self._run({"nse": self._rows(3400), "deliv": {"S0001": 50.0}}, 3450)
+        self.assertEqual((len(day["nse"]), calls), (3400, 0))
+
+    def test_histories_built_on_the_cut_off_file_are_rebuilt_once(self):
+        from datetime import date as _d
+        def ev(at):
+            return {"eventId": at, "plus": {"computedAt": at, "eodTried": "2026-12-17", "eodRev": p.EOD_REPLAY_REV,
+                                            "price": {"last_session": "2026-12-17", "ema50": 1.0, "rs_scores": [], "rsl": None, "adr20": None}}}
+        before, after = ev("2026-12-17T13:30:00Z"), ev("2026-12-17T17:30:00Z")
+        days = [{"date": _d(2026, 12, 17), "nse": {}, "bse": {}, "provisional": False, "repairedAt": "2026-12-17T22:00:00+05:30"}]
+        store = mock.Mock()
+        store.all.return_value, store.value.return_value = [before, after], None
+        with mock.patch.object(p, "load_eod", return_value=days), mock.patch.object(p, "dashboard_activity", return_value=True), \
+                mock.patch.object(p, "close_only_range", return_value=False), \
+                mock.patch.object(p, "rebuild_plus_from_raw", return_value=True) as rb:
+            p.replay_eod(store, budget_seconds=60)
+            self.assertEqual([c[0][1] for c in rb.call_args_list], [before])
+            p.replay_eod(store, budget_seconds=60)
+            self.assertEqual(rb.call_count, 1)
+
+    def test_self_check_fails_on_a_cut_off_file(self):
+        import pead_plus as pp
+        from datetime import date as _d
+        def status(eod):
+            a = pp.self_audit([], {"asOf": "2026-12-17"}, {"eodFile": eod}, _d(2026, 12, 17))
+            return next(c["status"] for c in a["checks"] if c["check"].startswith("End-of-day file"))
+        self.assertEqual(status({"date": "2026-12-17", "nse": 1252, "typical": 3451, "ok": False}), "FAIL")
+        self.assertEqual(status({"date": "2026-12-17", "nse": 3450, "typical": 3451, "ok": True}), "OK")

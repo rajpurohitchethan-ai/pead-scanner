@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.160"
+MODULE_VERSION = "2.9.161"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -1372,6 +1372,9 @@ def self_audit(items: list[dict[str, Any]], regime: dict[str, Any], health: dict
         [f"{h} switched off ({why})" for h, why in (rg.get("sourcesDown") or {}).items()]
     add("Last run finished in time with every source answering", guard_bad,
         note="Data already stored is kept; skipped companies are refreshed next hour.")
+    ef = health.get("eodFile") or {}                                  # 2.9.161: a cut-off file passed as a full one
+    add("End-of-day file complete", [] if ef.get("ok", True) else [f"{ef.get('date')}: {ef.get('nse')} stocks, usually {ef.get('typical')}"],
+        fail=True, note="Asked for again every run until the full file replaces it.")
     loss_states = {"TURNAROUND", "DETERIORATION", "LOSS_NARROWING", "LOSS_WIDENING", "LOSS_FLAT"}
     loss_pct = [it.get("symbol") for it in items
                 if (it.get("patYoY") is not None and it.get("patYoYStatus") in loss_states)
