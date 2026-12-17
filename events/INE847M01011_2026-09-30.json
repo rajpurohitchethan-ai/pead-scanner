@@ -2,7 +2,7 @@
   "schemaVersion": "pead-event-v2.1",
   "eventId": "INE847M01011|2026-09-30",
   "createdAt": "2026-12-15T03:12:51Z",
-  "updatedAt": "2026-12-17T13:09:13Z",
+  "updatedAt": "2026-12-17T13:38:37Z",
   "security": {
     "symbol": "JATALIA",
     "bseSymbol": "JATALIA",
@@ -20,7 +20,7 @@
     "end": "2026-09-30",
     "quarter": "Q2 FY27"
   },
-  "state": "SCHEDULED",
+  "state": "REACTION_PENDING",
   "stateHistory": [
     {
       "state": "DISCOVERED",
@@ -31,31 +31,41 @@
       "state": "SCHEDULED",
       "at": "2026-12-15T03:12:51Z",
       "reason": "board meeting/result calendar discovered"
+    },
+    {
+      "state": "RESULT_FILED",
+      "at": "2026-12-17T13:16:35Z",
+      "reason": "official exchange result filing/announcement detected"
+    },
+    {
+      "state": "REACTION_PENDING",
+      "at": "2026-12-17T13:18:30Z",
+      "reason": "reaction trading session has not occurred yet"
     }
   ],
   "fields": {
     "result_date": {
       "value": "2026-12-17",
       "source": "BSE_RESULT_ANNOUNCEMENT",
-      "fetchedAt": "2026-12-17T12:45:28Z",
+      "fetchedAt": "2026-12-17T13:16:40Z",
       "status": "OK",
       "rank": 110,
-      "rawRef": "raw/bse/DISCOVERY/result_calendar-f8a6c8876830b3b2.json",
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-e552a02c69dac50b.json",
       "note": null
     },
     "reaction_session": {
       "value": "2026-12-18",
       "source": "DERIVED",
-      "fetchedAt": "2026-12-17T08:48:28Z",
+      "fetchedAt": "2026-12-17T13:18:29Z",
       "status": "OK",
       "rank": 10,
       "rawRef": null,
-      "note": "UNKNOWN_TIME_NEXT_SESSION"
+      "note": "AFTER_CLOSE"
     },
     "filing_session": {
-      "value": "UNKNOWN_TIME_NEXT_SESSION",
+      "value": "AFTER_CLOSE",
       "source": "DERIVED",
-      "fetchedAt": "2026-12-17T08:48:28Z",
+      "fetchedAt": "2026-12-17T13:18:29Z",
       "status": "OK",
       "rank": 10,
       "rawRef": null,
@@ -64,7 +74,7 @@
     "distance_52w_high_pct": {
       "value": -73.86,
       "source": "BSE_PRICE",
-      "fetchedAt": "2026-12-17T08:48:30Z",
+      "fetchedAt": "2026-12-17T13:18:30Z",
       "status": "OK",
       "rank": 105,
       "rawRef": "raw/bse_price/INE847M01011_2026-09-30/price_volume_12m-1bd9801d78f79b9a.json",
@@ -73,7 +83,7 @@
     "last_price": {
       "value": 1.43,
       "source": "BSE_PRICE",
-      "fetchedAt": "2026-12-17T08:48:30Z",
+      "fetchedAt": "2026-12-17T13:18:30Z",
       "status": "OK",
       "rank": 105,
       "rawRef": "raw/bse_price/INE847M01011_2026-09-30/price_volume_12m-1bd9801d78f79b9a.json",
@@ -82,7 +92,7 @@
     "avg_turnover_20d_cr": {
       "value": 0.0014,
       "source": "BSE_PRICE",
-      "fetchedAt": "2026-12-17T08:48:30Z",
+      "fetchedAt": "2026-12-17T13:18:30Z",
       "status": "OK",
       "rank": 105,
       "rawRef": "raw/bse_price/INE847M01011_2026-09-30/price_volume_12m-1bd9801d78f79b9a.json",
@@ -132,6 +142,33 @@
       "rank": 98,
       "rawRef": "raw/bse/INE847M01011_2026-09-30/scrip_results-2281874434c4d360.json",
       "note": "previous quarter 2026-06-30"
+    },
+    "results_released": {
+      "value": true,
+      "source": "BSE_RESULT_ANNOUNCEMENT",
+      "fetchedAt": "2026-12-17T13:16:35Z",
+      "status": "OK",
+      "rank": 110,
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-e552a02c69dac50b.json",
+      "note": "re-verified from saved exchange evidence"
+    },
+    "filing_timestamp": {
+      "value": "2026-12-17T18:25:38.790000+05:30",
+      "source": "BSE_RESULT_ANNOUNCEMENT",
+      "fetchedAt": "2026-12-17T13:16:35Z",
+      "status": "OK",
+      "rank": 110,
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-e552a02c69dac50b.json",
+      "note": null
+    },
+    "result_source": {
+      "value": "BSE_RESULT_ANNOUNCEMENT",
+      "source": "BSE_RESULT_ANNOUNCEMENT",
+      "fetchedAt": "2026-12-17T13:16:35Z",
+      "status": "OK",
+      "rank": 98,
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-e552a02c69dac50b.json",
+      "note": null
     }
   },
   "fetch": {
@@ -150,8 +187,8 @@
       "rawRef": "raw/bse/NSE_JATALIA_2026-09-30/lookup-05f93f17ea0274ca.json"
     },
     "PRICE_HISTORY": {
-      "lastAttempt": "2026-12-17T08:48:30Z",
-      "lastSuccess": "2026-12-17T08:48:30Z",
+      "lastAttempt": "2026-12-17T13:18:30Z",
+      "lastSuccess": "2026-12-17T13:18:30Z",
       "status": "OK",
       "error": null,
       "rawRef": "raw/bse_price/INE847M01011_2026-09-30/price_volume_12m-1bd9801d78f79b9a.json"
@@ -176,27 +213,54 @@
       "status": "OK",
       "error": null,
       "rawRef": null
+    },
+    "BSE_RESULTS_SNAPSHOT": {
+      "lastAttempt": "2026-12-17T13:18:28Z",
+      "lastSuccess": null,
+      "status": "FAILED",
+      "error": "snapshot has no column for event quarter",
+      "rawRef": "raw/bse/INE847M01011_2026-09-30/results_snapshot-833d0ff81d942211.json"
+    },
+    "YAHOO_QUARTERLY": {
+      "lastAttempt": "2026-12-17T13:18:29Z",
+      "lastSuccess": null,
+      "status": "FAILED",
+      "error": "519319.BO: RuntimeError: quarterly statement empty",
+      "rawRef": null
+    },
+    "CONCALL": {
+      "lastAttempt": "2026-12-17T13:18:32Z",
+      "lastSuccess": "2026-12-17T13:18:32Z",
+      "status": "OK",
+      "error": null,
+      "rawRef": "raw/bse/INE847M01011_2026-09-30/scrip_announcements-e7238ac8faebc70a.json"
     }
   },
   "derived": {
     "score": 0,
-    "completenessPct": 33.3,
+    "completenessPct": 0.0,
     "completeness": {
-      "present": 1,
-      "required": 3
+      "present": 0,
+      "required": 8
     },
-    "resultReality": "AWAITING RESULT",
+    "resultReality": "UNVERIFIED",
     "expectationReality": "AWAITING PRICE HISTORY",
-    "priceResponse": "AWAITING RESULT",
+    "priceResponse": "UNVERIFIED",
     "valuationReality": "LOSS-MAKING",
-    "verdict": "AWAIT RESULT — WATCHLIST",
+    "verdict": "DATA PENDING — RESULT VERIFIED",
     "highConviction": false,
     "entryWatch": false,
     "entrySignal": "NO_ENTRY",
     "entryTriggerPrice": null,
     "entryDistancePct": null,
     "plus": {
-      "growth": null,
+      "growth": {
+        "label": null,
+        "revenueDeltaPp": null,
+        "profitDeltaPp": null,
+        "prevRevenueYoY": null,
+        "prevProfitYoY": null
+      },
       "lens": null,
       "relativeStrength": null,
       "hands": null,
@@ -204,7 +268,11 @@
       "strength": null,
       "q1Strength": null,
       "q1Setup": null,
-      "bucket": null,
+      "bucket": {
+        "code": "PENDING",
+        "label": "Q2 data pending",
+        "why": "Q2 numbers not verified yet."
+      },
       "plan": {
         "signal": "NO_ENTRY",
         "stage": null,
@@ -243,7 +311,7 @@
         "sector": "Information Technology",
         "stocks": 280,
         "momentum63dMedian": -8.31,
-        "relativeToMarket": -1.96,
+        "relativeToMarket": -1.95,
         "declared": 88,
         "strongResults": 34,
         "avgReaction": 0.36,
@@ -345,7 +413,15 @@
           }
         ]
       },
-      "concall": null,
+      "concall": {
+        "status": "NONE_FOUND",
+        "callDate": null,
+        "noticeUrl": null,
+        "transcriptUrl": null,
+        "audioUrl": null,
+        "checkedOn": "2026-12-17",
+        "source": "BSE_ANNOUNCEMENTS"
+      },
       "tradeLog": null,
       "links": {
         "screener": "https://www.screener.in/company/519319/",
@@ -416,6 +492,11 @@
     },
     {
       "timestamp": "2026-12-17T08:48:30Z",
+      "price": 1.43,
+      "source": "BSE_PRICE"
+    },
+    {
+      "timestamp": "2026-12-17T13:18:30Z",
       "price": 1.43,
       "source": "BSE_PRICE"
     }
@@ -789,7 +870,7 @@
       }
     },
     "priceSource": "BSE_PRICE",
-    "computedAt": "2026-12-17T13:08:42Z",
+    "computedAt": "2026-12-17T13:38:00Z",
     "replayedFromRaw": true,
     "plusVersion": "2.9.48",
     "corporateActions": null,
@@ -798,5 +879,35 @@
     "eodTried": "2026-12-17+2026-11-08",
     "eodProv": false
   },
-  "tradeLog": {}
+  "tradeLog": {},
+  "filings": [
+    {
+      "source": "BSE_RESULT_ANNOUNCEMENT",
+      "filedAt": "2026-12-17T18:25:38.790000+05:30",
+      "periodEnd": "2026-09-30",
+      "periodSource": "FILING_TEXT",
+      "basis": "UNKNOWN",
+      "cumulative": null,
+      "xbrlUrl": null,
+      "headline": "Please find attached herewith the unaudited financial results quarter and period ended on 30.09.2026. Jatalia Global Ventures Ltd - 519319 - Un Audited Financial Results For The Quarter And Period Ended On 30.09.2026",
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-e552a02c69dac50b.json",
+      "seenAt": "2026-12-17T13:37:33Z"
+    }
+  ],
+  "financialIntegrity": {
+    "checkedAt": "2026-12-17T13:18:29Z",
+    "snapshotsConsidered": 0,
+    "status": "NO_VERIFIED_SNAPSHOT",
+    "selectedSource": null,
+    "issues": null
+  },
+  "concall": {
+    "status": "NONE_FOUND",
+    "callDate": null,
+    "noticeUrl": null,
+    "transcriptUrl": null,
+    "audioUrl": null,
+    "checkedOn": "2026-12-17",
+    "source": "BSE_ANNOUNCEMENTS"
+  }
 }
