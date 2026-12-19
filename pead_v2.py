@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.163"
+ENGINE_VERSION = "2.9.164"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -6158,8 +6158,13 @@ def position_session_marks(pos: dict[str, Any], view: dict[str, Any], days: list
         out["lastBar"] = {"date": dd.isoformat(), "high": round(hi, 2), "low": round(lo, 2)}
     target = safe_num(view.get("halfTarget"))
     if str(view.get("strategy") or "").upper() == "DARVAS" and target and not pos.get("partialExits") and entry_day:
+        # 2.9.164: the owner can say a touch did not fill (positions.json halfNotFilled = that session); only a later
+        # touch is flagged then (ATHERENERG: limit not filled on 18 Dec, owner 19 Dec)
+        not_filled = parse_date(pos.get("halfNotFilled"))
+        if not_filled:
+            out["halfNotFilled"] = not_filled.isoformat()
         for dd, hi, _lo in bars:
-            if dd > entry_day and hi >= target:
+            if dd > entry_day and hi >= target and not (not_filled and dd <= not_filled):
                 out["halfTouched"] = {"date": dd.isoformat(), "high": round(hi, 2), "target": round(target, 2)}
                 break
     return out

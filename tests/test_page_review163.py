@@ -40,6 +40,14 @@ class SessionMarksTests(unittest.TestCase):
         self.assertNotIn("halfTouched", v2.position_session_marks({"symbol": "XYZ", "entryDate": "2026-12-14"},
                                                                   {"strategy": "PEAD", "halfTarget": 111.5}, self.DAYS))
 
+    def test_owner_says_not_filled(self):
+        pos = {"symbol": "XYZ", "entryDate": "2026-12-14", "halfNotFilled": "2026-12-18"}
+        out = v2.position_session_marks(pos, {"strategy": "DARVAS", "halfTarget": 111.5}, self.DAYS)
+        self.assertNotIn("halfTouched", out)
+        self.assertEqual(out["halfNotFilled"], "2026-12-18")
+        pos["halfNotFilled"] = "2026-12-17"                            # a later touch still shows
+        self.assertEqual(v2.position_session_marks(pos, {"strategy": "DARVAS", "halfTarget": 111.5}, self.DAYS)["halfTouched"]["date"], "2026-12-18")
+
     def test_unknown_symbol(self):
         self.assertEqual(v2.position_session_marks({"symbol": "NOPE", "entryDate": "2026-12-14"}, {}, self.DAYS), {})
 

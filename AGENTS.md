@@ -1201,3 +1201,6 @@ Every tab checked at phone width against the 18 Dec close.
 - Darvas near-entry wording: "Buy only if the day's low is at or below ₹X (a dip to the 10 EMA) and the close is in the zone, in the upper half of the day's range" (was "touches ₹X", which read wrong when X sat above the zone).
 - Sector rotation: sectors with under 5 liquid stocks sort last (Forest Materials, 3 stocks, was on top). Industries table: "Rank of 119" header. Screener sector list hides sectors with 0 matches. Market strip: NIFTY 500's 1-day move (engine `regime.index1d`); the -0.43% it showed was the 1-week figure. Surveillance tags wrap on a phone (they ran off the card). Settings label "PEAD cap" → "Max per trade" (sizing already applied it to every buy).
 - Tests: tests/test_page_review163.py; PageReview154Tests sort string updated.
+
+## 2.9.164 — ATHERENERG +2R limit did not fill (owner, 19 Dec 2026: "It didn't fill"); display only, no rule changed
+- master/positions.json may carry `halfNotFilled` (a session date): the owner says the +2R half limit did not fill that day. `position_session_marks` then flags only a later touch, so the card goes back to "Hold ... half at +2R" with the position still full. ATHERENERG: halfNotFilled 2026-12-18 (high 2,253.70 vs limit 2,206.82).
