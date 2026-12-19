@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.162"
+ENGINE_VERSION = "2.9.163"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -6136,6 +6136,35 @@ def trade_journal_view(items: list[dict[str, Any]], open_views: list[dict[str, A
         return None
 
 
+def position_session_marks(pos: dict[str, Any], view: dict[str, Any], days: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """2.9.163 (owner, 19 Dec review; display only): the last session's high / low from the stored end-of-day files,
+    and for a Darvas trade with no part sold yet, the first session after the buy whose high reached the +2R
+    half target. The half sells with a limit order, so a high through the target means the order would have
+    filled even when the close is back under it (ATHERENERG 18 Dec: high 2,253.70, target 2,206.82, close
+    2,200.10). No rule reads these fields."""
+    sym = str(pos.get("symbol") or "").upper()
+    entry_day = parse_date(pos.get("entryDate"))
+    if not sym:
+        return {}
+    days = load_eod() if days is None else days
+    bars = []
+    for d in days:
+        row = (d.get("nse") or {}).get(sym)
+        if isinstance(row, list) and len(row) >= 4 and safe_num(row[1]) is not None and safe_num(row[2]) is not None:
+            bars.append((d["date"], safe_num(row[1]), safe_num(row[2])))
+    out: dict[str, Any] = {}
+    if bars:
+        dd, hi, lo = bars[-1]
+        out["lastBar"] = {"date": dd.isoformat(), "high": round(hi, 2), "low": round(lo, 2)}
+    target = safe_num(view.get("halfTarget"))
+    if str(view.get("strategy") or "").upper() == "DARVAS" and target and not pos.get("partialExits") and entry_day:
+        for dd, hi, _lo in bars:
+            if dd > entry_day and hi >= target:
+                out["halfTouched"] = {"date": dd.isoformat(), "high": round(hi, 2), "target": round(target, 2)}
+                break
+    return out
+
+
 def position_views(items: list[dict[str, Any]], today: date, next_results: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     pos = open_positions()
     if not pos:
@@ -6186,6 +6215,10 @@ def position_views(items: list[dict[str, Any]], today: date, next_results: dict[
         view["rsSector"] = ((it or {}).get("plus") or {}).get("rsSector")     # 2.9.23
         view["surveillance"] = surveillance_for(p_["symbol"])                 # 2.9.87
         view["nextResult"] = (next_results or {}).get(normalize_symbol(p_["symbol"]))
+        try:                                                          # 2.9.163 display: did a limit level trade intraday?
+            view.update(position_session_marks(p_, view))
+        except Exception as exc:
+            print(f"Session marks {p_.get('symbol')}: {type(exc).__name__}: {exc}")
         views.append(view)
     json_dump_atomic(POSITIONS_STATE_PATH, state)
     return views
@@ -10306,6 +10339,8 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
         sidx["NIFTY 500"] = {"dates": index_cache.get("dates") or [], "closes": index_cache.get("closes") or []}
         pead_plus.apply_sector_index_rs(items, sectors, sidx)
         regime["index1w"] = (pead_plus.index_returns(sidx["NIFTY 500"]) or {}).get("ret1w")
+        _n5 = [safe_num(c) for c in (sidx["NIFTY 500"].get("closes") or []) if safe_num(c) is not None]   # 2.9.163 display
+        regime["index1d"] = round((_n5[-1] / _n5[-2] - 1) * 100, 2) if len(_n5) >= 2 and _n5[-2] else None
         regime["strip"] = pead_plus.index_strip(sidx, STRIP_INDICES)                 # 2.9.142: display only
     except Exception as exc:
         print(f"Sector index RS skipped: {type(exc).__name__}: {exc}")

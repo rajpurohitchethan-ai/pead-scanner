@@ -7538,7 +7538,7 @@ class PageReview154Tests(unittest.TestCase):
 
     def test_sector_tables_sort_by_stage2_share(self):
         js = self.js()
-        self.assertIn("const sorted = rows.slice().sort((a, b) => s2p(b) - s2p(a)", js)
+        self.assertIn("const sorted = rows.slice().sort((a, b) => small(a) - small(b) || s2p(b) - s2p(a)", js)   # 2.9.163: under 5 stocks last
         self.assertIn("${sorted.map(r => {", js)
         self.assertIn(".sort((a, b) => b.s2 / b.n - a.s2 / a.n || (b.rs ?? 0) - (a.rs ?? 0));", js)
 
