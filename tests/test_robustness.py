@@ -2157,6 +2157,11 @@ class ExchangeHolidayTests(_StoreCase):
         self.assertIn(date(2026, 10, 20), p.load_holidays())
         self.assertIn(date(2026, 11, 10), p.load_holidays())
 
+    def test_republic_day_2027_is_not_a_session(self):
+        """21 Dec 2026: the file ended at 25 Dec 2026, so 26 Jan 2027 (Q3 results season) counted as a trading day."""
+        self.assertFalse(p.is_trading_day(date(2027, 1, 26)))
+        self.assertTrue(p.is_trading_day(date(2027, 1, 27)))
+
     def test_reaction_session_skips_holiday(self):
         from datetime import datetime
         with mock.patch.object(p, "load_holidays", return_value=self.HOL):
