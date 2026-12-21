@@ -1178,7 +1178,7 @@
         ${(bt.open || []).length ? `<p class="meta">Still open: ${bt.open.map(t => `${esc(t.symbol)} from ${dt(t.entryDate)} (${n1(t.r)}R)`).join(', ')}.</p>` : ''}</details></section>`;
   }
   const dvBlock = r => (r.noEntry || []).length ? `<div class="dv-sub"><span class="tag bad">No entry</span> ${esc(r.noEntry.join('; '))}</div>` : '';
-  const dvFlags = r => `${r.surveillance && r.surveillance.level !== 'BLOCK' ? `<div class="dv-sub"><span class="tag warn">Exchange caution</span> ${esc(r.surveillance.tags.join(', '))}</div>` : ''}${(nr => nr && !(r.noEntry || []).length ? `<div class="dv-sub">Results ${dt(nr.date)} (${nr.sessions} session${nr.sessions === 1 ? '' : 's'})</div>` : '')(nextResOf(r.symbol))}`;   // 2.9.157: also the engine's stockInfo
+  const dvFlags = r => `${r.surveillance && r.surveillance.level !== 'BLOCK' ? `<div class="dv-sub"><span class="tag warn">Exchange caution</span> ${esc(r.surveillance.tags.join(', '))}</div>` : ''}${(nr => nr && !(r.noEntry || []).length && resDays(nr) !== null && resDays(nr) > 7 ? `<div class="dv-sub">Results ${dt(nr.date)} (${nr.sessions} session${nr.sessions === 1 ? '' : 's'})</div>` : '')(nextResOf(r.symbol))}`;   // 2.9.165: within 7 days the badge at the top   // 2.9.157: also the engine's stockInfo
   // 2.9.96 (owner, 2 Dec: "Darvas is confusing, just below this above this; do it properly"): one plain
   // instruction per stock. What happened today first, then the next session's buy zone worked out from the
   // rule itself (engine: darvas_next_zone), the live 3 pm check from live.json, and the detail folded away.
@@ -1214,16 +1214,22 @@
     const formedBlock = formed.length ? `<h2 class="day">Formed at ${closeWord} (${formed.length})</h2>
       <p class="meta">The buy was at that day's 3:15-3:25 pm price. Bought one? Tell Claude the price and it is tracked. Missed it? It is not a buy the next day; it has to form again.</p>
       <div class="dv-list">${formed.map(r => { const c = num(r.close), stp = num(r.v2?.stop); return `<div class="dv-row dv-ok">
-        <div class="dv-top"><b class="dv-name">${esc(r.symbol)}</b>${rsBadge(r.symbol)}${heldPos(r) ? ' <span class="tag go">held</span>' : ''}<span class="meta">${esc(r.sector || '')}</span></div>
+        <div class="dv-top"><b class="dv-name">${esc(r.symbol)}</b>${rsBadge(r.symbol)}${ageTag(r)}${resBadge(r.symbol)}${heldPos(r) ? ' <span class="tag go">held</span>' : ''}<span class="meta">${esc(r.sector || '')}</span></div>
         <div class="dv-line">Buy price (close) <b class="n">${inr(c)}</b> · stop <b class="n">${inr(stp)}</b> <span class="meta">(risk ${num(r.v2?.riskPct) !== null ? num(r.v2.riskPct).toFixed(1) + '%' : '—'})</span></div>
         <div class="dv-line">Sell half at <b class="n">${c !== null && stp !== null ? inr(c + 2 * (c - stp)) : '—'}</b> (+2R); the rest trails the 10 EMA after +0.5R.</div></div>`; }).join('')}</div>`
       : `<p class="note">No setup formed at ${closeWord}.</p>`;
     const cards = watch.map(w => ({ w, x: dvLive(w.r, dv) })).sort((a, b) => a.x.o - b.x.o || rsLevel(b.w.r.symbol) - rsLevel(a.w.r.symbol) || (num(rsOf(b.w.r.symbol)) || 0) - (num(rsOf(a.w.r.symbol)) || 0));
     const anyLive = cards.some(c => c.x.live);
+    // 2.9.165 (owner, 21 Dec: "All four"): quick filter by breakout age (sessions since the 4% day)
+    const ageIs = (c, k) => k === 'all' || (k === '5' ? c.x.ago !== null && c.x.ago >= 5 : c.x.ago === Number(k));
+    const ageOpts = [['all', 'All'], ['0', 'T'], ['1', 'T-1'], ['2', 'T-2'], ['3', 'T-3'], ['4', 'T-4'], ['5', 'T-5+']].map(([k, l]) => [k, l, cards.filter(c => ageIs(c, k)).length]);
+    const [ageK0] = segs('dvage', ageOpts, 'all'), ageK = ageOpts.some(o => o[0] === ageK0 && (o[2] || o[0] === 'all')) ? ageK0 : 'all';
+    const ageSeg = cards.length ? `<div class="dv-agef"><span class="meta">4% day:</span>${segs('dvage', ageOpts.filter(o => o[0] === 'all' || o[2]), ageK)[1]}<p class="meta">T = the latest session with a price (today in market hours, otherwise the last close); T-2 = the 4% day was 2 sessions before it.</p></div>` : '';
+    const cardsA = cards.filter(c => ageIs(c, ageK));
     const G = [[anyLive ? 'In the buy zone now' : "Closed inside the next session's zone", c => c.x.key === 'zone'], ['Just above the zone', c => c.x.key === 'ext' && c.x.o === 2],
       ['Extended: wait for a dip', c => c.x.key === 'ext' && c.x.o === 3], ['Under the zone', c => c.x.key === 'under'],
       ['Weakening: below the 20 EMA', c => c.x.key === 'fail'], ['Not possible this session', c => c.x.key === 'off']];
-    const zoneTable = cards.length ? G.map(([t, f]) => { const l = cards.filter(f); return l.length ? `<h3 class="dvx-h">${t} <span class="meta">${l.length}</span></h3><div class="dv-list">${l.map(c => dvCard(c.w.r, dv)).join('')}</div>` : ''; }).join('')
+    const zoneTable = cardsA.length ? G.map(([t, f]) => { const l = cardsA.filter(f); return l.length ? `<h3 class="dvx-h">${t} <span class="meta">${l.length}</span></h3><div class="dv-list">${l.map(c => dvCard(c.w.r, dv)).join('')}</div>` : ''; }).join('')
       : '<p class="meta">No stock on the Darvas watch list now. Nothing to do on this strategy.</p>';
     return `<section class="card dv-now"><h3>Darvas now</h3>
         <p>${mkLine}</p><p class="meta">${dataLine}</p>
@@ -1231,12 +1237,12 @@
       ${liveBlock}${formedBlock}
       <h2 class="day">Darvas watch list: where each stock is (${watch.length})</h2>
       ${hint(`Each stock had a 4% breakout and is pulling back. The buy is a <b>10 EMA reversal</b>: the price dips to the 10 EMA and closes back up in its buy zone at 3:15-3:25 pm. "Now" is the live price during market hours. Your phone gets the 3 pm list and the 3:15 confirmation with the exact stop. ${RS_NOTE}`, 'How the Darvas pullback works')}
-      ${zoneTable}
+      ${ageSeg}${zoneTable}
       ${darvasRecord(dv.backtest, dv.oldRule)}${earlyPaper(['DV_4PCT'])}
       ${darvasSessions(dv, rows)}
       <details class="td"><summary>All ${rows.length} stocks on the Darvas radar</summary>
       <div class="dv-list">${rows.map(r => `<div class="dv-row">
-        <div class="dv-top"><b class="dv-name">${esc(r.symbol)}</b>${rsBadge(r.symbol)}${heldPos(r) ? ' <span class="tag go">held</span>' : ''}<span class="dv-sig ${r.signal}">${DV_LABEL[r.signal]}</span>
+        <div class="dv-top"><b class="dv-name">${esc(r.symbol)}</b>${rsBadge(r.symbol)}${ageTag(r)}${resBadge(r.symbol)}${heldPos(r) ? ' <span class="tag go">held</span>' : ''}<span class="dv-sig ${r.signal}">${DV_LABEL[r.signal]}</span>
           <span class="dv-px n">${inr(r.close)} <small class="${cls(r.ret1mPct)}">1M ${pct(r.ret1mPct)}</small></span></div>
         <div class="dv-sub">${esc(DV_ACTION[r.signal])}</div>
         <div class="dv-sub n">10 EMA ${inr(r.ema10)} (${pct(r.distPct)}) · 20 EMA ${inr(r.ema20)}${r.formedToday ? ` · <b class="up">setup formed</b>, stop ${inr(r.v2?.stop)}` : r.watch ? ' · <b>on the watch list</b>' : ''}</div>
@@ -1318,7 +1324,7 @@
     if (rows.length) {
       live = `<div class="dv-list">${rows.map(r => { const q = boardQty(r.price, r.stop, f), R = num(r.price) - num(r.stop);
         return `<div class="dv-row${(r.problems || []).length ? '' : ' dv-ok'}" id="b-${esc(r.symbol)}">
-        <div class="dv-top"><b class="dv-name">${esc(r.symbol)}</b><span class="tag ${kindTag[r.kind] || ''}">${esc(r.label)}</span>${r.evidence !== null && r.evidence !== undefined ? ` <span class="tag ${r.evidence >= 2 ? 'good' : r.evidence < 0 ? 'bad' : ''}">Evidence ${evNum(r.evidence)}</span>` : ''}<span class="dv-px n">${inr(r.price)}</span></div>
+        <div class="dv-top"><b class="dv-name">${esc(r.symbol)}</b><span class="tag ${kindTag[r.kind] || ''}">${esc(r.label)}</span>${resBadge(r.symbol)}${r.evidence !== null && r.evidence !== undefined ? ` <span class="tag ${r.evidence >= 2 ? 'good' : r.evidence < 0 ? 'bad' : ''}">Evidence ${evNum(r.evidence)}</span>` : ''}<span class="dv-px n">${inr(r.price)}</span></div>
         <div class="dv-line">Buy 3:15-3:25 pm near <b class="n">${inr(r.price)}</b> · stop <b class="n">${inr(r.stop)}</b> <span class="meta">(risk ${num(r.riskPct).toFixed(1)}%)</span></div>
         <div class="dv-line">${bear ? '<span class="tag bad">Bear market: no new trades</span>' : qtyTxt(q, f)}</div>
         <div class="dv-sub">${esc(r.why)}.</div>
@@ -1552,7 +1558,7 @@
     const open = sortBuys(buys.filter(x => !x.held && !blockers(x).length)), failed = sortBuys(buys.filter(x => !x.held && blockers(x).length)), done = buys.filter(x => x.held);
     const closed = hm > 930 || !tradingDay;
     const buyRow = x => { const q = bear ? null : boardQty(x.price, x.stop, x.f), risk = x.price && x.stop && x.price > x.stop ? (x.price - x.stop) / x.price * 100 : null;
-      return `<div class="dv-row${x.probs.length ? '' : ' dv-ok'}"><div class="dv-top"><b class="dv-name">${esc(x.sym)}</b><span class="tag">${esc(x.kind)}</span>${rsBadge(x.sym)}${adrTag(x.sym)}${indTag(x.sym)}${x.ev !== null && x.ev !== undefined ? ` <span class="tag ${x.ev >= 2 ? 'good' : x.ev < 0 ? 'bad' : ''}">Evidence ${evNum(x.ev)}</span>` : ''}<span class="dv-px n">${inr(x.price)}</span></div>
+      return `<div class="dv-row${x.probs.length ? '' : ' dv-ok'}"><div class="dv-top"><b class="dv-name">${esc(x.sym)}</b><span class="tag">${esc(x.kind)}</span>${/^Darvas pullback/.test(x.kind) ? ageTag(dvRowOf(x.sym)) : ''}${resBadge(x.sym)}${rsBadge(x.sym)}${adrTag(x.sym)}${indTag(x.sym)}${x.ev !== null && x.ev !== undefined ? ` <span class="tag ${x.ev >= 2 ? 'good' : x.ev < 0 ? 'bad' : ''}">Evidence ${evNum(x.ev)}</span>` : ''}<span class="dv-px n">${inr(x.price)}</span></div>
         <div class="dv-line">${!tradingDay ? `Was a buy at the ${esc(lastName)} close` : closed ? 'Was a buy' : 'Buy 3:15-3:25 pm'} near <b class="n">${inr(x.price)}</b> · stop <b class="n">${inr(x.stop)}</b>${risk !== null ? ` <span class="meta">(risk ${risk.toFixed(1)}% at this price)</span>` : ''}</div>
         <div class="dv-line">${bear ? '<span class="tag bad">Bear market: no new trades</span>' : qtyTxt(q, x.f)}</div>
         <div class="dv-sub">${x.note ? esc(x.note) + '. ' : ''}Exit: ${x.exit}.</div>
@@ -1578,14 +1584,14 @@
       ${bear && open.length ? '<p class="note warn-t">Bear market: these are shown for the record only. No new trades.</p>' : limitNote || slotNote}
       ${open.length ? `<div class="dv-list">${open.map(buyRow).join('')}</div>` : ''}
       <p class="meta">${status}</p>
-      ${failed.length ? `<div class="dv-list fail-list">${failed.map(x => `<div class="dv-row held-row"><div class="dv-top"><b class="dv-name">${esc(x.sym)}</b><span class="tag bad">Not a buy: fails your rules</span><span class="tag">${esc(x.kind)}</span><span class="dv-px n">${inr(x.price)}</span></div>
+      ${failed.length ? `<div class="dv-list fail-list">${failed.map(x => `<div class="dv-row held-row"><div class="dv-top"><b class="dv-name">${esc(x.sym)}</b><span class="tag bad">Not a buy: fails your rules</span><span class="tag">${esc(x.kind)}</span>${resBadge(x.sym)}<span class="dv-px n">${inr(x.price)}</span></div>
         <div class="dv-sub">${esc(blockers(x).join('; '))}.</div></div>`).join('')}</div>` : ''}
       ${heldRows(done)}</div>`;
     // 3 what could qualify next: the day-2 list, the Darvas zones, the 4% day watch list, PEAD waiting entries under the trigger
     const bb = d.buyBoard || null, dv = d.darvas || null, nextIsToday = !!bb && String(bb.asOf) < today && !closed;
     const when = nextIsToday ? 'today' : 'the next session';
     // 2.9.117: one row a stock; the levels on their own line (Zone / Dip / Stop), the state in grey after
-    const wRow = (sym, kind, ...parts) => { const note = parts.length > 2 ? parts.pop() : ''; return `<div class="wrow"><div class="wtop"><b>${esc(sym)}</b><span class="tag">${kind}</span>${/^Darvas/.test(kind) ? rsBadge(sym, true) : ''}${indTag(sym)}</div><div class="wlev">${parts.map(x => `<span>${x}</span>`).join('')}</div>${note ? `<div class="meta">${note}</div>` : ''}</div>`; };
+    const wRow = (sym, kind, ...parts) => { const note = parts.length > 2 ? parts.pop() : ''; return `<div class="wrow"><div class="wtop"><b>${esc(sym)}</b><span class="tag">${kind}</span>${/^Darvas pullback/.test(kind) ? ageTag(dvRowOf(sym)) : ''}${resBadge(sym)}${/^Darvas/.test(kind) ? rsBadge(sym, true) : ''}${indTag(sym)}</div><div class="wlev">${parts.map(x => `<span>${x}</span>`).join('')}</div>${note ? `<div class="meta">${note}</div>` : ''}</div>`; };
     // 2.9.118 (owner, 8 Dec: "one section: ready for buying, near entry, watching"): every candidate from every setup,
     // sorted by how close it is. Near entry = the day-2 list, a Darvas zone the close is in or within 2% of, a PEAD
     // waiting entry within 3% under its trigger. Watching = the rest up to 8% away. Same data and levels as before.
@@ -2134,12 +2140,41 @@
       const at = {}; ranked.forEach(([k], i) => { at[k] = i + 1; });
       INDR = { at, n: ranked.length, bySym, full }; INDR_OF = S.data;
     }
-    const ind = INDR.bySym[sym];
-    return ind && INDR.at[ind] ? { ind, rank: INDR.at[ind], n: INDR.n, full: INDR.full } : null;
+    const ind = INDR.bySym[sym], tr = ind ? trailOf(ind) : null;
+    if (tr && tr.now !== null) return { ind, rank: tr.now, n: tr.nNow, full: true, trail: tr };   // 2.9.165: the engine's rank
+    return ind && INDR.at[ind] ? { ind, rank: INDR.at[ind], n: INDR.n, full: INDR.full, trail: tr } : null;
   }
+  // 2.9.165 (owner, 21 Dec: "All four", ScreeningMantis ideas): rank trail and trend age, from the engine's Darvas scan.
+  // Trail = the industry's rank 30, 15 and 5 sessions ago and today (1 = strongest), same measure as the rank (median
+  // of 2 x 3-month + 6-month return of its liquid stocks). Trend age = sessions since the 10 EMA of an equal-weight
+  // index of its liquid Rs 1,000 Cr+ stocks crossed its 20 EMA. Display only: no buy, exit or size rule reads either.
+  function trailOf(ind) {
+    const t = (S.data.darvas || {}).industryTrail, r = t && t.ranks ? t.ranks[ind] : null;
+    if (!r || !r.length) return null;
+    const n = t.n || [], last = r.length - 1;
+    return { r, n, off: t.offsets || [30, 15, 5, 0], now: num(r[last]), nNow: num(n[last]) };
+  }
+  const indTrailN = () => { const t = (S.data.darvas || {}).industryTrail; const n = t && t.n ? num(t.n[t.n.length - 1]) : null; return n || (INDR && INDR.n) || null; };
+  const trendOf = (name, sector) => { const m = (S.data.darvas || {})[sector ? 'sectorTrend' : 'industryTrend']; return (m && m[name]) || null; };
+  function trailTxt(tr) {
+    if (!tr || tr.r.filter(x => num(x) !== null).length < 2) return '';
+    const first = tr.r.find(x => num(x) !== null), d = num(first) - num(tr.r[tr.r.length - 1]);
+    const arrow = d >= 10 ? ' <b class="up">▲</b>' : d <= -10 ? ' <b class="down">▼</b>' : '';
+    return `${tr.r.map(x => num(x) === null ? '—' : x).join('→')}${arrow}`;
+  }
+  const trailTitle = tr => tr ? `Rank ${tr.off.map((o, i) => `${o ? o + ' sessions ago' : 'today'} ${num(tr.r[i]) === null ? '—' : tr.r[i]}${num(tr.n[i]) ? ' of ' + tr.n[i] : ''}`).join(', ')} (1 = strongest). ▲ / ▼ = up or down 10+ places since the first point.` : '';
+  function trendTxt(t) {
+    if (!t) return null;
+    const a = `${t.age}${t.atLeast ? '+' : ''} session${t.age === 1 && !t.atLeast ? '' : 's'}`;
+    if (!t.up) return { txt: `Trend down ${a}`, cls: '', word: 'down' };
+    const fresh = !t.atLeast && t.age <= 10, late = t.atLeast || t.age > 30;
+    return { txt: `Trend ${a}${fresh ? ' · fresh' : late ? ' · late' : ''}`, cls: fresh ? 'good' : late ? 'warn' : '', word: fresh ? 'fresh' : late ? 'late' : 'under way' };
+  }
+  const trendTitle = (name, t) => t ? `${name}: ${t.up ? 'the 10 EMA is above the 20 EMA' : 'the 10 EMA is under the 20 EMA'} of an equal-weight index of its ${t.n} liquid Rs 1,000 Cr+ stocks, ${t.atLeast ? `for all ${t.age} sessions checked` : `since ${dt(t.since)} (${t.age} session${t.age === 1 ? '' : 's'}${t.age === 0 ? ': crossed at the last close' : ''})`}. Fresh = 10 sessions or fewer, late = more than 30. Display only.` : '';
   const indTag = sym => { const r = indRank(sym); if (!r) return '';
     const how = r.full ? 'by the median of 2 x 3-month + 6-month return of its liquid stocks (the tested industry RS)' : 'by the median RS rating of its liquid stocks';
-    return ` <span class="tag ${r.rank <= Math.ceil(r.n * 0.4) ? 'good' : ''}" title="${esc(r.ind)}: industry ${r.rank} of ${r.n} ${how}; green = top 40%">Industry ${r.rank} of ${r.n}</span>`; };
+    const tt = trailTxt(r.trail), tg = trendTxt(trendOf(r.ind));
+    return ` <span class="tag ${r.rank <= Math.ceil(r.n * 0.4) ? 'good' : ''}" title="${esc(r.ind)}: industry ${r.rank} of ${r.n} ${how}; green = top 40%. ${esc(trailTitle(r.trail))}">Industry ${r.rank} of ${r.n}${tt ? ` <small class="trail">${tt}</small>` : ''}</span>${tg ? ` <span class="tag ${tg.cls}" title="${esc(trendTitle(r.ind, trendOf(r.ind)))}">${tg.txt}</span>` : ''}`; };
   // 2.9.154: a buy zone squeezed to one price by the 5% risk cap reads "only at X", not "X – X"
   const zoneTxt = (z, b) => { const w = v => b ? `<b class="n">${inr(v)}</b>` : inr(v);
     return num(z.low) !== null && num(z.low) === num(z.high) ? `only at ${w(z.low)}` : `${w(z.low)}–${w(z.high)}`; };
@@ -2157,11 +2192,23 @@
   const bandOf = sym => { const v = infoMaps().bands[sym]; return v === undefined ? null : v; };
   const nextResOf = sym => { const r = ((S.data.darvas || {}).rows || []).find(x => x.symbol === sym), p = (S.data.positions || []).find(x => x.symbol === sym);
     return infoMaps().next[sym] || (r && r.nextResult) || (p && p.nextResult) || null; };
+  // 2.9.165 (owner, 21 Dec: "All four"): results warning on buy cards: amber when the next announced result is within
+  // 7 days, red when it is today or tomorrow. Days are counted on this device from the date, so an older scan never
+  // shows a stale count. Only stocks with an announced date get one (dates are filed a week or two ahead). Display only.
+  const resDays = nr => { if (!nr || !nr.date) return null; const d = Math.round((Date.parse(String(nr.date).slice(0, 10)) - Date.parse(istDate())) / 864e5); return Number.isFinite(d) && d >= 0 ? d : null; };
+  const resBadge = sym => { const nr = nextResOf(sym), d = resDays(nr); if (d === null || d > 7) return '';
+    return ` <span class="tag ${d <= 1 ? 'bad' : 'warn'} resb" title="Next announced result date: ${dt(nr.date)}. A result can move the price a lot either way. Display only: your buy and exit rules are unchanged.">Results ${d === 0 ? 'today' : d === 1 ? 'tomorrow' : `in ${d} days`} · ${dt(nr.date)}</span>`; };
+  // 2.9.165: breakout age, sessions since the stock's 4% day; T = the latest session with a price (today in market hours, otherwise the last close)
+  const dvRowOf = sym => ((S.data.darvas || {}).rows || []).find(x => x.symbol === sym) || null;
+  const dvAge = r => r ? dvLive(r, S.data.darvas || {}).ago : null;
+  const ageLbl = a => a === 0 ? 'T' : 'T-' + a;
+  const ageTag = r => { const a = dvAge(r); if (a === null) return '';
+    return ` <span class="tag ${a <= 1 ? 'go' : ''}" title="4% day ${dt(((r.hitDays || []).slice(-1)[0] || {}).date)}, ${a === 0 ? 'on the latest session' : `${a} session${a === 1 ? '' : 's'} before the latest session`} (T = today in market hours, otherwise the last close)">4% day ${ageLbl(a)}</span>`; };
   function factTags(sym) {
-    const t = [], to = turnoverOf(sym), b = bandOf(sym), nr = nextResOf(sym);
+    const t = [], to = turnoverOf(sym), b = bandOf(sym), nr = nextResOf(sym), rd = resDays(nr);
     if (to !== null) t.push(`<span class="tag ${to < 5 ? 'warn' : ''}" title="Average traded value a day over 20 sessions">₹${to >= 100 ? Math.round(to).toLocaleString('en-IN') : to.toFixed(1)} Cr/day</span>`);
     if (b !== null) t.push(`<span class="tag ${b && b <= 5 ? 'warn' : ''}" title="Daily price band (circuit limit) from NSE's security list">${b ? `Circuit ${b}%` : 'No circuit band'}</span>`);
-    if (nr) t.push(`<span class="tag ${nr.warn ? 'bad' : ''}" title="Next announced result date">Results ${dt(nr.date)} (${nr.sessions === 1 ? 'next session' : num(nr.sessions) !== null ? nr.sessions + ' sessions' : nr.days + ' days'})</span>`);
+    if (nr && rd !== null && rd > 7) t.push(`<span class="tag" title="Next announced result date">Results ${dt(nr.date)} (${rd} days)</span>`);   // 2.9.165: within 7 days the card's top shows the warning badge
     return t.join(' ');
   }
   // 2.9.133 (owner, 9 Dec: "when the sector leader is locked in UC the others get attention; make something like that"):
@@ -2304,7 +2351,7 @@
     const steps = [['Breakout', x.hit ? dt(x.hit.date) : ''], ['Pullback to the 10 EMA', ''], ['10 EMA reversal', '3:15 pm']]
       .map(([t, sub], i) => `<span class="st ${i + 1 < x.step ? 'done' : i + 1 === x.step ? 'cur' : ''}">${i + 1 < x.step ? '✓ ' : ''}${t}${sub ? ` <small>${esc(sub)}</small>` : ''}</span>`).join('<span class="arr">›</span>');
     return `<div class="dv-row dvx dvx-${x.key}">
-      <div class="dv-top"><b class="dv-name">${esc(r.symbol)}</b>${rsBadge(r.symbol, true)}${indTag(r.symbol)}<span class="meta">${esc(r.sector || '')}</span></div>
+      <div class="dv-top"><b class="dv-name">${esc(r.symbol)}</b>${rsBadge(r.symbol, true)}${ageTag(r)}${resBadge(r.symbol)}${indTag(r.symbol)}<span class="meta">${esc(r.sector || '')}</span></div>
       <div class="dvx-steps">${steps}</div>
       <div class="dvx-st"><span class="tag ${x.cls}">${esc(x.label)}</span> ${esc(x.text)}</div>
       <div class="dvx-grid">
@@ -2405,9 +2452,9 @@
     if (!rows.length) return '';
     const open = S.open.has('indlist');
     const shown = open ? rows : rows.slice(0, 15);
-    return `<h2 class="day">Industries</h2><p class="note"><b>Tap an industry to see its stocks.</b> Industries with 4 or more liquid stocks, sorted by the share in a Stage 2 uptrend, then the median RS rating. "Rank" is the industry's place by the tested industry RS (3- and 6-month returns), the number Today rows show.</p>
-      <div class="tscroll"><table class="sectbl"><thead><tr><th>Industry</th><th class="r">RS</th><th class="r">Rank${(() => { indRank(''); const n = INDR && INDR.n; return n ? ` <small>of ${n}</small>` : ''; })()}</th><th class="r">Stage 2</th><th class="r">1 month</th><th class="r">3 months</th></tr></thead><tbody>
-      ${shown.map(r => `<tr class="hrow" role="button" tabindex="0" data-hsector="ind:${esc(r.ind)}" aria-expanded="${S.open.has('heat:ind:' + r.ind)}"><td><span class="chev-s" aria-hidden="true">${S.open.has('heat:ind:' + r.ind) ? '▾' : '▸'}</span> ${esc(r.ind)} <span class="meta">(${r.n})</span></td><td class="r n">${r.rs ?? '—'}</td><td class="r n">${(x => x ? x.rank : '—')(indRank((r.l[0] || {}).symbol))}</td><td class="r n">${r.s2} of ${r.n}</td><td class="r n ${cls(r.m1)}">${pct(r.m1)}</td><td class="r n ${cls(r.m3)}">${pct(r.m3)}</td></tr>${S.open.has('heat:ind:' + r.ind) ? `<tr class="sdetail"><td colspan="6">${sectorStocks(r.ind, S.open.has('secall:ind:' + r.ind), true)}</td></tr>` : ''}`).join('')}
+    return `<h2 class="day">Industries</h2><p class="note"><b>Tap an industry to see its stocks.</b> Industries with 4 or more liquid stocks, sorted by the share in a Stage 2 uptrend, then the median RS rating. "Rank" is the industry's place by the tested industry RS (3- and 6-month returns), the number Today rows show. "Rank trail" is that rank 30, 15 and 5 sessions ago, then today (▲ / ▼ = 10+ places up or down). "Trend" counts sessions since the 10 EMA of an equal-weight index of its liquid stocks crossed its 20 EMA: fresh = 10 or fewer, late = more than 30.</p>
+      <div class="tscroll"><table class="sectbl"><thead><tr><th>Industry</th><th class="r">RS</th><th class="r">Rank${(() => { indRank(''); const n = indTrailN(); return n ? ` <small>of ${n}</small>` : ''; })()}</th><th class="r" title="Rank 30, 15 and 5 sessions ago, then today">Rank trail</th><th class="r" title="Sessions since the 10 EMA crossed the 20 EMA (equal-weight index of its liquid stocks)">Trend</th><th class="r">Stage 2</th><th class="r">1 month</th><th class="r">3 months</th></tr></thead><tbody>
+      ${shown.map(r => `<tr class="hrow" role="button" tabindex="0" data-hsector="ind:${esc(r.ind)}" aria-expanded="${S.open.has('heat:ind:' + r.ind)}"><td><span class="chev-s" aria-hidden="true">${S.open.has('heat:ind:' + r.ind) ? '▾' : '▸'}</span> ${esc(r.ind)} <span class="meta">(${r.n})</span></td><td class="r n">${r.rs ?? '—'}</td><td class="r n">${(x => x ? x.rank : '—')(indRank((r.l[0] || {}).symbol))}</td><td class="r n" title="${esc(trailTitle(trailOf(r.ind)))}">${trailTxt(trailOf(r.ind)) || '—'}</td><td class="r n">${(t => t ? `<span class="tag ${t.cls}" title="${esc(trendTitle(r.ind, trendOf(r.ind)))}">${t.txt.replace(/^Trend /, '')}</span>` : '—')(trendTxt(trendOf(r.ind)))}</td><td class="r n">${r.s2} of ${r.n}</td><td class="r n ${cls(r.m1)}">${pct(r.m1)}</td><td class="r n ${cls(r.m3)}">${pct(r.m3)}</td></tr>${S.open.has('heat:ind:' + r.ind) ? `<tr class="sdetail"><td colspan="8">${sectorStocks(r.ind, S.open.has('secall:ind:' + r.ind), true)}</td></tr>` : ''}`).join('')}
       </tbody></table></div>${rows.length > shown.length ? `<p class="meta"><button type="button" data-act="ind-all">Show all ${rows.length} industries</button></p>` : ''}`;
   }
   function sectorPeers(sector) {
@@ -2452,9 +2499,9 @@
     const board = ranked.length ? `<div class="sboard">${up.length ? `<p><span class="tag good">RS rising</span> ${nm(up)}</p>` : ''}${dn.length ? `<p><span class="tag bad">RS falling</span> ${nm(dn)}</p>` : ''}${!up.length && !dn.length ? '<p class="meta">No sector moved 3 or more RS points in 4 weeks.</p>' : ''}${held.size ? `<p class="meta">You hold: ${[...held].map(([sec, l]) => `${esc(sec)} (${l.map(esc).join(', ')})`).join(' · ')}. Your rule allows one trade per sector.</p>` : ''}</div>` : '';
     return `<h2 class="day">Sector rotation</h2>
       <p class="note"><b>Tap a sector to see its stocks.</b> Sorted by the share of its liquid stocks in a Stage 2 uptrend, then the RS 4w change. Median move of the liquid stocks in each sector. Money moving in shows as green spreading from 3 months to 1 week. RS is the sector's median RS rating (1-99); RS 4w is how much that median rank changed in 4 weeks. Display only.</p>${board}
-      <div class="tscroll"><table class="sectbl heatmap"><thead><tr><th>Sector</th><th class="r">RS</th><th class="r">RS 4w</th><th class="r">Stage 2</th><th class="r">1 week</th><th class="r">1 month</th><th class="r">3 months</th></tr></thead><tbody>
+      <div class="tscroll"><table class="sectbl heatmap"><thead><tr><th>Sector</th><th class="r">RS</th><th class="r">RS 4w</th><th class="r">Stage 2</th><th class="r" title="Sessions since the 10 EMA crossed the 20 EMA (equal-weight index of its liquid stocks)">Trend</th><th class="r">1 week</th><th class="r">1 month</th><th class="r">3 months</th></tr></thead><tbody>
       ${sorted.map(r => { const ch = rsCh[r.sector], hh = held.get(r.sector), q = s2[r.sector];
-        return `<tr class="hrow" role="button" tabindex="0" data-hsector="${esc(r.sector)}" aria-expanded="${S.open.has('heat:' + r.sector)}"><td><span class="chev-s" aria-hidden="true">${S.open.has('heat:' + r.sector) ? '▾' : '▸'}</span> ${esc(r.sector)} <span class="meta">(${r.n})</span>${hh ? ` <span class="tag held" title="You hold ${esc(hh.join(', '))}">held</span>` : ''}</td><td class="r n" style="${rsShade(r.rs)}">${num(r.rs) === null ? '—' : Math.round(r.rs)}</td><td class="r n"><b class="${ch > 0 ? 'up' : ch < 0 ? 'down' : ''}">${ch === null ? '—' : `${ch > 0 ? '▲' : ch < 0 ? '▼' : ''}${Math.abs(ch)}`}</b></td><td class="r n">${q ? `${Math.round(q.k / q.n * 100)}%` : '—'}</td>${['w1', 'm1', 'm3'].map(k => `<td class="r n" style="${shade(r[k])}">${pct(r[k])}</td>`).join('')}</tr>${S.open.has('heat:' + r.sector) ? `<tr class="sdetail"><td colspan="7">${sectorStocks(r.sector, S.open.has('secall:' + r.sector))}</td></tr>` : ''}`; }).join('')}
+        return `<tr class="hrow" role="button" tabindex="0" data-hsector="${esc(r.sector)}" aria-expanded="${S.open.has('heat:' + r.sector)}"><td><span class="chev-s" aria-hidden="true">${S.open.has('heat:' + r.sector) ? '▾' : '▸'}</span> ${esc(r.sector)} <span class="meta">(${r.n})</span>${hh ? ` <span class="tag held" title="You hold ${esc(hh.join(', '))}">held</span>` : ''}</td><td class="r n" style="${rsShade(r.rs)}">${num(r.rs) === null ? '—' : Math.round(r.rs)}</td><td class="r n"><b class="${ch > 0 ? 'up' : ch < 0 ? 'down' : ''}">${ch === null ? '—' : `${ch > 0 ? '▲' : ch < 0 ? '▼' : ''}${Math.abs(ch)}`}</b></td><td class="r n">${q ? `${Math.round(q.k / q.n * 100)}%` : '—'}</td><td class="r n">${(t => t ? `<span class="tag ${t.cls}" title="${esc(trendTitle(r.sector, trendOf(r.sector, true)))}">${t.txt.replace(/^Trend /, '')}</span>` : '—')(trendTxt(trendOf(r.sector, true)))}</td>${['w1', 'm1', 'm3'].map(k => `<td class="r n" style="${shade(r[k])}">${pct(r[k])}</td>`).join('')}</tr>${S.open.has('heat:' + r.sector) ? `<tr class="sdetail"><td colspan="8">${sectorStocks(r.sector, S.open.has('secall:' + r.sector))}</td></tr>` : ''}`; }).join('')}
       </tbody></table></div>`;
   }
   // 2.9.102 (owner, 4 Dec: "he knows which sector is moving ... we lag behind"): industries by their stocks' median move
@@ -2597,7 +2644,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.164';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.165';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';

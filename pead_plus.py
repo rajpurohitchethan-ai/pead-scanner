@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.164"
+MODULE_VERSION = "2.9.165"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -3892,6 +3892,96 @@ def industry_ranks(items: list[dict[str, Any]]) -> dict[str, float]:
     ms = sorted((sorted(v)[len(v) // 2], k) for k, v in by.items() if len(v) >= 3)
     n = len(ms)
     return {k: 100.0 * i / max(1, n - 1) for i, (_, k) in enumerate(ms)}
+
+
+IND_TRAIL_OFFSETS = (30, 15, 5, 0)   # 2.9.165: sessions back for the industry rank trail (multiples of RS_HIST_STEP)
+
+
+def industry_rank_trail(items: list[dict[str, Any]], as_of: Any = None) -> dict[str, Any]:
+    """2.9.165 (owner, 21 Dec: "All four"): each industry's rank (1 = strongest) 30, 15 and 5 sessions ago and today,
+    on the same measure as industry_ranks (median of 2 x 3-month + 6-month return of its liquid members, 3+ members).
+    Past points use the stored RS scores (plus.price.rs_scores, one every RS_HIST_STEP sessions); a past point is ranked
+    only when RS_HIST_MIN_SHARE of today's members have its score. Display only: no grade, plan or size rule reads it."""
+    by: dict[str, list[dict[str, Any]]] = {}
+    for it in items:
+        ind = it.get("industry")
+        if ind and ((it.get("plus") or {}).get("liquidity") or {}).get("pass"):
+            by.setdefault(str(ind), []).append(it)
+
+    def score(it: dict[str, Any], off: int) -> float | None:
+        px = (it.get("plus") or {}).get("price") or {}
+        if off == 0:
+            r63, r126 = _num(px.get("ret_63d_pct")), _num(px.get("ret_126d_pct"))
+            if r63 is not None and r126 is not None:
+                return 2 * r63 + r126
+        sc, j = px.get("rs_scores") or [], off // RS_HIST_STEP
+        return _num(sc[j]) if off % RS_HIST_STEP == 0 and j < len(sc) else None
+
+    cols: list[dict[str, int]] = []
+    counts: list[int | None] = []
+    base = None
+    for off in IND_TRAIL_OFFSETS[::-1]:                 # today first, so its member count is the base
+        meds, have = [], 0
+        for ind, lst in by.items():
+            vals = sorted(v for v in (score(it, off) for it in lst) if v is not None)
+            have += len(vals)
+            if len(vals) >= 3:
+                meds.append((vals[len(vals) // 2], ind))
+        if base is None:
+            base = have
+        if not meds or have < RS_HIST_MIN_SHARE * max(base, 1):
+            cols.append({})
+            counts.append(None)
+            continue
+        meds.sort()                                     # same order as industry_ranks (ties by name), strongest last
+        cols.append({ind: len(meds) - i for i, (_, ind) in enumerate(meds)})
+        counts.append(len(meds))
+    cols, counts = cols[::-1], counts[::-1]
+    names = sorted(set().union(*cols)) if cols else []
+    return {"asOf": str(as_of)[:10] if as_of else None, "offsets": list(IND_TRAIL_OFFSETS), "n": counts,
+            "ranks": {k: [c.get(k) for c in cols] for k in names}}
+
+
+TREND_SESSIONS = 120        # 2.9.165: sessions of the equal-weight index used for the trend age
+TREND_WARM = 20             # first sessions only warm the EMAs up; a cross is looked for after them
+TREND_MIN_MEMBERS = 3
+
+
+def group_trend(groups: dict[str, list[dict[str, float]]], min_members: int = TREND_MIN_MEMBERS,
+                length: int = TREND_SESSIONS) -> dict[str, dict[str, Any]]:
+    """2.9.165 (owner, 21 Dec: "All four"): trend age of each industry or sector. groups maps a name to its liquid
+    members' closes by date. Index = equal-weight average daily return of the members that traded both sessions; the
+    10 and 20 EMAs of that index; age = sessions since the 10 EMA last crossed the 20 EMA (0 = at the last close).
+    up = the 10 EMA is above the 20 EMA now. atLeast = no cross after the warm-up, so the age is a lower bound.
+    Display only: no rule reads it."""
+    cnt: dict[str, int] = {}
+    for members in groups.values():
+        for m in members:
+            for d in m:
+                cnt[d] = cnt.get(d, 0) + 1
+    if not cnt:
+        return {}
+    top = max(cnt.values())
+    cal = sorted(d for d, k in cnt.items() if k >= 0.5 * top)[-length:]
+    if len(cal) < TREND_WARM + 10:
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for name, members in groups.items():
+        if len(members) < min_members:
+            continue
+        idx = [100.0]
+        for a, b in zip(cal, cal[1:]):
+            rets = [m[b] / m[a] - 1 for m in members if m.get(a) and m.get(b)]
+            idx.append(idx[-1] * (1 + sum(rets) / len(rets)) if len(rets) >= 2 else idx[-1])
+        e10, e20 = _ema_series(idx, 10), _ema_series(idx, 20)
+        up = [e10[i] > e20[i] for i in range(len(idx))]
+        last = len(idx) - 1
+        cross = next((i for i in range(last, TREND_WARM, -1) if up[i] != up[i - 1]), None)
+        out[name] = {"up": up[last], "age": last - (cross if cross is not None else TREND_WARM),
+                     "since": cal[cross] if cross is not None else None, "atLeast": cross is None,
+                     "n": len(members), "gapPct": _r2((e10[last] / e20[last] - 1) * 100) if e20[last] else None,
+                     "asOf": cal[-1]}
+    return out
 
 
 def evidence_parts(dates: list[str], h, c, r: int, rs_rating: Any, industry_pct: Any) -> dict[str, Any] | None:

@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.164"
+ENGINE_VERSION = "2.9.165"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -9093,7 +9093,7 @@ def _bars_current(last: str | None, latest: str) -> bool:
 
 DARVAS_PATH = MASTER_DIR / "darvas.json"
 HEAT_LOG_PATH = Path("master/heat_log.json")    # 2.9.133 industries heating up: every spark with its peers
-DARVAS_REV = "2.9.162"  # 2.9.162: frozen histories left out; a new rev re-runs the scan on the same close (2.9.89: rules v2; 2.9.96: next-session zone;
+DARVAS_REV = "2.9.165"  # 2.9.165: industry rank trail and trend age; 2.9.162: frozen histories left out; a new rev re-runs the scan on the same close (2.9.89: rules v2; 2.9.96: next-session zone;
                         # 2.9.105: the early-entry paper tests; 2.9.109: market gauge and tomorrow's buy board;
                         # 2.9.112: evidence score; 2.9.127: Humble / Ziddi patterns)
 EARLY_PATH = MASTER_DIR / "early_log.json"
@@ -9303,6 +9303,20 @@ def review_view(items: list[dict[str, Any]], open_views: list[dict[str, Any]], d
     return out or None
 
 
+def darvas_group_views(items: list[dict[str, Any]], tr_ind: dict[str, Any], tr_sec: dict[str, Any], latest: Any) -> dict[str, Any]:
+    """2.9.165 (owner, 21 Dec: "All four"): industry rank trail and industry / sector trend age for the page. Display
+    only; a failure leaves them out and never stops the scan."""
+    out: dict[str, Any] = {}
+    for key, fn in (("industryTrail", lambda: pead_plus.industry_rank_trail(items, latest)),
+                    ("industryTrend", lambda: pead_plus.group_trend(tr_ind)),
+                    ("sectorTrend", lambda: pead_plus.group_trend(tr_sec))):
+        try:
+            out[key] = fn()
+        except Exception as exc:
+            print(f"Darvas {key} skipped: {type(exc).__name__}: {exc}")
+    return out
+
+
 def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dict[str, Any]]) -> dict[str, Any] | None:
     """2.9.78: the owner's 4% screen + 10 EMA signals over every stock of at least Rs 1,000 Cr,
     once per new end-of-day file (cached in master/darvas.json)."""
@@ -9336,6 +9350,8 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
     except Exception:
         blog_syms = set()
     ind_rank = pead_plus.industry_ranks(items)
+    tr_ind: dict[str, list[dict[str, float]]] = {}                    # 2.9.165 industry / sector trend age (display only)
+    tr_sec: dict[str, list[dict[str, float]]] = {}
     idx = load_index_cache()                                          # 2.9.89: NIFTY 500 above its 50 EMA
     mk = pead_plus.market_ok_by_date([str(x)[:10] for x in idx.get("dates") or []], idx.get("closes") or [])
     e50 = pead_plus._ema_series(idx.get("closes") or [], 50) if idx.get("closes") else []
@@ -9402,6 +9418,13 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
                 vs_ = [x for x in v_[-50:] if x]
                 if len(vs_) >= 40:
                     vol50[it["symbol"]] = round(sum(vs_) / len(vs_))
+            if it["symbol"] in vol50:                                   # 2.9.165 trend age: liquid members' closes by date
+                tc_ = {dd: x for dd, x in zip(d_[-pead_plus.TREND_SESSIONS - 1:], c_[-pead_plus.TREND_SESSIONS - 1:]) if x}
+                if it.get("industry"):
+                    tr_ind.setdefault(str(it["industry"]), []).append(tc_)
+                sk_ = (it.get("plus") or {}).get("sectorKey") or it.get("sector")
+                if sk_:
+                    tr_sec.setdefault(str(sk_), []).append(tc_)
             rd_ = str(it.get("reactionSession") or "")[:10]
             rsr_, ipct_ = (it.get("plus") or {}).get("rsRating"), ind_rank.get(str(it.get("industry") or ""))
             if it.get("resultsReleased") and rd_ in d_:                 # 2.9.112 evidence at the reaction day
@@ -9454,6 +9477,7 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
            "sectorRs": rs, "rows": pead_plus.darvas_finish_v2(pead_plus.darvas_finish(rows, rs)), "market": market, "rules": "v2",
            "backtest": pead_plus.darvas_backtest_summary(bt_v2), "patterns": patterns,
            "industryHeat": pead_plus.industry_heat(ih_states, ih_ind),
+           **darvas_group_views(items, tr_ind, tr_sec, latest),
            "oldRule": {k: v for k, v in pead_plus.darvas_backtest_summary(bt_trades).items() if k not in ("recent", "open", "byMonth")}}
     hl_: Any = []
     try:                                                    # 2.9.133 log every spark with its peers (February check)
