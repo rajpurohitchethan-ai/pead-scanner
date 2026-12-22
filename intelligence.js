@@ -1229,7 +1229,7 @@
     const G = [[anyLive ? 'In the buy zone now' : "Closed inside the next session's zone", c => c.x.key === 'zone'], ['Just above the zone', c => c.x.key === 'ext' && c.x.o === 2],
       ['Extended: wait for a dip', c => c.x.key === 'ext' && c.x.o === 3], ['Under the zone', c => c.x.key === 'under'],
       ['Weakening: below the 20 EMA', c => c.x.key === 'fail'], ['Not possible this session', c => c.x.key === 'off']];
-    const zoneTable = cardsA.length ? G.map(([t, f]) => { const l = cardsA.filter(f); return l.length ? `<h3 class="dvx-h">${t} <span class="meta">${l.length}</span></h3><div class="dv-list">${l.map(c => dvCard(c.w.r, dv)).join('')}</div>` : ''; }).join('')
+    const zoneTable = cardsA.length ? G.map(([t, f], gi) => { const l = cardsA.filter(f); return l.length ? `<h3 class="dvx-h">${t} <span class="meta">${l.length}</span></h3>${gi === 0 && anyLive && istHM() < 915 ? pauseNote('early') : ''}<div class="dv-list">${l.map(c => dvCard(c.w.r, dv)).join('')}</div>` : ''; }).join('')
       : '<p class="meta">No stock on the Darvas watch list now. Nothing to do on this strategy.</p>';
     return `<section class="card dv-now"><h3>Darvas now</h3>
         <p>${mkLine}</p><p class="meta">${dataLine}</p>
@@ -1582,6 +1582,7 @@
     else status = open.length ? `Checked ${b ? esc(b.at) + ' IST' : 'today'}; it re-checks every 5 minutes until 3:27. Buy only if the row is still here at 3:15-3:25 pm (limit order), then place the stop.` : `Nothing qualifies right now${b ? ` (checked ${b.checked} stocks at ${esc(b.at)} IST)` : ''}. It re-checks every 5 minutes until 3:27.`;
     const buySec = `<div class="bl-grp"><h4><span class="vpill v-buy">1</span> ${!tradingDay ? `Were buys at the ${esc(lastName)} close` : closed ? 'Was ready to buy today' : 'Ready to buy, 3:15-3:25 pm'} <span class="meta">${open.length || ''}</span></h4>
       ${bear && open.length ? '<p class="note warn-t">Bear market: these are shown for the record only. No new trades.</p>' : limitNote || slotNote}
+      ${tradingDay && !closed && hm < 915 && open.length && !bear ? pauseNote('early') : ''}
       ${open.length ? `<div class="dv-list">${open.map(buyRow).join('')}</div>` : ''}
       <p class="meta">${status}</p>
       ${failed.length ? `<div class="dv-list fail-list">${failed.map(x => `<div class="dv-row held-row"><div class="dv-top"><b class="dv-name">${esc(x.sym)}</b><span class="tag bad">Not a buy: fails your rules</span><span class="tag">${esc(x.kind)}</span>${resBadge(x.sym)}<span class="dv-px n">${inr(x.price)}</span></div>
@@ -1698,11 +1699,11 @@
   }
   function viewTrades() {
     const list = S.data.positions || [];
-    if (!list.length) return journalBlock() + closedBlock() + reviewBlock() + `<div class="empty">No open trades. Tell Claude when you buy, and the trade is tracked here against the screener's plan.</div>`;
+    if (!list.length) return disciplineBlock() + skillBlock() + decisionJournal() + journalBlock() + closedBlock() + reviewBlock() + `<div class="empty">No open trades. Tell Claude when you buy, and the trade is tracked here against the screener's plan.</div>`;
     const [seg, segBar] = segs('trades', [['open', 'Open trades', list.length], ['risk', 'Risk'], ['journal', 'Journal'], ['review', 'Feb review']], 'open');
     if (seg === 'review') return segBar + reviewBlock();
     if (seg === 'risk') return segBar + riskLine(list) + tradesRisk(list) + heatBlock(list) + slipLine(list) + globalBlock();
-    if (seg === 'journal') return segBar + journalBlock() + moneyBlock() + closedBlock();
+    if (seg === 'journal') return segBar + disciplineBlock() + skillBlock() + decisionJournal() + journalBlock() + moneyBlock() + closedBlock();
     return segBar + hint(`Your open trades, checked every hour against the screener's plan: stop 1% under the result-day low until a close at +1R, then the stop moves to cost. After that, half is sold on a close below the 10 EMA and the rest on a close below the 20 EMA. From a close at +3R the trail widens: half below the 20 EMA, the rest below the 50 EMA (owner, 5 Dec: lets big winners run). Darvas trades: half at +2R, and the rest trails the 10 EMA once a close reaches +0.5R. Off-rule trades follow the exit you set when you bought. Everything is judged on daily closing prices. Quantity stays on this device only.`, 'How your exits work') + `
       ${blotter(list)}<div class="grid">${byUrgency(list).map(p => {
         const st = POS[p.status] || [p.status, ''];
@@ -1790,14 +1791,14 @@
     // price. A trade whose stop is above its entry still ends in profit, so the net against the buy prices is shown too.
     const net = o.rEnd;
     return `<span class="or-l">If every stop hits</span> <b class="n">−${o.rAt.toFixed(1)}R</b> <small class="or-s">from ${at}</small> · <span class="or-l">net vs your buys</span> <b class="n ${net >= 0 ? 'up' : 'down'}">${net >= 0 ? '+' : '−'}${Math.abs(net).toFixed(1)}R</b>${all ? ` · <b class="n down">${rupee(-o.lose)}</b>${cap ? ` (${(o.lose / cap * 100).toFixed(1)}% of capital)` : ''}` : ''}
-      <span class="meta">${o.rN} trade${o.rN === 1 ? '' : 's'}${all ? '' : '; add quantities on My trades for rupees'}</span>`;
+      <span class="meta">${o.rN} trade${o.rN === 1 ? '' : 's'}${all ? '' : '; add quantities on My trades for rupees'}</span>${(w => w.lim !== null && w.pct !== null ? ` · <span class="tag ${w.pct > w.lim ? 'bad' : 'good'}">${w.exact ? '' : '≈'}${w.pct.toFixed(1)}% vs your ${w.lim}% limit</span>` : '')(worstCase(o))}`;
   }
   function riskLine(list, short) {
     if (!list.length) return '';
     const o = riskNow(list), cap = num(store.get('cap', 1000000)), of = v => cap ? ` (${(v / cap * 100).toFixed(1)}% of capital)` : '';
     if (short) return o.n ? `<p class="meta risk-now">If every stop hits: <b class="down">−${rupee(o.lose).replace('−', '')}</b> from today's prices${of(o.lose)}${o.missing.length ? `; ${o.missing.length} without a quantity` : ''}.</p>`
       : o.rN ? `<p class="meta risk-now">If every stop hits: gives back <b>${o.rAt.toFixed(1)}R</b> from the latest prices, which leaves you <b class="${o.rEnd >= 0 ? 'up' : 'down'}">${o.rEnd >= 0 ? '+' : '−'}${Math.abs(o.rEnd).toFixed(1)}R</b> against your buy prices. Add quantities in My trades for rupees.</p>` : '';
-    return `<section class="card risk-card"><h3>If every stop hits</h3>
+    return `<section class="card risk-card"><h3>If every stop hits</h3>${enoughBlock(o)}
       ${o.n ? `<div class="risk-big"><div><span>You lose from today's prices</span><b class="down n">${o.lose ? '−' + rupee(o.lose).replace('−', '') : '₹0'}</b><span class="meta">${cap ? (o.lose / cap * 100).toFixed(1) + '% of capital' : ''}</span></div>
         <div><span>Against your buy prices that ends at</span><b class="n ${o.end >= 0 ? 'up' : 'down'}">${o.end >= 0 ? '+' : ''}${rupee(o.end)}</b><span class="meta">${o.end >= 0 ? 'profit locked by the stops' : 'loss'}</span></div></div>` : ''}
       <p class="meta">${o.rN ? `In R: gives back ${o.rAt.toFixed(1)}R from the latest prices over ${o.rN} trade${o.rN === 1 ? '' : 's'}, ending at ${o.rEnd >= 0 ? '+' : '−'}${Math.abs(o.rEnd).toFixed(1)}R against your buy prices (1R = the risk each trade was bought with). ` : ''}Each trade's stop now: Darvas = its trail; PEAD = the stop, or after +1R the last line (cost or the 20 EMA).${o.missing.length ? ` No quantity yet for ${esc(o.missing.join(', '))}: type it in the trade's card below (kept on this device only).` : ''}${o.n ? ` Money in the trades: ${rupee(o.used)}${of(o.used)}.` : ''}</p></section>`;
@@ -1911,6 +1912,88 @@
       <p class="meta">R = one planned risk (entry minus stop). "Cost" compares with what the rule would have done: an early sale with today's price, an exit below the stop with the stop, a late exit with the close that gave the signal. Rupees use the quantity saved on this device.</p>` : '<p class="meta">No rule breaks recorded. Keep it that way.</p>'}
     </section>`;
   }
+  // 2.9.166 (owner, 22 Dec 2026: "All five", from a reading list: Psychology of Money, Thinking Fast and Slow, Thinking
+  // in Bets, Market Wizards). Display only: no buy, exit or size rule reads any of this.
+  // Decision journal: each closed trade's decision grade (from the record: setup on your rules, bought at 3:15-3:25 pm,
+  // exit by the rule; your own grade replaces it) kept apart from its result. Discipline: R split rule vs off-rule and
+  // bought before 3:15 vs the rest. Skill or luck: the average R with a 90% range, and plainly when trades are too few.
+  const TIMING_TXT = { EARLY: 'Before 3:15', ON_TIME: '3:15-3:25 pm', LATE: 'Next session', UNKNOWN: 'Not recorded' };
+  const grp = g => g && g.n ? `<td class="r n">${g.n}</td><td class="r n ${cls(g.avgR)}">${Rv(g.avgR)}</td><td class="r n ${cls(g.totalR)}">${Rv(g.totalR)}</td><td class="r n">${num(g.winRate) !== null ? Math.round(g.winRate) + '%' : '—'}</td>`
+    : '<td class="r n">0</td><td class="r n">—</td><td class="r n">—</td><td class="r n">—</td>';
+  function disciplineBlock() {
+    const D = S.data.discipline; if (!D || !D.split) return '';
+    const s = D.split, m = D.matrix || {};
+    const restSub = [s.onTime.n ? `${s.onTime.n} at 3:15-3:25` : '', s.late.n ? `${s.late.n} next session` : '', s.unknown.n ? `${s.unknown.n} not recorded` : ''].filter(Boolean).join(', ');
+    const gap = (a, b) => a && b && a.n && b.n && num(a.avgR) !== null && num(b.avgR) !== null ? num(b.avgR) - num(a.avgR) : null;
+    const eg = gap(s.early, s.notEarly), og = gap(s.offRule, s.rule);
+    const lines = [];
+    if (eg !== null) lines.push(`Buys before 3:15 average <b class="${cls(s.early.avgR)}">${Rv(s.early.avgR)}</b> against <b class="${cls(s.notEarly.avgR)}">${Rv(s.notEarly.avgR)}</b> for the rest (${eg >= 0 ? `${eg.toFixed(2)}R a trade better to wait` : `${Math.abs(eg).toFixed(2)}R a trade better early, so far`}).`);
+    if (og !== null) lines.push(`Off-rule trades average <b class="${cls(s.offRule.avgR)}">${Rv(s.offRule.avgR)}</b> against <b class="${cls(s.rule.avgR)}">${Rv(s.rule.avgR)}</b> for rule trades.`);
+    const cell = (n, t, sub, k) => `<div class="dm ${k}"><b class="n">${n || 0}</b><span>${t}</span><small>${sub}</small></div>`;
+    return `<section class="card gm disc"><h3>Discipline score <span class="meta">${D.trades} closed trade${D.trades === 1 ? '' : 's'} · updates after each one</span></h3>
+      ${lines.length ? `<p class="note">${lines.join(' ')}</p>` : ''}
+      <div class="tscroll"><table class="sectbl"><thead><tr><th>Group</th><th class="r">Trades</th><th class="r">Per trade</th><th class="r">Total</th><th class="r">Won</th></tr></thead><tbody>
+        <tr><td>Rule setups</td>${grp(s.rule)}</tr><tr><td>Off-rule</td>${grp(s.offRule)}</tr>
+        <tr class="sep"><td>Bought before 3:15</td>${grp(s.early)}</tr><tr><td>The rest<div class="meta">${esc(restSub)}</div></td>${grp(s.notEarly)}</tr>
+        <tr class="sep"><td>Decision grade A-B</td>${grp(s.gradeAB)}</tr><tr><td>Decision grade C-D</td>${grp(s.gradeCD)}</tr>
+      </tbody></table></div>
+      <h4>Decision vs result <span class="meta">grade A-B = a good decision</span></h4>
+      <div class="dmx">${cell(m.goodWin, 'Good decision, won', 'deserved', 'up')}${cell(m.goodLoss, 'Good decision, lost', 'bad luck, not a mistake', '')}${cell(m.poorWin, 'Slip, still won', 'lucky: don\'t repeat it', 'warn-t')}${cell(m.poorLoss, 'Slip, lost', 'the costly kind', 'down')}</div>
+      <p class="meta">${D.timingUnknown ? `When you bought is not recorded for ${D.timingUnknown} trade${D.timingUnknown === 1 ? '' : 's'}, so they sit in "the rest". ` : ''}Few trades: one big winner or loser can swing any group.</p></section>`;
+  }
+  function skillBlock() {
+    const L = ((S.data.discipline || {}).luck) || null; if (!L || !L.all || !L.all.n) return '';
+    const a = L.all, ru = L.rule, k = Math.min(100, Math.round(a.n / (a.minTrades || 20) * 100));
+    const rng = x => num(x.low) !== null ? `${Rv(x.low)} to ${Rv(x.high)}` : '—';
+    const lean = !a.enough || a.verdict === 'UNCLEAR' ? 'warn-t' : a.verdict === 'SKILL' ? 'up' : 'down';
+    return `<section class="card gm skill"><h3>Skill or luck?</h3>
+      <div class="jtiles"><div><span>Average a trade</span><b class="n ${cls(a.avgR)}">${Rv(a.avgR)}</b></div><div><span>Likely range (90%)</span><b class="n">${rng(a)}</b></div><div><span>Closed trades</span><b class="n">${a.n} of ${a.minTrades}</b></div></div>
+      <div class="ebar"><i style="width:${k}%"></i></div>
+      <p class="note ${lean}"><b>${esc(a.text)}</b></p>
+      ${ru && ru.n && ru.n !== a.n ? `<p class="meta">Rule trades only: ${Rv(ru.avgR)} a trade over ${ru.n}, range ${rng(ru)}.</p>` : ''}
+      <p class="meta">The range is where the true average probably lies, given how much your trades vary (spread ${num(a.sd) !== null ? num(a.sd).toFixed(2) + 'R' : '—'}). While it includes zero, a good or bad run can be luck.${num(a.tradesNeeded) ? ` At this spread, about ${a.tradesNeeded} trades would show whether ${Rv(a.avgR)} a trade is real.` : ''}</p></section>`;
+  }
+  function decisionJournal() {
+    const D = S.data.discipline; if (!D || !(D.rows || []).length) return '';
+    const tip = r => (r.checks || []).map(c => `${c.ok === null ? '?' : c.ok ? '✓' : '✗'} ${c.check}${c.note ? ': ' + c.note : ''}`).join('\n');
+    const gcls = g => g === 'A' ? 'good' : g === 'B' ? '' : g === 'C' ? 'warn' : 'bad';
+    const body = D.rows.map(r => `<tr><td><b>${esc(r.symbol)}</b><div class="meta">${dt(r.entryDate)} → ${dt(r.exitDate)}</div></td>
+      <td>${r.rule ? 'Rule' : '<span class="tag warn">Off-rule</span>'}<div class="meta">${esc(TIMING_TXT[r.timing] || r.timing)}</div></td>
+      <td title="${esc(tip(r))}"><span class="tag ${gcls(r.grade)}">${esc(r.grade)}${r.gradeBy !== 'owner' && !r.timingKnown && r.grade === r.autoGrade ? '?' : ''}</span><div class="meta">${r.gradeBy === 'owner' ? 'your grade' : (r.checks || []).filter(c => c.ok === false).map(c => c.check === 'Exit by the rule' ? (c.note || 'exit') : c.check === 'Setup on your rules' ? 'off-rule' : r.timing === 'LATE' ? 'bought next session' : 'bought early').map(esc).join('; ') || 'no slip found'}</div>${r.gradeNote ? `<div class="meta">${esc(r.gradeNote)}</div>` : ''}</td>
+      <td class="r n ${cls(r.r)}">${Rv(r.r)}</td></tr>`).join('');
+    return `<section class="card gm"><h3>Decision journal <span class="meta">grade kept apart from the result</span></h3>
+      <div class="tscroll"><table class="sectbl"><thead><tr><th>Trade</th><th>Setup · bought</th><th>Decision</th><th class="r">Result</th></tr></thead><tbody>${body}</tbody></table></div>
+      <p class="meta">Grade A = no slip found in the record; each slip (off-rule setup, bought outside 3:15-3:25 pm, exit not by the rule) takes it down a step. "?" = the buy time is not recorded. ${D.ownerGraded ? `${D.ownerGraded} graded by you. ` : ''}To grade a trade yourself, tell Claude, for example "grade SEJALLTD B: chased the starter".</p></section>`;
+  }
+  // 2.9.166 pause check: a short "Is this FOMO?" line before 3:15 pm and when a stock is above its buy zone, with your
+  // own record. Display only; the buy rules and alerts are unchanged.
+  function pauseNote(why) {
+    const s = ((S.data.discipline || {}).split) || {}, e = s.early, r = s.notEarly, o = s.offRule, ru = s.rule;
+    const rec = why === 'early' && e && e.n && r && r.n ? ` Your ${e.n} buys before 3:15 averaged <b class="${cls(e.avgR)}">${Rv(e.avgR)}</b>; the rest <b class="${cls(r.avgR)}">${Rv(r.avgR)}</b>.`
+      : why === 'above' && o && o.n && ru && ru.n ? ` Your ${o.n} off-rule buys averaged <b class="${cls(o.avgR)}">${Rv(o.avgR)}</b>; rule buys <b class="${cls(ru.avgR)}">${Rv(ru.avgR)}</b>.` : '';
+    const what = why === 'early' ? 'It is before 3:15 pm: the close has not confirmed anything yet.' : 'The price is above the buy zone: buying here is chasing.';
+    return `<p class="note pause">⏸ <b>Is this FOMO?</b> ${what}${rec} Missing a trade costs nothing; the next setup comes.</p>`;
+  }
+  // 2.9.166 "enough" limit (Psychology of Money): the most you are willing to lose if every open stop hits, as % of
+  // capital. Kept on this device; ENOUGH_DEFAULT is the owner's answer once given (null = not set).
+  const ENOUGH_DEFAULT = null;
+  const enoughPct = () => { const v = num(store.get('enough', ENOUGH_DEFAULT)); return v && v > 0 ? v : null; };
+  function worstCase(o) {
+    const cap = num(store.get('cap', 1000000)), rk = num(store.get('risk', 1)) ?? 1, pos = (S.data || {}).positions || [];
+    const all = !o.missing.length && o.n === pos.length && o.n > 0;
+    const exact = all && cap ? o.lose / cap * 100 : null, est = !all && o.rN ? o.rAt * rk : null;
+    return { pct: exact ?? est, exact: exact !== null, lim: enoughPct(), rk };
+  }
+  function enoughBlock(o) {
+    if (!o.rN) return '';
+    const w = worstCase(o), lim = w.lim, v = w.pct;
+    const head = v === null ? '—' : `${w.exact ? '' : 'about '}−${v.toFixed(1)}%`;
+    const state = lim === null ? '<span class="tag">Enough limit not set</span>' : v === null ? '' : v > lim ? `<span class="tag bad">Over your limit of ${lim}%</span>` : `<span class="tag good">Within your limit of ${lim}%</span>`;
+    return `<div class="enough"><div class="risk-big"><div><span>Worst case if every stop hits</span><b class="n down">${head}</b><span class="meta">of capital, from the latest prices</span></div>
+        <div><span>Your "enough" limit</span><b class="n">${lim === null ? 'Not set' : lim + '%'}</b><span class="meta">the most you accept losing at once</span></div></div>
+      <p>${state} ${lim !== null && v !== null && v > lim ? 'The worst case is above the limit you set. It comes down as stops move up or trades close.' : ''}</p>
+      <p class="meta">${w.exact ? 'Exact: every open trade has a quantity on this device.' : `Estimate: ${o.rAt.toFixed(1)}R × ${w.rk}% (the risk-per-trade setting); trades sized smaller lose less. Type quantities on the trade cards for the exact figure.`} <label>Enough limit <input type="number" class="n sm enough-in" min="0.1" max="50" step="0.1" value="${lim ?? ''}" placeholder="not set">% of capital</label></p></div>`;
+  }
   // 2.9.143 (owner, 13 Dec: "Do all four"): the February review. Display only: nothing here changes a rule, a signal or a size.
   function reviewBlock() {
     const V = S.data.review;
@@ -2004,6 +2087,8 @@
       st.shown = 60; store.set('scrSec', st.sec); store.set('scrInd', st.ind);
       render(); window.scrollTo(0, y); return;
     }
+    const en = e.target.closest?.('.enough-in');                     // 2.9.166 "enough" limit
+    if (en) { store.set('enough', num(en.value)); render(); return; }
     const q = e.target.closest?.('.pos-qty');
     if (!q) return;
     try { localStorage.setItem('qty:' + q.dataset.sym, q.value || ''); } catch (err) { /* storage blocked */ }
@@ -2353,7 +2438,7 @@
     return `<div class="dv-row dvx dvx-${x.key}">
       <div class="dv-top"><b class="dv-name">${esc(r.symbol)}</b>${rsBadge(r.symbol, true)}${ageTag(r)}${resBadge(r.symbol)}${indTag(r.symbol)}<span class="meta">${esc(r.sector || '')}</span></div>
       <div class="dvx-steps">${steps}</div>
-      <div class="dvx-st"><span class="tag ${x.cls}">${esc(x.label)}</span> ${esc(x.text)}</div>
+      <div class="dvx-st"><span class="tag ${x.cls}">${esc(x.label)}</span> ${esc(x.text)}</div>${x.key === 'ext' && x.live && istHM() < 930 ? pauseNote('above') : ''}
       <div class="dvx-grid">
         <span>Breakout</span><span>${x.hit ? `${dt(x.hit.date)}: up ${num(x.hit.changePct).toFixed(1)}%${num(x.hit.volX) ? ` on ${num(x.hit.volX).toFixed(1)}x volume` : ''}${x.ago !== null ? ` · ${x.ago} session${x.ago === 1 ? '' : 's'} ago` : ''}` : '—'}</span>
         <span>Now</span><span><b class="n">${inr(x.p)}</b> <span class="meta">(${esc(x.when)}${chg !== null ? `, ${chg >= 0 ? '+' : ''}${chg.toFixed(1)}% today` : ''})</span> · ${x.dist !== null ? `${Math.abs(x.dist).toFixed(1)}% ${x.dist >= 0 ? 'above' : 'below'} the 10 EMA ${inr(x.e10)}` : ''}</span>
@@ -2644,7 +2729,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.165';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.166';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';

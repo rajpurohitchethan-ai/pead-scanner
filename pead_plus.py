@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.165"
+MODULE_VERSION = "2.9.166"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -4658,7 +4658,7 @@ def trade_journal(raw: list[dict[str, Any]], state: dict[str, Any], last_price: 
                 rows.append({"symbol": sym, "entryDate": pos.get("entryDate"), "open": True, "mistakes": tags, "riskPerShare": _r2(risk)})
     for t in closed + rows:
         for m in t.get("mistakes") or []:
-            mistakes.append({"symbol": t["symbol"], "open": bool(t.get("open")), "riskPerShare": t.get("riskPerShare"), **m,
+            mistakes.append({"symbol": t["symbol"], "entryDate": t.get("entryDate"), "open": bool(t.get("open")), "riskPerShare": t.get("riskPerShare"), **m,
                              "label": MISTAKES[m["code"]]})
     def stats_of(cs):
         rs = [_num(c.get("r")) for c in cs if _num(c.get("r")) is not None]
@@ -6029,6 +6029,118 @@ def review_scorecard(raw: list[dict[str, Any]], open_views: list[dict[str, Any]]
             "totalR": _r2(sum(allr)) if allr else None,
             "note": "Live R uses your fills, so slippage is in it; brokerage and taxes are not. Backtest R is after a 0.6% "
                     "round-trip cost (about 0.1R on a 6% stop). 2024-26 is the comparison that matters."}
+
+
+# ---------------------------------------------------------------------------
+# 2.9.166 (owner, 22 Dec 2026: "All five", from a reading list: Psychology of Money, Thinking Fast and Slow, Thinking
+# in Bets, Market Wizards). Display only: nothing here changes a buy, exit or size rule.
+# Decision journal: each closed trade gets a decision grade from the recorded process (setup on the rules, bought at
+# 3:15-3:25, exit by the rule), kept apart from its result. The owner's own grade (positions.json decisionGrade /
+# decisionNote) replaces it. Discipline: R split by rule vs off-rule and by bought-before-3:15 vs the rest. Skill or
+# luck: the average R with a 90% range, and plainly "too few to judge" under REVIEW_MIN_TRADES closed trades.
+# ---------------------------------------------------------------------------
+TIMING_LABELS = {"EARLY": "Before 3:15", "ON_TIME": "3:15-3:25 pm", "LATE": "Next session", "UNKNOWN": "Not recorded"}
+# two-sided 90% t critical values by degrees of freedom (1-30); above 30 the normal 1.645
+_T90 = [6.314, 2.920, 2.353, 2.132, 2.015, 1.943, 1.895, 1.860, 1.833, 1.812, 1.796, 1.782, 1.771, 1.761, 1.753,
+        1.746, 1.740, 1.734, 1.729, 1.725, 1.721, 1.717, 1.714, 1.711, 1.708, 1.706, 1.703, 1.701, 1.699, 1.697]
+
+
+def entry_timing(pos: dict[str, Any]) -> str:
+    """positions.json entryTiming -> EARLY (bought before the close confirmed it, i.e. before 3:15 pm),
+    ON_TIME (3:15-3:25 pm), LATE (the next session, e.g. a buy at the next open), else UNKNOWN (not recorded)."""
+    t = str(pos.get("entryTiming") or "").strip().lower()
+    return {"before-confirmation": "EARLY", "on-time": "ON_TIME", "next-open": "LATE", "next-session": "LATE"}.get(t, "UNKNOWN")
+
+
+def _group(rs: list[float]) -> dict[str, Any]:
+    wins = [r for r in rs if r > 0]
+    return {"n": len(rs), "avgR": _r2(sum(rs) / len(rs)) if rs else None, "totalR": _r2(sum(rs)) if rs else None,
+            "wins": len(wins), "winRate": _r2(len(wins) / len(rs) * 100) if rs else None}
+
+
+def skill_or_luck(rs: list[float], min_trades: int = REVIEW_MIN_TRADES) -> dict[str, Any]:
+    """Average R with a 90% range (t interval). Says plainly when the trades are too few to judge."""
+    n = len(rs)
+    out: dict[str, Any] = {"n": n, "minTrades": min_trades, "avgR": None, "low": None, "high": None, "sd": None,
+                           "enough": n >= min_trades, "tradesNeeded": None}
+    if not n:
+        out.update(verdict="NONE", text="No closed trades yet.")
+        return out
+    mean = sum(rs) / n
+    out["avgR"] = _r2(mean)
+    if n < 2:
+        out.update(verdict="TOO_FEW", text=f"1 closed trade: far too few to judge. Under {min_trades} trades the average is mostly luck.")
+        return out
+    sd = (sum((r - mean) ** 2 for r in rs) / (n - 1)) ** 0.5
+    t = _T90[n - 2] if n - 1 <= len(_T90) else 1.645
+    half = t * sd / n ** 0.5
+    out.update(sd=_r2(sd), low=_r2(mean - half), high=_r2(mean + half))
+    if mean > 0 and sd > 0:
+        out["tradesNeeded"] = int(-(-(1.645 * sd / mean) ** 2 // 1))
+    if n < min_trades:
+        out.update(verdict="TOO_FEW", text=f"Too few to judge: {n} closed trades. Under {min_trades} the average mostly reflects luck.")
+    elif mean - half > 0:
+        out.update(verdict="SKILL", text="Positive, and the whole range stays above zero: more likely an edge than luck.")
+    elif mean + half < 0:
+        out.update(verdict="NEGATIVE", text="Negative, and the whole range stays below zero: the trades as taken are losing.")
+    else:
+        out.update(verdict="UNCLEAR", text="The range includes zero: skill and luck can't be told apart yet.")
+    return out
+
+
+def discipline_view(raw: list[dict[str, Any]], journal: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """Decision journal, discipline split and skill-or-luck over the closed trades in positions.json.
+    journal = trade_journal() output: its exit habits (sold early, exit below the stop, held after a signal)
+    count as process slips. Never reads quantities (public repo)."""
+    slips_of: dict[tuple[str, str], list[str]] = {}
+    for m in (journal or {}).get("mistakes") or []:
+        if m.get("open") or m.get("code") == "BOUGHT_EARLY":
+            continue
+        slips_of.setdefault((str(m.get("symbol") or "").upper(), str(m.get("entryDate") or "")), []).append(
+            str(m.get("label") or MISTAKES.get(str(m.get("code")), m.get("code"))))
+    rows = []
+    for pos in raw or []:
+        if not isinstance(pos, dict) or str(pos.get("status") or "").upper() != "CLOSED":
+            continue
+        v = closed_trade_view(pos)
+        if not v or _num(v.get("r")) is None:
+            continue
+        sym, kind, timing = str(pos.get("symbol") or "").upper(), review_kind(pos), entry_timing(pos)
+        checks = [{"check": "Setup on your rules", "ok": kind != "OFF_RULE"},
+                  {"check": "Bought at 3:15-3:25 pm", "ok": None if timing == "UNKNOWN" else timing == "ON_TIME"}]
+        slips = [c["check"] for c in checks if c["ok"] is False]
+        exit_slips = slips_of.get((sym, str(pos.get("entryDate") or "")), [])
+        checks.append({"check": "Exit by the rule", "ok": not exit_slips, "note": "; ".join(exit_slips) or None})
+        n_slips = len(slips) + len(exit_slips)
+        auto = "ABCD"[min(n_slips, 3)]
+        own = str(pos.get("decisionGrade") or "").strip().upper()[:1]
+        own = own if own in "ABCD" and own else None
+        rows.append({"symbol": sym, "entryDate": v["entryDate"], "exitDate": v["exitDate"], "r": v["r"], "kind": kind,
+                     "rule": kind != "OFF_RULE", "timing": timing, "timingLabel": TIMING_LABELS[timing],
+                     "checks": checks, "slips": n_slips, "autoGrade": auto, "grade": own or auto,
+                     "gradeBy": "owner" if own else "record", "gradeNote": pos.get("decisionNote") or None,
+                     "timingKnown": timing != "UNKNOWN"})
+    if not rows:
+        return None
+    rows.sort(key=lambda r: str(r.get("exitDate") or ""), reverse=True)
+    R = lambda pred: [r["r"] for r in rows if pred(r)]
+    good = lambda r: r["grade"] in ("A", "B")
+    matrix = {"goodWin": sum(1 for r in rows if good(r) and r["r"] > 0), "goodLoss": sum(1 for r in rows if good(r) and r["r"] <= 0),
+              "poorWin": sum(1 for r in rows if not good(r) and r["r"] > 0), "poorLoss": sum(1 for r in rows if not good(r) and r["r"] <= 0)}
+    allr = R(lambda r: True)
+    return {"rows": rows, "trades": len(rows),
+            "followedAll": sum(1 for r in rows if r["slips"] == 0 and r["timingKnown"]),
+            "timingUnknown": sum(1 for r in rows if not r["timingKnown"]),
+            "ownerGraded": sum(1 for r in rows if r["gradeBy"] == "owner"),
+            "split": {"rule": _group(R(lambda r: r["rule"])), "offRule": _group(R(lambda r: not r["rule"])),
+                      "early": _group(R(lambda r: r["timing"] == "EARLY")), "notEarly": _group(R(lambda r: r["timing"] != "EARLY")),
+                      "onTime": _group(R(lambda r: r["timing"] == "ON_TIME")), "late": _group(R(lambda r: r["timing"] == "LATE")),
+                      "unknown": _group(R(lambda r: r["timing"] == "UNKNOWN")),
+                      "gradeAB": _group(R(good)), "gradeCD": _group(R(lambda r: not good(r)))},
+            "matrix": matrix,
+            "luck": {"all": skill_or_luck(allr), "rule": skill_or_luck(R(lambda r: r["rule"]))},
+            "note": "Grade = how the decision was made (setup on your rules, bought at 3:15-3:25 pm, exit by the rule), "
+                    "never the result. A from the record means no slip found; your own grade replaces it."}
 
 
 def signal_of(pos: dict[str, Any], board_rows: list[dict[str, Any]] | None, items_by_symbol: dict[str, dict[str, Any]] | None) -> tuple[float, str] | None:

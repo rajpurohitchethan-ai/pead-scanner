@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.165"
+ENGINE_VERSION = "2.9.166"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -6136,6 +6136,17 @@ def trade_journal_view(items: list[dict[str, Any]], open_views: list[dict[str, A
         return None
 
 
+def discipline_view_of(journal: dict[str, Any] | None) -> dict[str, Any] | None:
+    """2.9.166 (owner, 22 Dec 2026: "All five"; display only): pead_plus.discipline_view over positions.json."""
+    try:
+        data = json.loads(POSITIONS_PATH.read_text(encoding="utf-8"))
+        raw = data.get("positions") if isinstance(data, dict) else data
+        return pead_plus.discipline_view(raw or [], journal)
+    except Exception as exc:
+        print(f"Discipline view skipped: {type(exc).__name__}: {exc}")
+        return None
+
+
 def position_session_marks(pos: dict[str, Any], view: dict[str, Any], days: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """2.9.163 (owner, 19 Dec review; display only): the last session's high / low from the stored end-of-day files,
     and for a Darvas trade with no part sold yet, the first session after the buy whose high reached the +2R
@@ -10504,7 +10515,8 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
         "closedPositions": (_closed_ := closed_positions()),          # 2.9.28
         "exitsVsRule": pead_plus.add_rule_exits(_closed_, items),       # 2.9.112 your exits vs the rule
         "closedSummary": pead_plus.closed_summary(closed_positions()),
-        "journal": trade_journal_view(items, positions),                 # 2.9.61
+        "journal": (_journal_ := trade_journal_view(items, positions)),  # 2.9.61
+        "discipline": discipline_view_of(_journal_),                     # 2.9.166 decision journal, discipline, skill or luck
         "review": review_view(items, positions, darvas if isinstance(darvas, dict) else None),   # 2.9.143 February review
         "globalMarkets": global_markets_view(),                       # 2.9.15
         "marketNote": holdings_notes(now_ist().date()).get("market"),   # 2.9.18
