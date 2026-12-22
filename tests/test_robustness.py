@@ -731,6 +731,14 @@ class PositionTrackerTests(unittest.TestCase):
             self.assertEqual(v[k], base[k])
         self.assertIsNone(base["avgPrice"])
 
+    def test_stop_exit_note_names_what_to_sell(self):
+        """2.9.167: a close below the stop before +1R read "the plan says sell ." (CMLL, 22 Dec 2026)."""
+        import pead_plus as pp
+        v, _ = pp.position_view(self.POS, self.item(1200.0, e10=1300, e20=1280), None, date(2026, 10, 14))
+        self.assertEqual(v["status"], "EXIT")
+        self.assertNotIn("sell .", v["note"])
+        self.assertIn("sell the whole position", v["note"])
+
     def test_hold_then_cost_then_ten_and_twenty_ema(self):
         """2.9.48, the owner's rule: stop until +1R, then cost; half out on a
         close below the 10 EMA, the rest on a close below the 20 EMA."""

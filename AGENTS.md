@@ -1223,3 +1223,6 @@ Every tab checked at phone width against the 18 Dec close.
 - **Pause check** (page `pauseNote`): "Is this FOMO?" with the owner's own record on Today's buy list before 3:15 pm (trading day, buys listed), at the top of the Darvas "In the buy zone now" group before 3:15, and on a Darvas card above today's zone on a live price. Text only; buy rows, alerts and sizes are unchanged.
 - **Worst case vs "enough"**: My trades → Risk card shows the loss if every stop hits as % of capital (exact when every open trade has a quantity on the device, else an estimate = R given back × the risk-per-trade setting, labelled), beside an "enough" limit kept on the device (`store 'enough'`; `ENOUGH_DEFAULT` = the owner's answer once given, null = "not set"). The open-risk pill adds "x% vs your y% limit" once a limit is set. Builds on the 2.9.157 / 2.9.163 open-risk figures (`riskNow`).
 - Tests: tests/test_discipline166.py.
+
+## 2.9.167 — evening check, 22 Dec 2026 (wording only; no trading rule changed)
+- position_view: a close below the stop before +1R said "the plan says sell ." (CMLL, off-rule, closed 545.90 under its emergency stop 547.24 on 22 Dec). Now "sell the whole position." Test: PositionTrackerTests.test_stop_exit_note_names_what_to_sell.

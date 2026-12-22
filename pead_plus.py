@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.166"
+MODULE_VERSION = "2.9.167"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -2313,7 +2313,7 @@ def position_view(pos: dict[str, Any], item: dict[str, Any] | None, state: dict[
     elif close is not None and close < rest:
         what = (f"the {slow_name}" if slow is not None and rest == slow else "cost") if one_r_hit else "the stop"
         view["status"], view["note"] = "EXIT", (f"Closed at {close:,.2f}, below {what} {rest:,.2f}: the plan says sell "
-                                                + ("everything that is left." if one_r_hit else "."))
+                                                + ("everything that is left." if one_r_hit else "the whole position."))
     elif below_half:
         view["status"], view["note"] = "SELL_HALF", (f"Closed at {close:,.2f}, below the {fast_name} {half:,.2f}: sell half. "
                                                      f"The rest goes on a close below {rest:,.2f} "
