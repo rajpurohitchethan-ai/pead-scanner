@@ -104,7 +104,8 @@ class RealRecordTests(unittest.TestCase):
     def test_positions_file(self):
         raw = json.loads((ROOT / "master" / "positions.json").read_text(encoding="utf-8"))["positions"]
         d = pp.discipline_view(raw, None)
-        closed = [p for p in raw if p.get("status") == "CLOSED"]
+        # a trade closed without an exit price (owner gave none) cannot be graded and is left out
+        closed = [p for p in raw if p.get("status") == "CLOSED" and p.get("exitPrice") is not None]
         self.assertEqual(d["trades"], len(closed))
         self.assertEqual(d["split"]["early"]["n"] + d["split"]["notEarly"]["n"], len(closed))
         for p in raw:
