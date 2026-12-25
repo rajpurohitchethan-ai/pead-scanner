@@ -2590,6 +2590,22 @@
   const nlRow = (cells, det, cls = '') => `<details class="nl-r ${cls}"><summary>${cells.map((c, i) => `<span class="${i ? 'n' : 'nl-s'}">${c}</span>`).join('')}</summary><div class="nl-d">${det}</div></details>`;
   const nlHead = cols => `<div class="nl-h">${cols.map((c, i) => `<span class="${i ? 'n' : ''}">${c}</span>`).join('')}</div>`;
   const nlQty = (p, st) => { const z = nlSize(num(p), num(st)); return !z || z.bear ? '—' : z.qty >= 1 ? z.qty.toLocaleString('en-IN') : '—'; };
+  // 2.9.172: candles since listing (last 60 sessions) with the buy line (box high), the stop and the box shaded.
+  function nlChart(r, box, buy, stop) {
+    const ch = r.chart; if (!ch || !ch.c || ch.c.length < 2) return '';
+    const n = ch.c.length, W = 320, H = 150, P = 4, lv = [buy, stop, r.listHigh].map(num).filter(x => x > 0);
+    const hi = Math.max(...ch.h, ...lv), lo = Math.min(...ch.l, ...lv), sp = (hi - lo) || 1, y = v => P + (hi - v) / sp * (H - 2 * P), step = (W - 50) / n, bw = Math.max(1.5, step * 0.6);
+    let g = '';
+    if (box && box.days) { const x0 = (n - box.days) * step; g += `<rect x="${x0.toFixed(1)}" y="${y(box.high).toFixed(1)}" width="${(box.days * step).toFixed(1)}" height="${Math.max(1, y(box.low) - y(box.high)).toFixed(1)}" fill="var(--act-bg)" opacity=".8"/>`; }
+    for (let i = 0; i < n; i++) {
+      const o = ch.o[i], c = ch.c[i], x = i * step + step / 2, col = c >= o ? 'var(--gain)' : 'var(--loss)';
+      g += `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${y(ch.h[i]).toFixed(1)}" y2="${y(ch.l[i]).toFixed(1)}" stroke="${col}" stroke-width="1"/><rect x="${(x - bw / 2).toFixed(1)}" y="${y(Math.max(o, c)).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1, Math.abs(y(o) - y(c))).toFixed(1)}" fill="${col}"/>`;
+    }
+    const line = (v, col, lab, dash) => num(v) > 0 ? `<line x1="0" x2="${W - 50}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="${col}" stroke-width="1.2" stroke-dasharray="${dash}"/><text x="${W - 47}" y="${(y(v) + 4).toFixed(1)}" font-size="10" fill="${col}">${lab}</text>` : '';
+    g += line(r.listHigh, 'var(--ink-3)', 'Listing hi', '2 3') + line(stop, 'var(--loss)', 'Stop', '4 3') + line(buy, 'var(--act)', 'Buy', '5 3');
+    const tv = `https://in.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(r.symbol)}`;
+    return `<svg class="nl-ch" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(r.symbol)} daily chart">${g}</svg><div class="nl-chl">${ch.start ? `Last ${n} sessions` : 'Since listing'} · <a href="${tv}" target="_blank" rel="noopener">Open in TradingView</a></div>`;
+  }
   const nlInfo = (r, box) => [r.name ? `<b>${esc(r.name)}</b>` : '', r.listed ? `Listed ${dt(r.listed)} (${r.age} sessions ago).` : '',
     box ? `Box ${inr(box.low)} to ${inr(box.high)}, ${box.days} days.` : '', r.kind === 'listing-high' ? 'Box high = listing-day high, after quiet days.' : '',
     nlWarn(r).length ? `<span class="warn-t">Check: ${esc(nlWarn(r).join('; '))}.</span>` : ''].filter(Boolean).join(' ');
@@ -2603,10 +2619,10 @@
     const filt = `<p class="meta">${n5 === false ? '<span class="warn-t">✗</span>' : '✓'} NIFTY 500 above its 50-day · ${ip ? `${ip.ok ? '✓' : '<span class="warn-t">✗</span>'} NIFTY IPO ${ip.ok ? 'above' : 'below'} its 50-day (${num(ip.close).toFixed(0)} vs ${num(ip.ema50).toFixed(0)})` : 'NIFTY IPO: no data yet'}</p>`;
     const head = `<section class="card nl-top"><h3>New listings</h3><p>${mkt}</p>${filt}<p class="meta">Set a <b>buy-stop</b> at "Buy above" before 9:15. Cancel it if the stock opens 3% or more higher. Stop is 5% below. Exit like PEAD.</p>${b.note ? `<p class="meta warn-t">${esc(b.note)}</p>` : ''}</section>`;
     const live = hits.filter(([, h]) => !h.gap);
-    const liveHtml = hits.length ? `<h3 class="s2-h">Crossed today <span class="tag warn">Live ${esc(lvx.at || '')}</span></h3><div class="nl-t">${nlHead(['Stock', 'Bought at', 'Stop', 'Now', 'Shares'])}${live.map(([s, h]) => nlRow([esc(s), nlP(h.buy), nlP(h.stop), nlP(h.price), nlQty(h.buy, h.stop)], nlInfo(byS[s] || {}, (byS[s] || {}).box) + ' Bought only if your buy-stop filled. Tell Claude to add it to My trades.', 'go')).join('') || '<p class="meta nl-e">None yet.</p>'}</div>${hits.filter(([, h]) => h.gap).map(([s, h]) => `<p class="meta">${esc(s)} opened ${num(h.openPct).toFixed(1)}% above its box: no buy.</p>`).join('')}` : '';
-    const waitHtml = `<h3 class="s2-h">Buy orders for the next session <span class="tag">${ok.length}</span></h3>${ok.length ? `<div class="nl-t">${nlHead(['Stock', 'Buy above', 'Stop', 'Away', 'Shares'])}${ok.map(r => nlRow([esc(r.symbol), nlP(r.buy), nlP(r.stop), `${num(r.toBuyPct) >= 0 ? '+' : ''}${num(r.toBuyPct).toFixed(1)}%`, nlQty(r.buy, r.stop)], nlInfo(r, r.box) + ` Last close ${inr(r.close)}.`, nlWarn(r).length ? 'wn' : '')).join('')}</div>` : '<div class="empty">No new listing is in a tight box at its highs. Nothing to set.</div>'}`;
+    const liveHtml = hits.length ? `<h3 class="s2-h">Crossed today <span class="tag warn">Live ${esc(lvx.at || '')}</span></h3><div class="nl-t">${nlHead(['Stock', 'Bought at', 'Stop', 'Now', 'Shares'])}${live.map(([s, h]) => nlRow([esc(s), nlP(h.buy), nlP(h.stop), nlP(h.price), nlQty(h.buy, h.stop)], nlChart(byS[s] || {}, (byS[s] || {}).box, h.buy, h.stop) + nlInfo(byS[s] || {}, (byS[s] || {}).box) + ' Bought only if your buy-stop filled. Tell Claude to add it to My trades.', 'go')).join('') || '<p class="meta nl-e">None yet.</p>'}</div>${hits.filter(([, h]) => h.gap).map(([s, h]) => `<p class="meta">${esc(s)} opened ${num(h.openPct).toFixed(1)}% above its box: no buy.</p>`).join('')}` : '';
+    const waitHtml = `<h3 class="s2-h">Buy orders for the next session <span class="tag">${ok.length}</span></h3>${ok.length ? `<div class="nl-t">${nlHead(['Stock', 'Buy above', 'Stop', 'Away', 'Shares'])}${ok.map(r => nlRow([esc(r.symbol), nlP(r.buy), nlP(r.stop), `${num(r.toBuyPct) >= 0 ? '+' : ''}${num(r.toBuyPct).toFixed(1)}%`, nlQty(r.buy, r.stop)], nlChart(r, r.box, r.buy, r.stop) + nlInfo(r, r.box) + ` Last close ${inr(r.close)}.`, nlWarn(r).length ? 'wn' : '')).join('')}</div>` : '<div class="empty">No new listing is in a tight box at its highs. Nothing to set.</div>'}`;
     const fold = (n, title, body) => n ? `<details class="dv-day s2-fold"><summary><b>${title}</b></summary>${body}</details>` : '';
-    const past = fold(tod.length, `Crossed on ${dt(b.asOf)} (${tod.length}): don't chase`, `<p class="meta">These were buys on ${dt(b.asOf)}. If you missed them, wait for the next box.</p><div class="nl-t">${nlHead(['Stock', 'Crossed at', 'Stop', 'Close', ''])}${tod.map(r => nlRow([esc(r.symbol), nlP(r.today.buy), nlP(r.today.stop), nlP(r.close), ''], nlInfo(r, r.today.box))).join('')}</div>`);
+    const past = fold(tod.length, `Crossed on ${dt(b.asOf)} (${tod.length}): don't chase`, `<p class="meta">These were buys on ${dt(b.asOf)}. If you missed them, wait for the next box.</p><div class="nl-t">${nlHead(['Stock', 'Crossed at', 'Stop', 'Close', ''])}${tod.map(r => nlRow([esc(r.symbol), nlP(r.today.buy), nlP(r.today.stop), nlP(r.close), ''], nlChart(r, null, r.today.buy, r.today.stop) + nlInfo(r, r.today.box))).join('')}</div>`);
     const plain = list => `<div class="nl-t">${nlHead(['Stock', 'Close', 'From high', 'Age', ''])}${list.map(r => nlRow([esc(r.symbol), nlP(r.close), `${num(r.offHighPct).toFixed(1)}%`, `${r.age}d`, ''], nlInfo(r, r.box) + ` Listing day ${inr(r.listLow)} to ${inr(r.listHigh)}${r.issue ? `, issue price ${inr(r.issue)}` : ''}.`)).join('')}</div>`;
     const about = hint(`<p><b>Box:</b> 3 to 20 sessions, at most ${ru.widthPct || 15}% from low to high, with the box high within 5% of the highest price since listing.</p><p><b>Buy:</b> buy-stop at the box high; no buy if it opens ${ru.gapPct || 3}%+ above. <b>Stop:</b> 5% under the buy. <b>Exit:</b> PEAD exit. NIFTY 500 above its 50 EMA and NIFTY IPO above its 50-day (added 25 Dec: buys under it lost -0.50R a trade in 2025-26), ₹5 Cr a day.</p><p><b>Test</b> (all NSE listings 2018 to 2026): ${t.trades} trades, +${t.r}R a trade; added to your system ${t.cagr}% a year vs ${(t.base || {}).cagr}%, same worst fall.</p>`, 'How it works');
     return head + liveHtml + waitHtml + past + fold(thin.length, `In a box but too thin, under ₹5 Cr a day (${thin.length})`, plain(thin)) + fold(by('nobox').length, `No tight box at their highs (${by('nobox').length})`, plain(by('nobox'))) + fold(by('old').length, `Older than ${ru.maxAge || 120} sessions (${by('old').length})`, plain(by('old'))) + about;
@@ -2886,7 +2902,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.171';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.172';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';

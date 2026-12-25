@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.171"
+ENGINE_VERSION = "2.9.172"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -9359,7 +9359,7 @@ def setup2_checks(store: "EventStore", block: Any, today: date) -> dict[str, Any
 # sessions, and not be an ETF / fund). Bars: Upstox daily history from the listing, with the end-of-day files on top.
 # ---------------------------------------------------------------------------
 NEWLIST_PATH = MASTER_DIR / "new_listings.json"
-NEWLIST_REV = "2.9.171"
+NEWLIST_REV = "2.9.172"
 NEWLIST_IPO_PATH = MASTER_DIR / "index_ipo.json"
 NEWLIST_IPO_KEY = "NSE_INDEX|Nifty IPO"
 UPSTOX_HIST_URL = "https://api.upstox.com/v3/historical-candle/{key}/days/1/{to}/{frm}"
@@ -9502,6 +9502,10 @@ def new_listings_scan(now: datetime | None = None) -> dict[str, Any] | None:
         if row:
             row["name"] = r.get("name")
             row["surveillance"] = surveillance_for(sym)
+            if row["status"] in ("waiting", "today") or row.get("liquid"):    # 2.9.172 chart in the row (last 60 sessions)
+                k0 = max(0, len(ds) - 60)
+                row["chart"] = {"from": ds[k0], "to": ds[-1], "o": [round(x, 2) for x in cols[0][k0:]], "h": [round(x, 2) for x in cols[1][k0:]],
+                                "l": [round(x, 2) for x in cols[2][k0:]], "c": [round(x, 2) for x in cols[3][k0:]], "start": k0}
             rows.append(row)
     market = {"ok": m_ok, "asOf": latest.isoformat(), "nifty500": m500, "ipo": ipo}
     note = None if token else "No Upstox token on this run: only listings inside the stored end-of-day files are shown."

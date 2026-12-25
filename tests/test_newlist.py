@@ -144,6 +144,7 @@ class EngineTests(unittest.TestCase):
                 view = v2.new_listings_scan()
                 self.assertEqual([r["symbol"] for r in view["rows"]], ["NEWCO"])
                 self.assertTrue(view["market"]["ipo"]["ok"])                 # rising NIFTY IPO: above its 50-day
+                self.assertEqual(len(view["rows"][0]["chart"]["c"]), len(c))  # 2.9.172 chart bars since listing
                 self.assertEqual(view["rows"][0]["status"], "waiting")
                 n = len(calls)
                 v2.new_listings_scan()
@@ -210,6 +211,8 @@ class PageTests(unittest.TestCase):
         self.assertIn("tile('New listings'", JS)
         self.assertIn("Buy orders for the next session", JS)      # 2.9.170 table layout
         self.assertNotIn("nlBuyCard", JS)
+        self.assertIn("function nlChart(r, box, buy, stop)", JS)     # 2.9.172 row chart
+        self.assertIn("Open in TradingView", JS)
 
     def test_engine_publishes_block(self):
         src = (ROOT / "pead_v2.py").read_text(encoding="utf-8")
