@@ -1279,7 +1279,7 @@
   // ---------- 2.9.109 Today: the market gauge, today's buys and the playbook (owner, 5 Dec: "yes to all") ----------
   const GZ = { BULL: ['Bull', 'on'], MIXED: ['Mixed', 'mixed'], BEAR: ['Bear', 'off'] };
   // 2.9.114 (owner, 7 Dec: "4 tabs"): Today, My trades, Stocks, Records. Every older view is a sub-tab; nothing removed.
-  const SUBS = { stocks: [['screen', 'Screener'], ['radar', 'Radar'], ['setups', 'Results'], ['darvas', 'Darvas'], ['setup2', 'Setup 2'], ['news', 'News'], ['drivers', 'Global']],
+  const SUBS = { stocks: [['screen', 'Screener'], ['radar', 'Radar'], ['setups', 'Results'], ['darvas', 'Darvas'], ['setup2', 'Setup 2'], ['newlist', 'New listings'], ['news', 'News'], ['drivers', 'Global']],
     records: [['record', 'Market & rules'], ['score', 'Scorecard'], ['intraday', 'Intraday'], ['watch', 'Upcoming'], ['sectors', 'Sectors'], ['health', 'Data health']] };
   const TOP_OF = { today: 'today', trades: 'trades' };
   Object.entries(SUBS).forEach(([top, l]) => l.forEach(([k]) => { TOP_OF[k] = top; }));
@@ -1644,6 +1644,7 @@
       + tile('Your trades', `${pos.length}<small>/${maxT}</small>`, pos.length ? (todo ? `${todo} need${todo === 1 ? 's' : ''} a look` : 'all on hold') : 'none open', todo ? 'warn' : '', 'trades')
       + tile(!tradingDay ? `Buys on ${esc(lastWd || 'last day')}` : closed ? 'Were buys today' : 'Ready to buy', String(open.length), closed ? `at the ${!tradingDay ? esc(dt(lastDay)) + ' ' : ''}close` : 'buy 3:15-3:25 pm', open.length ? 'go' : '')
       + tile('Near entry', String(nearL.length), `${watchL.length} more watching`, '')
+      + (() => { const b = NL(); if (!b || !b.rows) return ''; const x = Object.values((nlLive() || {}).hits || {}).filter(h => !h.gap).length, n = b.rows.filter(r => r.status === 'waiting' && r.liquid).length; return tile('New listings', x ? String(x) : String(n), x ? 'box high crossed today' : 'buy-stops set', x ? 'go' : '', 'newlist'); })()   // 2.9.169
       + (nextEv ? tile('Next event', dt(nextEv.date), esc(nextEv.label), '') : '') + '</div>';
     const [seg, segBar] = segs('today', [['buy', 'Buy list', open.length + nearL.length], ['heat', 'Hot industries'], ['news', 'News'], ['mine', 'Watchlist']], 'buy');
     const hot = heatCard(false);
@@ -2571,6 +2572,47 @@
     return head + trades + nowHtml + list + fold(x.fail.filter(z => z.r.days === 1), `${x.fail.filter(z => z.r.days === 1).length} new but fail a check`) + old + fold(x.fail.filter(z => z.r.days > 1), `${x.fail.filter(z => z.r.days > 1).length} joined earlier and fail a check`) + about;
   }
 
+  // ---------- 2.9.169 New-listing box breakouts (owner-approved 25 Dec 2026: "Go for it") ----------
+  // Engine: pead_plus.NEWLIST / newlist_row, page block newListings (built on the last close); live job: live.json
+  // newListings.hits (box highs crossed today). A trade bought here follows the PEAD exit once it is in My trades.
+  const NL = () => (S.data || {}).newListings || null;
+  const nlLive = () => { const x = (S.liveRaw || {}).newListings, b = NL(); return x && x.date === istDate() && b && x.asOf === b.asOf ? x : null; };
+  function nlSize(p, st) {
+    const g = (S.data || {}).market || {}, { cap, rk } = riskSet(), f = num(g.riskFactor) ?? 0, own = num(store.get('pcap', null)), top = own === null ? 18 : Math.min(own, 18), R = p - st;
+    if (!(R > 0)) return null;
+    const byR = cap && rk && f ? Math.floor(cap * rk * f / 100 / R) : 0, byC = cap ? Math.floor(cap * top / 100 / p) : 0;
+    return { qty: Math.min(byR, byC), R, capped: byC < byR, top, bear: !(f > 0) };
+  }
+  const nlTag = r => r.kind === 'listing-high' ? '<span class="tag go">Listing-day high</span>' : '<span class="tag">Box</span>';
+  const nlWarn = r => [r.marketOk === false ? 'market filter off' : '', r.surveillance ? 'exchange caution' : '', !r.liquid ? `₹${num(r.to20).toFixed(1)} Cr a day (needs ${(NL().rules || {}).liqCr || 5})` : ''].filter(Boolean);
+  function nlBuyCard(sym, r, x, title, note) {
+    const z = nlSize(num(x.buy), num(x.stop)), lv = (l, v, c = '') => `<div class="lv ${c}"><span>${l}</span><b>${v}</b></div>`, w = nlWarn(r);
+    return `<article class="card ${w.length ? 's-no' : 's-go'} nl-c"><div class="head"><div><h2 class="sym">${esc(sym)}</h2><div class="co">${[r.name ? esc(r.name) : '', r.listed ? `listed ${dt(r.listed)}, ${r.age} sessions` : ''].filter(Boolean).join(' · ')}</div></div><span class="tag go">${title}</span></div>
+      <div class="t-key">${lv('Buy price', inr(x.buy))}${lv('Stop (5%)', inr(x.stop), 's')}${lv('R a share', z ? inr(z.R) : '—')}${x.price ? lv('Now', inr(x.price)) : lv('Close', inr(r.close))}</div>
+      <p class="s2-q">${!z ? '' : z.bear ? '<b>No buying in a bear market.</b>' : z.qty >= 1 ? `<b>${z.qty.toLocaleString('en-IN')} shares</b>, about ${inr(z.qty * num(x.buy), 0)}. You lose ${inr(z.qty * z.R, 0)} plus costs at the stop${z.capped ? `. Held to ${z.top}% of your capital` : ''}.` : 'Your capital setting is too small for one share.'}</p>
+      ${w.length ? `<p class="meta warn-t"><b>Rule check:</b> ${esc(w.join('; '))}.</p>` : ''}<p class="meta">${note}</p></article>`;
+  }
+  function viewNewlist() {
+    const b = NL(), g = (S.data || {}).market || {}, gz = GZ[g.regime], { cap, rk } = riskSet(), f = num(g.riskFactor) ?? 0;
+    if (!b || !b.rows) return '<div class="empty">The new-listings list appears after the next data run.</div>';
+    const t = b.test || {}, ru = b.rules || {}, rows = b.rows, by = k => rows.filter(r => r.status === k), lvx = nlLive(), hits = lvx ? Object.entries(lvx.hits || {}) : [];
+    const head = `<section class="card s2-top"><h3>New listings: box breakouts</h3><p>${gz ? `<span class="dot ${gz[1]}"></span><b>${gz[0]} market:</b> ${f > 0 ? `risk ${(rk * f).toFixed(2).replace(/\.?0+$/, '')}% a trade${cap ? ` (${inr(cap * rk * f / 100, 0)})` : ''}.` : '<b>buy nothing.</b>'}` : 'The market gauge appears after the next data run.'}</p>
+      <p class="meta">Stocks listed in the last ${ru.maxAge || 120} sessions. When one rests in a tight box at its highs, the buy is a buy-stop order at the box high; the stop is 5% under the buy, and the exit is the PEAD exit. In the 2018 to 2026 test this added about ${num(t.cagr) && t.base ? (t.cagr - t.base.cagr).toFixed(1) : '5'}% a year to your system (${t.cagr}% against ${(t.base || {}).cagr}%; ${t.rec}% against ${(t.base || {}).rec}% since 2024) with the same worst fall.</p>${b.note ? `<p class="meta warn-t">${esc(b.note)}</p>` : ''}</section>`;
+    const byS = Object.fromEntries(rows.map(r => [r.symbol, r]));
+    const live = hits.length ? `<h3 class="s2-h">Crossed today <span class="tag warn">Live, ${esc(lvx.at || '')}</span></h3><div class="grid">${hits.filter(([, h]) => !h.gap).map(([s, h]) => nlBuyCard(s, byS[s] || {}, h, `Crossed at ${esc(h.at)}`, 'Bought only if your buy-stop filled at the box high. Add the trade to My trades so the exit and alerts follow it.')).join('') || '<div class="empty">No box high crossed yet today.</div>'}</div>${hits.filter(([, h]) => h.gap).map(([s, h]) => `<p class="meta">${esc(s)} opened ${num(h.openPct).toFixed(1)}% above its box high: the rule does not buy a 3%+ gap.</p>`).join('')}` : '';
+    const day = dt(b.asOf), tod = by('today');
+    const closeX = tod.length ? `<h3 class="s2-h">Crossed on ${day}</h3><div class="grid">${tod.map(r => nlBuyCard(r.symbol, r, r.today, 'Crossed', `The buy was on ${day} at ${inr(r.today.buy)}${num(r.today.buy) > num(r.today.box.high) ? ', its open, above' : ','} the box high (box ${inr(r.today.box.low)}–${inr(r.today.box.high)}, ${r.today.box.days} days). Missed it? Don't chase: wait for its next box.`)).join('')}</div>` : '';
+    const wait = by('waiting'), ok = wait.filter(r => r.liquid), thin = wait.filter(r => !r.liquid);
+    const wRow = r => { const z = nlSize(num(r.buy), num(r.stop)), w = nlWarn(r);
+      return `<div class="dv-row"><div class="dv-top"><b class="dv-name">${esc(r.symbol)}</b>${nlTag(r)}<span class="meta">${r.age} sessions</span><span class="dv-px n">${inr(r.close)}</span></div>
+        <div class="dv-sub">Buy-stop <b>${inr(r.buy)}</b> (${num(r.toBuyPct) >= 0 ? '+' : ''}${num(r.toBuyPct).toFixed(1)}%), stop ${inr(r.stop)}. Box ${inr(r.box.low)}–${inr(r.box.high)}, ${r.box.days} days, ${r.box.widthPct}% wide.${z && !z.bear && z.qty >= 1 ? ` ${z.qty.toLocaleString('en-IN')} shares.` : ''}${w.length ? ` <span class="warn-t">${esc(w.join('; '))}.</span>` : ''}</div></div>`; };
+    const waitHtml = `<h3 class="s2-h">Buy-stops for the next session</h3>${ok.length ? `<p class="meta">Place a buy-stop at the box high before 9:15. It fills only if the price crosses it; if the stock opens 3% or more above, cancel it. The nearest is first.</p><div class="dv-list">${ok.map(wRow).join('')}</div>` : '<div class="empty">No liquid new listing is resting in a tight box at its highs. Nothing to set.</div>'}`;
+    const fold = (list, title, fn) => list.length ? `<details class="dv-day s2-fold"><summary><b>${title}</b></summary><div class="dv-list">${list.map(fn).join('')}</div></details>` : '';
+    const nbRow = r => `<div class="dv-row"><div class="dv-top"><b class="dv-name">${esc(r.symbol)}</b><span class="meta">${r.age} sessions, listed ${dt(r.listed)}</span><span class="dv-px n">${inr(r.close)}</span></div><div class="dv-sub">${num(r.offHighPct).toFixed(1)}% from its high ${inr(r.high)}; listing day ${inr(r.listLow)}–${inr(r.listHigh)}${r.issue ? `, issue price ${inr(r.issue)}` : ''}.</div></div>`;
+    const about = hint(`<p><b>The box:</b> 3 to 20 sessions whose high-low range is at most ${ru.widthPct || 15}%, with the box high within 5% of the highest price since listing. A stock that has fallen away from its high has no box.</p><p><b>The buy:</b> a buy-stop at the box high. If the stock opens ${ru.gapPct || 3}% or more above it, there is no buy. When the box high is the listing-day high after quiet days, it is the "listing-day high after absorption" buy (tag).</p><p><b>Stop and exit:</b> 5% under the buy price, then the PEAD exit (stop until +1R, then cost; half on a close below the 10 EMA, the rest below the 20 EMA). Size like any trade. Market filter: NIFTY 500 above its 50 EMA. ₹5 crore a day.</p><p><b>The test</b> (every NSE mainboard listing 2018 to 2026, including ones that later collapsed): ${t.trades} trades, +${t.r}R a trade on average. Small fixed targets (+5% to +10%) earned far less than the PEAD exit.</p>`, 'How the list is made');
+    return head + live + closeX + waitHtml + fold(thin, `${thin.length} in a box but under ₹5 Cr a day`, wRow) + fold(by('nobox'), `${by('nobox').length} with no tight box at their highs`, nbRow) + fold(by('old'), `${by('old').length} older than ${ru.maxAge || 120} sessions`, nbRow) + about;
+  }
+
   const RS_NOTE = '<b>RS 90+</b> / <b>RS 85+</b> mark Darvas stocks with the strongest RS rating: in the 8-year test their Darvas signals made about 8 times more a trade (2024-26: +0.32R against +0.04R) and fell less. Look at these first; the others stay on the list.';
   // 2.9.132 (owner, 9 Dec: "sectors show 'Darvas 4%', 'PEAD': no sense; give pattern options"): every pattern says in
   // plain words where the stock is and what would make it a buy; the sector view gets pattern filter chips.
@@ -2844,7 +2886,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.168';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.169';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';
@@ -2951,6 +2993,7 @@
       radar: rBuy ? `${rBuy} buy · ${rAll.length}` : `${rAll.length}`,
       darvas: (() => { const r = (d.darvas || {}).rows || []; const t = r.filter(x => x.entry !== null && x.entry !== undefined).length; return r.length ? (t ? `${t} buy · ${r.length}` : `${r.length}`) : ''; })(),
       setup2: (() => { const b = S2(); if (!b || !b.rows) return ''; const n = s2Split(b.rows).fresh.length; return n ? `${n} new` : ''; })(),   // 2.9.168
+      newlist: (() => { const b = NL(); if (!b || !b.rows) return ''; const n = b.rows.filter(r => r.status === 'waiting' && r.liquid).length, x = Object.values((nlLive() || {}).hits || {}).filter(h => !h.gap).length; return x ? `${x} crossed` : n ? `${n} set` : ''; })(),   // 2.9.169
       watch: upcoming().filter(it => { const n = daysTo(it.resultDate); return (n === null || n >= 0) && (!S.liquid || liquidOk(it)); }).length,
       sectors: (d.sectors || []).length,
       news: (S.data.catalysts ? reactingNews().length : 0) || '',      // 2.9.121: the reacting ones
@@ -3008,7 +3051,7 @@
     if (active && sb.scrollTo) sb.scrollTo({ left: Math.max(0, active.offsetLeft - sb.offsetLeft - (sb.clientWidth - active.offsetWidth) / 2) });
     const fresh = S.lastTab !== S.tab; S.lastTab = S.tab;
     $('view').classList.toggle('enter', fresh);
-    $('view').innerHTML = { today: viewToday, record: viewRecord, news: viewNews, drivers: viewDrivers, screen: viewScreen, setups: viewSetups, radar: viewRadar, trades: viewTrades, darvas: viewDarvas, setup2: viewSetup2, intraday: viewIntraday, watch: viewWatch, sectors: viewSectors, score: viewScore, health: viewHealth }[S.tab]();
+    $('view').innerHTML = { today: viewToday, record: viewRecord, news: viewNews, drivers: viewDrivers, screen: viewScreen, setups: viewSetups, radar: viewRadar, trades: viewTrades, darvas: viewDarvas, setup2: viewSetup2, newlist: viewNewlist, intraday: viewIntraday, watch: viewWatch, sectors: viewSectors, score: viewScore, health: viewHealth }[S.tab]();
     if (S.data.positions && S.data.positions.length) $('view').insertAdjacentHTML('afterbegin', actionStrip());   // 2.9.147
     foldNotes($('view'));
     if (S.hashTarget) { const el = document.getElementById(S.hashTarget); if (el) { el.scrollIntoView({ block: 'start' }); S.hashTarget = null; } }
@@ -3201,7 +3244,7 @@
     return newestLive(bust).then(lv => {
       S.liveRaw = lv || {};                                          // 2.9.96: the Darvas 3 pm list and confirmations
       const ch = applyLive(lv);
-      if (ch || (S.tab === 'darvas' && (lv.darvasList || lv.darvasSetups)) || (S.tab === 'intraday' && lv.intraday) || (S.tab === 'setup2' && lv.setup2) || (S.tab === 'today' && (lv.board || lv.darvasSetups)) || (first && (lv.intraday || lv.board))) { const y = window.scrollY; render(); if (!first) window.scrollTo(0, y); }
+      if (ch || (S.tab === 'darvas' && (lv.darvasList || lv.darvasSetups)) || (S.tab === 'intraday' && lv.intraday) || (S.tab === 'setup2' && lv.setup2) || (S.tab === 'newlist' && lv.newListings) || (S.tab === 'today' && (lv.board || lv.darvasSetups)) || (first && (lv.intraday || lv.board))) { const y = window.scrollY; render(); if (!first) window.scrollTo(0, y); }
     }).catch(() => {});
   }
   // every 5 minutes in market hours; every 2 minutes in the 2:55-3:30 pm buy window

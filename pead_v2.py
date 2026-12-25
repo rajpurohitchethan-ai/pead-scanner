@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.168"
+ENGINE_VERSION = "2.9.169"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -5903,6 +5903,8 @@ def upstox_instrument_keys(timeout: int = 60) -> dict[str, dict[str, str]]:
     by_sym: dict[str, str] = {}
     by_isin: dict[str, str] = {}
     fno: dict[str, str] = {}
+    etype: dict[str, str] = {}                                   # 2.9.169: EQ / BE / SM ... (new listings: mainboard only)
+    names: dict[str, str] = {}
     for r in rows if isinstance(rows, list) else []:
         if isinstance(r, dict) and r.get("segment") == "NSE_FO" and r.get("instrument_type") == "FUT" \
                 and r.get("underlying_type") == "EQUITY" and r.get("underlying_symbol") and r.get("underlying_key"):
@@ -5912,9 +5914,11 @@ def upstox_instrument_keys(timeout: int = 60) -> dict[str, dict[str, str]]:
         sym = normalize_symbol(r.get("trading_symbol"))
         if sym and (sym not in by_sym or r.get("instrument_type") == "EQ"):
             by_sym[sym] = r["instrument_key"]
+            etype[sym] = str(r.get("instrument_type") or "")
+            names[sym] = str(r.get("name") or "")
         if r.get("isin"):
             by_isin[str(r["isin"]).upper()] = r["instrument_key"]
-    _UPSTOX_KEYS.update({"symbol": by_sym, "isin": by_isin, "fno": fno})
+    _UPSTOX_KEYS.update({"symbol": by_sym, "isin": by_isin, "fno": fno, "etype": etype, "name": names})
     return _UPSTOX_KEYS
 
 
@@ -9347,6 +9351,155 @@ def setup2_checks(store: "EventStore", block: Any, today: date) -> dict[str, Any
     return block
 
 
+# ---------------------------------------------------------------------------
+# 2.9.169 New-listing box breakouts (owner-approved 25 Dec 2026: "Go for it"). Rules and backtest: pead_plus.NEWLIST.
+# The register (master/new_listings.json) holds every mainboard listing of the last 130 sessions: seeded from the
+# 25 Dec full-market history, then any symbol that first appears in a stored end-of-day file. Each candidate is checked
+# once against Upstox's own daily history (it must start on the listing day, with a listing-day volume of 3x the next
+# sessions, and not be an ETF / fund). Bars: Upstox daily history from the listing, with the end-of-day files on top.
+# ---------------------------------------------------------------------------
+NEWLIST_PATH = MASTER_DIR / "new_listings.json"
+NEWLIST_REV = "2.9.169"
+UPSTOX_HIST_URL = "https://api.upstox.com/v3/historical-candle/{key}/days/1/{to}/{frm}"
+_NEWLIST_FUND = re.compile(r"\b(ETF|FUND|BEES|INDEX|NIFTY|SENSEX|GOLD|SILVER|LIQUID|MUTUAL)\b|ETF$|BEES$", re.I)
+
+
+def upstox_daily(key: str, frm: date, to: date, token: str, timeout: int = 20) -> list[tuple[str, float, float, float, float, float]]:
+    """Upstox v3 daily candles, oldest first: [(date, open, high, low, close, volume)]. Raises PermissionError on 401."""
+    from urllib.parse import quote
+    resp = requests.get(UPSTOX_HIST_URL.format(key=quote(key, safe=""), to=to.isoformat(), frm=frm.isoformat()),
+                        headers={"Accept": "application/json", "Authorization": f"Bearer {token}"}, timeout=timeout)
+    if resp.status_code == 401:
+        raise PermissionError("Upstox rejected the token (HTTP 401)")
+    resp.raise_for_status()
+    out = []
+    for c in ((resp.json().get("data") or {}).get("candles") or []):
+        try:
+            out.append((str(c[0])[:10], float(c[1]), float(c[2]), float(c[3]), float(c[4]), float(c[5] or 0)))
+        except (TypeError, ValueError, IndexError):
+            continue
+    return sorted(out)
+
+
+def newlist_valid(bars: list[tuple], name: str | None, listed_hint: date | None) -> str | None:
+    """None when the history is a real new listing; otherwise the reason it is not."""
+    if not bars:
+        return "no history"
+    if name and _NEWLIST_FUND.search(name):
+        return "fund / ETF"
+    first = parse_date(bars[0][0])
+    if listed_hint and first and first < listed_hint - timedelta(days=10):
+        return "older history"
+    if bars[0][4] * bars[0][5] / 1e7 < pead_plus.NEWLIST["liqCr"]:
+        return "small first day"                                       # new ETFs / funds trade a few lakh on day one
+    vols = [b[5] for b in bars[1:21]]
+    from statistics import median
+    if len(vols) >= 2 and bars[0][5] < 3 * median(vols):
+        return "quiet first day"
+    return None
+
+
+def new_listings_scan(now: datetime | None = None) -> dict[str, Any] | None:
+    """The page block 'newListings' after the latest end-of-day file (cached once per file)."""
+    days = load_eod()
+    if not days:
+        return None
+    latest = days[-1]["date"]
+    state = (_eod_read(NEWLIST_PATH) or {}) if NEWLIST_PATH.exists() else {}
+    prov = bool(days[-1].get("provisional"))
+    if state.get("asOf") == latest.isoformat() and state.get("rev") == NEWLIST_REV and bool(state.get("provisional")) == prov \
+            and state.get("eodRepairedAt") == eod_repaired_at(days) and state.get("view"):
+        return state["view"]
+    reg: dict[str, dict[str, Any]] = dict(state.get("rows") or {})
+    bad: dict[str, str] = dict(state.get("notNew") or {})
+    token = upstox_token()
+    try:
+        keys = upstox_instrument_keys() if token else {}
+    except Exception as exc:
+        print(f"New listings: instrument list unavailable ({type(exc).__name__})")
+        keys = {}
+    etype, names = keys.get("etype") or {}, keys.get("name") or {}
+    first_day = set(days[0]["nse"])
+    cands = [s for s in state.get("seed") or [] if s not in reg and s not in bad]
+    cands += [s for s in days[-1]["nse"] if s not in first_day and s not in reg and s not in bad and s not in cands]
+    hist: dict[str, list[tuple]] = {}
+    calls = 0
+    for sym in cands:
+        if etype and etype.get(sym) not in ("EQ", "BE"):
+            bad[sym] = f"series {etype.get(sym) or 'unknown'}"
+            continue
+        seen = next((d["date"] for d in days if sym in d["nse"]), None)
+        key = upstox_key_for(sym, None, keys)
+        if not (token and key):
+            continue                                                  # checked on a run with a token
+        try:
+            bars = upstox_daily(key, (seen or latest) - timedelta(days=400) if sym not in (state.get("seed") or []) else date(2026, 5, 1), latest, token)
+            calls += 1
+            time.sleep(0.15)
+        except PermissionError:
+            print("New listings: Upstox token rejected; register not updated")
+            token = None
+            continue
+        except Exception as exc:
+            print(f"New listings: {sym} history failed ({type(exc).__name__})")
+            continue
+        why = newlist_valid(bars, names.get(sym), seen if sym not in (state.get("seed") or []) else None)
+        if why:
+            bad[sym] = why
+            continue
+        listed = parse_date(bars[0][0])
+        issue = None
+        for d in days:
+            if d["date"] == listed and sym in d["nse"]:
+                issue = safe_num(d["nse"][sym][4])                   # the exchange file's previous close on listing day = issue price
+        reg[sym] = {"listed": listed.isoformat(), "name": names.get(sym) or None, "issue": issue}
+        hist[sym] = bars
+    for sym in list(reg):
+        if trading_sessions_between(parse_date(reg[sym]["listed"]), latest) >= pead_plus.NEWLIST["keep"]:
+            del reg[sym]
+    idx = load_index_cache()
+    mk = pead_plus.market_ok_by_date([str(x)[:10] for x in idx.get("dates") or []], idx.get("closes") or [])
+    m_ok = mk.get(latest.isoformat())
+    rows = []
+    for sym, r in reg.items():
+        listed = parse_date(r["listed"])
+        bars = {b[0]: list(b[1:]) for b in hist.get(sym) or []}
+        if sym not in hist and token and listed < days[0]["date"]:
+            key = upstox_key_for(sym, None, keys)
+            try:
+                bars = {b[0]: list(b[1:]) for b in upstox_daily(key, listed, latest, token)} if key else {}
+                calls += 1
+                time.sleep(0.15)
+            except PermissionError:
+                token = None
+            except Exception as exc:
+                print(f"New listings: {sym} history failed ({type(exc).__name__})")
+        for d in days:                                                # the exchange files win for their sessions
+            x = d["nse"].get(sym)
+            if x and all(safe_num(v) for v in x[:4]) and d["date"] >= listed:
+                bars[d["date"].isoformat()] = [float(x[0]), float(x[1]), float(x[2]), float(x[3]), float(x[5] or 0)]
+        ds = sorted(k for k in bars if k >= r["listed"])
+        if not ds or ds[0] != r["listed"]:
+            continue                                                  # no bars from the listing day (no token, listed before the files)
+        cols = list(zip(*[bars[k] for k in ds]))
+        row = pead_plus.newlist_row(sym, ds, *[list(c) for c in cols], market_ok=m_ok, issue=r.get("issue"))
+        if row:
+            row["name"] = r.get("name")
+            row["surveillance"] = surveillance_for(sym)
+            rows.append(row)
+    market = {"ok": m_ok, "asOf": latest.isoformat()}
+    note = None if token else "No Upstox token on this run: only listings inside the stored end-of-day files are shown."
+    view = pead_plus.newlist_view(rows, latest.isoformat(), market, note)
+    view["provisional"] = prov
+    json_dump_atomic(NEWLIST_PATH, {"asOf": latest.isoformat(), "rev": NEWLIST_REV, "provisional": prov, "eodRepairedAt": eod_repaired_at(days),
+                                    "seed": [s for s in state.get("seed") or [] if s not in reg and s not in bad],
+                                    "rows": dict(sorted(reg.items())),
+                                    "notNew": dict(sorted((k, w) for k, w in bad.items() if k in days[-1]["nse"])), "view": view})
+    print(f"New listings: {len(rows)} tracked ({sum(1 for r in rows if r['status'] == 'today')} crossed today, "
+          f"{sum(1 for r in rows if r['status'] == 'waiting')} buy-stops), {calls} history calls")
+    return view
+
+
 def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dict[str, Any]]) -> dict[str, Any] | None:
     """2.9.78: the owner's 4% screen + 10 EMA signals over every stock of at least Rs 1,000 Cr,
     once per new end-of-day file (cached in master/darvas.json)."""
@@ -10473,6 +10626,11 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
                 r_["noEntry"] = pead_plus.darvas_no_entry(r_) or None
     except Exception as exc:
         print(f"Darvas safety checks skipped: {type(exc).__name__}: {exc}")
+    new_listings = None
+    try:                                                              # 2.9.169 new-listing box breakouts
+        new_listings = new_listings_scan()
+    except Exception as exc:
+        print(f"New listings skipped: {type(exc).__name__}: {exc}")
     setup2 = None
     try:                                                              # 2.9.168 Setup 2 (display only)
         setup2 = setup2_checks(store, (darvas or {}).get("setup2"), now_ist().date())
@@ -10551,6 +10709,7 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
         "shadow": shadow,
         "darvas": {k: v for k, v in darvas.items() if k not in ("earlyPaper", "gauge", "buyBoard", "evidence", "boardLog", "setup2")} if isinstance(darvas, dict) else darvas,
         "setup2": setup2,                                              # 2.9.168 trend leaders list (display only)
+        "newListings": new_listings,                                   # 2.9.169 new-listing box breakouts
         "positions": positions,
         "closedPositions": (_closed_ := closed_positions()),          # 2.9.28
         "exitsVsRule": pead_plus.add_rule_exits(_closed_, items),       # 2.9.112 your exits vs the rule

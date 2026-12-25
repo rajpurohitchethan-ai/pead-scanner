@@ -103,6 +103,7 @@ def zone_view(prices: dict[str, dict]) -> list[dict]:
 
 
 _BOARD: dict = {}         # 2.9.109: today's buy board (live.json "board")
+_NEWLIST: dict = {}       # 2.9.169: new-listing box highs crossed today (live.json "newListings")
 _SETUP2: dict = {}        # 2.9.168: the Setup 2 list on today's prices (live.json "setup2"; display only, no alert)
 _LIVE_PRICES: dict = {}   # 2.9.112: the latest prices, for the swap rule's R
 
@@ -116,6 +117,7 @@ def snapshot(watch: dict[str, str], prices: dict[str, dict], now: datetime, sent
             **({"darvasList": {"date": now.date().isoformat(), "rows": darvas_list}} if darvas_list else {}),   # 2.9.96
             **({"board": _BOARD} if _BOARD.get("date") == now.date().isoformat() else {}),                   # 2.9.109
             **({"setup2": _SETUP2} if _SETUP2.get("date") == now.date().isoformat() else {}),                  # 2.9.168
+            **({"newListings": _NEWLIST} if _NEWLIST.get("date") == now.date().isoformat() else {}),              # 2.9.169
             **({"intraday": _INTRA} if _INTRA.get("picks") or _INTRA.get("error") else {}),                    # 2.9.98
             **({"intradayRecord": _INTRA_REC} if _INTRA_REC else {}),
             **({"watchZones": zone_view(prices)} if tg.load_watchlist() else {}),                              # 2.9.120
@@ -652,6 +654,7 @@ def alerts_for(page: dict, prices: dict[str, dict]) -> list[tuple[str, str, str,
 
 
 MAX_ENTRY_ALERTS = 5          # a day; trade alerts are never capped
+MAX_NEWLIST_ALERTS = 5        # 2.9.169: new-listing box breakouts, their own daily limit
 MAX_DARVAS_ALERTS = 5         # 2.9.91: its own daily limit (2 Dec: 5 PEAD entries by 11:14 used up the shared one and 4 setups were never sent)
 
 
@@ -661,6 +664,7 @@ def send_alerts(found, sent: set[str], topic: str | None) -> list[str]:
     done = []
     entries = sum(1 for k in sent if k.endswith(":entry"))
     darvas = sum(1 for k in sent if k.endswith(":darvas"))
+    newl = sum(1 for k in sent if k.endswith(":newlist"))
     board = sum(1 for k in sent if k.rsplit(":", 1)[-1] in BOARD_KINDS)
     for key, title, body, prio in found:
         if key in sent or not (topic or tg.configured()):
@@ -677,6 +681,10 @@ def send_alerts(found, sent: set[str], topic: str | None) -> list[str]:
             if darvas >= MAX_DARVAS_ALERTS:
                 continue
             darvas += 1
+        if key.endswith(":newlist"):
+            if newl >= MAX_NEWLIST_ALERTS:
+                continue
+            newl += 1
         ok = tg.send(title, body, key)                      # 2.9.74: Telegram with buttons (when configured)
         try:
             if topic:
@@ -852,6 +860,43 @@ def save_intraday() -> None:
     if _INTRA_REC:
         doc["intradayRecord"] = _INTRA_REC
     LIVE_PATH.write_text(json.dumps(doc, separators=(",", ":")) + "\n", encoding="utf-8")
+
+
+NEWLIST_WINDOW = ((9, 15), (15, 30))
+
+
+def newlist_step(now: datetime) -> list[tuple[str, str, str, str]]:
+    """2.9.169: the waiting new-listing buy-stops (page newListings, built on the previous close) whose box high the
+    live high crossed today. One alert a stock a day; a 3%+ gap open is recorded but not alerted (the rule skips it)."""
+    block, today = _PAGE.get("newListings") or {}, now.date().isoformat()
+    rows = [r for r in block.get("rows") or [] if r.get("status") == "waiting" and r.get("liquid")]
+    asof = p.parse_date(block.get("asOf"))
+    if not rows or asof is None or p.trading_sessions_between(asof, now.date()) != 1:
+        return []
+    ohlc = p.upstox_ohlc([(r["symbol"], None) for r in rows], timeout=10)
+    if _NEWLIST.get("date") != today:
+        _NEWLIST.clear()
+        _NEWLIST.update(date=today, asOf=block.get("asOf"), hits={})
+    _NEWLIST["at"] = now.strftime("%H:%M")
+    out = []
+    for r in pp.newlist_live(rows, ohlc):
+        x, sym = r["cross"], r["symbol"]
+        h = _NEWLIST["hits"].setdefault(sym, {"at": now.strftime("%H:%M"), "buy": x["buy"], "stop": x["stop"], "gap": x["gap"], "openPct": x["openPct"]})
+        h["price"] = x["price"]
+        if x["gap"]:
+            continue
+        b = r["box"]
+        checks = []
+        if r.get("marketOk") is False:
+            checks.append("market filter off (NIFTY 500 under its 50 EMA at the last close)")
+        if r.get("surveillance"):
+            checks.append("exchange caution: " + ", ".join((r["surveillance"] or {}).get("tags") or ["yes"]))
+        out.append((f"{sym}:newlist", f"New listing: {sym} crossed its box high {inr(x['buy'])}",
+                    f"{sym} (listed {r.get('listed')}, {r.get('age')} sessions) crossed its {b['days']}-day box "
+                    f"{inr(b['low'])}–{inr(b['high'])}. Buy price {inr(x['buy'])}, stop {inr(x['stop'])} (5%). Now {inr(x['price'])}. "
+                    f"Exit like PEAD. Size like any trade (gauge risk, max 18% of capital)."
+                    + (" RULE CHECK: " + "; ".join(checks) + "." if checks else " Rule check: passes."), "high"))
+    return out
 
 
 SETUP2_SHOW = ((14, 55), (15, 31))
@@ -1041,6 +1086,8 @@ def main() -> int:
             _BOARD.update(prev_live["board"])
         if (prev_live.get("setup2") or {}).get("date") == today:       # 2.9.168
             _SETUP2.update(prev_live["setup2"])
+        if (prev_live.get("newListings") or {}).get("date") == today:  # 2.9.169
+            _NEWLIST.update(prev_live["newListings"])
         prev_intra = prev_live.get("intraday") or {}                 # 2.9.98: a restarted job keeps today's picks
         if prev_intra.get("date") == today:
             _INTRA.update(prev_intra)
@@ -1155,6 +1202,13 @@ def main() -> int:
                     raise
                 except Exception as exc:
                     print(f"Buy board: {type(exc).__name__}: {exc}")
+            if NEWLIST_WINDOW[0] <= (now.hour, now.minute) <= NEWLIST_WINDOW[1]:     # 2.9.169 new-listing buy-stops
+                try:
+                    extra.extend(newlist_step(now))
+                except PermissionError:
+                    raise
+                except Exception as exc:
+                    print(f"New listings: {type(exc).__name__}: {exc}")
             try:                                                                     # 2.9.98
                 extra.extend(intraday_step(now))
                 if io_.done_bars(now) > io_.EXIT_BAR:

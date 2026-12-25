@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.168"
+MODULE_VERSION = "2.9.169"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -6791,3 +6791,92 @@ def setup2_live(block: dict[str, Any], prices: dict[str, Any], ohlc: dict[str, d
                      **(setup2_stop(p_, x["lows"] + [l]) or {})})
     rows.sort(key=lambda r: (r["days"], r.get("riskPct") or 99, r["symbol"]))
     return {"rows": rows, "ranked": len(ms), "checked": checked}
+
+
+# ---------------------------------------------------------------------------
+# 2.9.169 New-listing box breakouts (owner-approved 25 Dec 2026: "Go for it").
+# Backtest research/lab/s8/ipo_box2.py on every NSE mainboard listing 2018-26: a box of 3-20 sessions whose range is
+# at most 15% and whose high is within 5% of the high since listing; buy when the price crosses the box high (buy-stop,
+# fill = the higher of the open and the box high; no buy if it opens 3%+ above); stop 5% under the buy; PEAD exit;
+# market filter (NIFTY 500 above its 50 EMA); Rs 5 Cr a day. Every box in the first 120 sessions.
+# 1,260 trades, +0.55R; added to the live set 33.1% a year / 21% worst fall / 29.9% in 2024-26 (vs 28.2 / 21 / 26.4).
+# The "listing-day high after absorption" entry (ipo_half.py) is the same buy when the box high is the listing-day high.
+# ---------------------------------------------------------------------------
+NEWLIST = {"maxAge": 120, "boxMin": 3, "boxMax": 20, "widthPct": 15.0, "nearHigh": 0.95, "gapPct": 3.0, "stopPct": 5.0,
+           "liqCr": 5.0, "keep": 130, "test": {"trades": 1260, "r": 0.55, "cagr": 33.1, "dd": 21, "rec": 29.9,
+                                                "base": {"cagr": 28.2, "dd": 21, "rec": 26.4}}}
+
+
+def newlist_box(h: list[float], l: list[float], n: int | None = None) -> dict[str, Any] | None:
+    """The box a buy-stop sits on for session n (0 = listing day): the longest run of 3-20 sessions ending at n-1 whose
+    high-low range is at most 15% and whose high is within 5% of the high since listing. Same as the backtest."""
+    n = len(h) if n is None else n
+    if n < NEWLIST["boxMin"] or n > len(h):
+        return None
+    top = max(h[:n])
+    for k in range(min(NEWLIST["boxMax"], n), NEWLIST["boxMin"] - 1, -1):
+        bh, bl = max(h[n - k:n]), min(l[n - k:n])
+        if bl <= 0 or (bh / bl - 1) * 100 > NEWLIST["widthPct"] or bh < top * NEWLIST["nearHigh"]:
+            continue
+        return {"high": _r2(bh), "low": _r2(bl), "days": k, "widthPct": round((bh / bl - 1) * 100, 1)}
+    return None
+
+
+def newlist_cross(o: float, h: float, box: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A session that crossed the box high: the buy price (the higher of the open and the box high) and whether the
+    rule takes it (no buy when the open is 3%+ above the box high)."""
+    if not box or h is None or h <= box["high"]:
+        return None
+    bh = box["high"]
+    gap = o is not None and o > bh * (1 + NEWLIST["gapPct"] / 100)
+    buy = max(o or bh, bh)
+    return {"buy": _r2(buy), "stop": _r2(buy * (1 - NEWLIST["stopPct"] / 100)), "gap": bool(gap), "openPct": round((o / bh - 1) * 100, 1) if o else None}
+
+
+def newlist_row(sym: str, dates: list[str], o: list[float], h: list[float], l: list[float], c: list[float], v: list[float],
+                market_ok: bool | None, issue: float | None = None) -> dict[str, Any] | None:
+    """One listing after the latest close: its box and tomorrow's buy-stop, or today's crossing."""
+    n = len(c)
+    if n < 1 or not all(x is not None and x > 0 for x in (h[0], l[0], c[-1])):
+        return None
+    k = min(20, n)
+    to = sum((c[i] or 0) * (v[i] or 0) for i in range(n - k, n)) / k / 1e7
+    hi = max(h)
+    row = {"symbol": sym, "listed": dates[0], "age": n, "asOf": dates[-1], "close": _r2(c[-1]), "prevClose": _r2(c[-2]) if n > 1 else None,
+           "listHigh": _r2(h[0]), "listLow": _r2(l[0]), "listClose": _r2(c[0]), "issue": _r2(issue) if issue else None,
+           "high": _r2(hi), "offHighPct": round((c[-1] / hi - 1) * 100, 1), "to20": round(to, 1), "liquid": to >= NEWLIST["liqCr"],
+           "marketOk": market_ok, "absorbed": n >= 3 and max(c[1:]) <= h[0]}
+    today = newlist_cross(o[-1], h[-1], newlist_box(h, l, n - 1)) if n - 1 <= NEWLIST["maxAge"] else None
+    if today:
+        row["today"] = {**today, "box": newlist_box(h, l, n - 1)}
+    box = newlist_box(h, l, n) if n <= NEWLIST["maxAge"] else None
+    if box:
+        row["box"] = box
+        row["buy"] = box["high"]
+        row["stop"] = _r2(box["high"] * (1 - NEWLIST["stopPct"] / 100))
+        row["toBuyPct"] = round((box["high"] / c[-1] - 1) * 100, 1)
+        row["kind"] = "listing-high" if abs(box["high"] - h[0]) < 1e-6 and row["absorbed"] else "box"
+    row["status"] = ("old" if n > NEWLIST["maxAge"] else "today" if today and not today["gap"] else "waiting" if box else "nobox")
+    return row
+
+
+def newlist_view(rows: list[dict[str, Any]], as_of: str | None, market: dict[str, Any] | None, note: str | None = None) -> dict[str, Any]:
+    """The page block: buys crossed at today's close first, then the waiting buy-stops (nearest first), then the rest."""
+    order = {"today": 0, "waiting": 1, "nobox": 2, "old": 3}
+    rows = sorted([r for r in rows if r], key=lambda r: (order.get(r["status"], 9), r.get("toBuyPct") if r.get("toBuyPct") is not None else 99, r["symbol"]))
+    return {"asOf": as_of, "rows": rows, "market": market, "note": note,
+            "rules": {k: NEWLIST[k] for k in ("maxAge", "boxMin", "boxMax", "widthPct", "nearHigh", "gapPct", "stopPct", "liqCr")},
+            "test": NEWLIST["test"]}
+
+
+def newlist_live(rows: list[dict[str, Any]], ohlc: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """During the session: waiting buy-stops whose box high the live high has crossed (rule-taken or a 3%+ gap)."""
+    out = []
+    for r in rows or []:
+        if r.get("status") != "waiting" or not r.get("box"):
+            continue
+        q = ohlc.get(r["symbol"]) or {}
+        x = newlist_cross(q.get("open"), q.get("high"), r["box"])
+        if x:
+            out.append({**r, "cross": {**x, "price": _r2(q.get("price"))}})
+    return out
