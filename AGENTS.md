@@ -1253,6 +1253,10 @@ Every tab checked at phone width against the 18 Dec close.
     - Small targets on boxes (+6/+8/+10%): +0.6 to +2.0% a trade, much weaker than PEAD exit; volume 1.5x filter and first-box-only did not help the account.
     - Caveats: liquidity / market checks use the breakout day's close (slight look-ahead for an intraday buy); entry-day reversals exit next close.
     - February candidate (with the listing-high setup): a "new-listing box breakout" scanner. Needs owner approval.
+  - TWO-STEP ENTRY (owner's Oravel / Lalbaba / Encube charts, 25 Dec; research/lab/s8/ipo_half.py): after 2+ quiet "absorption" sessions under the listing-day high, half at the cross of the previous day's high (lower line), half at the cross of the listing-day high (upper line); stop = absorption low (or 5%); first 30 sessions. 175 setups; the listing high broke in only 44%.
+    - PEAD exit: two halves +2.6% a trade (42% won); all at the lower line +2.0%; all at the listing-high cross (after absorption) +7.1% a trade, 62% won, 2024-26 +8.6% (77 trades); with a 5% stop +10.0%, 66% won, 2024-26 +14.0% (87 trades).
+    - Small targets (+5/+8/+10%): +0.2 to +1.9% a trade. Account adds: +0.5 to +2.2% a year (about 9 setups a year); best "listing-high cross after absorption, 5% stop, darvas exit" 30.4% / 22% / 29.2%. The box-breakout scanner adds more (33.1% / 21% / 29.9%).
+    - Verdict: the lower-line half is the weak part (most never reach the listing high); the listing-high cross after absorption is the strong entry.
 
 ## 2.9.168 — Setup 2 tab: the trend leaders list (owner, 25 Dec 2026: "can't we add things what we need in our webpage?"); display only, no trading rule changed
 - **What**: Stocks → Setup 2 does the evening routine of the owner's ScreeningMantis "Setup 2" from the scanner's own prices. No signal, buy list, alert, position count or size reads it (tests/test_setup2.py WiringTests; a full run before / after on the same store differed only by the new `setup2` block).
