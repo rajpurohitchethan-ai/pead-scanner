@@ -1226,3 +1226,8 @@ Every tab checked at phone width against the 18 Dec close.
 
 ## 2.9.167 — evening check, 22 Dec 2026 (wording only; no trading rule changed)
 - position_view: a close below the stop before +1R said "the plan says sell ." (CMLL, off-rule, closed 545.90 under its emergency stop 547.24 on 22 Dec). Now "sell the whole position." Test: PositionTrackerTests.test_stop_exit_note_names_what_to_sell.
+
+## February review items added 25 Dec 2026 (owner shared four recordings of a trader's videos) — research only, nothing changed before February
+- Weekly box breakouts near the all-time high, for less screen time (bought on a weekly close above the box, stop at the box low / breakout candle low). Daily box breakouts lost money in 2024-26; the weekly version is untested.
+- Adding to winners (pyramiding: a second buy once a trade is up 1R and makes a follow-through day, stop for both raised to the first entry). Untested; the current rules buy once.
+- Already covered by tests (no new work): plain 52-week-high / box / long-base breakouts (negative or no gain 2024-26); waiting 2-8 days to "confirm" a breakout (confirmation entry +0.29R vs close +0.44R); market filter (the gauge); stop on the breakout candle (current stops); partial selling into strength (current exits). "Keep a core quantity forever for dividends" is not part of the system: log any such shares as a separate long-term holding.
