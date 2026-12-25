@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "year = one year of 5-minute history, today = today's candles so far, daily = daily candles since 2018, dailyfix = the daily run's empty symbols by trading symbol, dailyall = daily candles for every other NSE mainboard stock, results = BSE result announcements since Dec 2017"
+        description: "year = one year of 5-minute history, today = today's candles so far, daily = daily candles since 2018, dailyfix = the daily run's empty symbols by trading symbol, dailyall = daily candles for every other NSE mainboard stock, dailyidx = NSE index daily candles (NIFTY IPO ...), results = BSE result announcements since Dec 2017"
         default: year
 permissions:
   contents: write
@@ -40,7 +40,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd "$RUNNER_TEMP/candles" || exit 0
-          B=research-intraday; [ "${{ inputs.mode }}" = "today" ] && B=research-today; [ "${{ inputs.mode }}" = "daily" ] && B=research-daily; [ "${{ inputs.mode }}" = "dailyfix" ] && B=research-daily2; [ "${{ inputs.mode }}" = "dailyall" ] && B=research-daily3; [ "${{ inputs.mode }}" = "results" ] && B=research-results
+          B=research-intraday; [ "${{ inputs.mode }}" = "today" ] && B=research-today; [ "${{ inputs.mode }}" = "daily" ] && B=research-daily; [ "${{ inputs.mode }}" = "dailyfix" ] && B=research-daily2; [ "${{ inputs.mode }}" = "dailyall" ] && B=research-daily3; [ "${{ inputs.mode }}" = "dailyidx" ] && B=research-index; [ "${{ inputs.mode }}" = "results" ] && B=research-results
           git init -q -b "$B"
           git config user.name "research bot"
           git config user.email "actions@users.noreply.github.com"
