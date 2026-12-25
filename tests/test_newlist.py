@@ -129,10 +129,12 @@ class EngineTests(unittest.TestCase):
             path.write_text(json.dumps({"seed": ["NEWCO"]}))
             hist = [(ds[i], o[i], h[i], l[i], c[i], v[i]) for i in range(len(c))]
             calls = []
+            ipo_bars = [(f"2026-{1 + i // 28:02d}-{1 + i % 28:02d}", 0, 0, 0, 1000.0 + i, 0) for i in range(60)]
             def daily(key, frm, to, token, timeout=20):
                 calls.append(key)
-                return hist
+                return ipo_bars if key == v2.NEWLIST_IPO_KEY else hist
             with mock.patch.object(v2, "EOD_DIR", eod), mock.patch.object(v2, "NEWLIST_PATH", path), \
+                    mock.patch.object(v2, "NEWLIST_IPO_PATH", Path(td) / "index_ipo.json"), \
                     mock.patch.object(v2, "_EOD_CACHE", {}), mock.patch.object(v2, "upstox_token", return_value="t"), \
                     mock.patch.object(v2, "upstox_daily", side_effect=daily), mock.patch.object(v2.time, "sleep"), \
                     mock.patch.object(v2, "load_holidays", return_value=set()), \
@@ -141,6 +143,7 @@ class EngineTests(unittest.TestCase):
                     mock.patch.object(v2, "surveillance_for", return_value=None):
                 view = v2.new_listings_scan()
                 self.assertEqual([r["symbol"] for r in view["rows"]], ["NEWCO"])
+                self.assertTrue(view["market"]["ipo"]["ok"])                 # rising NIFTY IPO: above its 50-day
                 self.assertEqual(view["rows"][0]["status"], "waiting")
                 n = len(calls)
                 v2.new_listings_scan()
@@ -148,6 +151,28 @@ class EngineTests(unittest.TestCase):
             st = json.loads(path.read_text())
             self.assertIn("NEWCO", st["rows"])
             self.assertEqual(st["seed"], [])
+
+
+class IpoIndexFilterTests(unittest.TestCase):
+    """2.9.171: new-listing buys also need NIFTY IPO above its 50-day EMA (owner-approved 25 Dec 2026)."""
+    def test_state(self):
+        ds = [f"2026-{1 + i // 28:02d}-{1 + i % 28:02d}" for i in range(80)]
+        up = pp.newlist_ipo_state(ds, [1000.0 + i for i in range(80)], ds[-1])
+        self.assertTrue(up["ok"])
+        down = pp.newlist_ipo_state(ds, [1000.0 + i for i in range(70)] + [900.0] * 10, ds[-1])
+        self.assertFalse(down["ok"])
+        self.assertIsNone(pp.newlist_ipo_state(ds[:30], [1000.0] * 30, ds[29]))   # under 50 closes
+        self.assertEqual(pp.newlist_ipo_state(ds, [1000.0 + i for i in range(80)], ds[60])["asOf"], ds[60])
+
+    def test_combined(self):
+        self.assertFalse(pp.newlist_market_ok(True, {"ok": False}))
+        self.assertFalse(pp.newlist_market_ok(False, {"ok": True}))
+        self.assertTrue(pp.newlist_market_ok(True, {"ok": True}))
+        self.assertTrue(pp.newlist_market_ok(True, None))                   # no index data: NIFTY 500 alone
+        self.assertIsNone(pp.newlist_market_ok(None, None))
+
+    def test_page_shows_both(self):
+        self.assertIn("NIFTY IPO ${ip.ok ? 'above' : 'below'} its 50-day", JS)
 
 
 class LiveTests(unittest.TestCase):

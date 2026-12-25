@@ -1285,3 +1285,8 @@ Research 25 Dec 2026 (owner: "he looks at the parent index, like NIFTY IPO") - N
 - Inside the current rule (NIFTY 500 > 50 EMA) in that window: buys with NIFTY IPO above its 50-day EMA 335 trades +0.59R (38% won); below it 87 trades -0.50R (26% won). Below the 20-day EMA: -0.02R. 10 EMA under 20 EMA: -0.26R.
 - Account (filter applied from Mar 2025, current rule before): + NIFTY IPO > 50-day EMA 34.6% / 19% worst fall / 32.1% in 2024-26; + 10 EMA > 20 EMA 35.5% / 20% / 31.7%; current rule 33.1% / 21% / 29.9%. A 2.5%-drop-in-3-days filter and the 20-day EMA did worse.
 - Proposed (NOT applied; owner to approve): new-listing buys only when NIFTY IPO closed above its 50-day EMA. Evidence is under two years.
+
+2.9.171 (OWNER-APPROVED RULE CHANGE, 25 Dec 2026: "Go for it") - NIFTY IPO filter for new-listing buys
+- New-listing box breakouts now need NIFTY IPO above its 50-day EMA as well as NIFTY 500 above its 50 EMA (pead_plus.newlist_ipo_state / newlist_market_ok, NEWLIST_IPO_EMA = 50). Evidence: research 25 Dec above (Mar 2025 - Dec 2026 only; buys under it -0.50R a trade, account 34.6% / 19% / 32.1% vs 33.1% / 21% / 29.9%).
+- new_listings_scan fetches NSE_INDEX|Nifty IPO daily from Upstox once per end-of-day file into master/index_ipo.json (kept on failure); newListings.market = {ok, nifty500, ipo {asOf, close, ema50, ok}}; rows' marketOk is the combined flag. Without index data the NIFTY 500 filter alone applies (page says "no data yet"). NEWLIST_REV 2.9.171 recomputes once.
+- Page header shows both filters with ✓ / ✗; the phone alert's rule check names which filter is off. Tests: IpoIndexFilterTests.

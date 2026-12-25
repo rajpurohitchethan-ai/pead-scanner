@@ -888,7 +888,10 @@ def newlist_step(now: datetime) -> list[tuple[str, str, str, str]]:
         b = r["box"]
         checks = []
         if r.get("marketOk") is False:
-            checks.append("market filter off (NIFTY 500 under its 50 EMA at the last close)")
+            m = block.get("market") or {}
+            checks.append("market filter off at the last close (" + " and ".join(
+                [x for x in ("NIFTY 500 under its 50 EMA" if m.get("nifty500") is False else "",
+                             "NIFTY IPO under its 50-day" if (m.get("ipo") or {}).get("ok") is False else "") if x] or ["market"]) + ")")
         if r.get("surveillance"):
             checks.append("exchange caution: " + ", ".join((r["surveillance"] or {}).get("tags") or ["yes"]))
         out.append((f"{sym}:newlist", f"New listing: {sym} crossed its box high {inr(x['buy'])}",

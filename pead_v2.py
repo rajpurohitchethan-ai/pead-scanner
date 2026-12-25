@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.170"
+ENGINE_VERSION = "2.9.171"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -9359,7 +9359,9 @@ def setup2_checks(store: "EventStore", block: Any, today: date) -> dict[str, Any
 # sessions, and not be an ETF / fund). Bars: Upstox daily history from the listing, with the end-of-day files on top.
 # ---------------------------------------------------------------------------
 NEWLIST_PATH = MASTER_DIR / "new_listings.json"
-NEWLIST_REV = "2.9.169"
+NEWLIST_REV = "2.9.171"
+NEWLIST_IPO_PATH = MASTER_DIR / "index_ipo.json"
+NEWLIST_IPO_KEY = "NSE_INDEX|Nifty IPO"
 UPSTOX_HIST_URL = "https://api.upstox.com/v3/historical-candle/{key}/days/1/{to}/{frm}"
 _NEWLIST_FUND = re.compile(r"\b(ETF|FUND|BEES|INDEX|NIFTY|SENSEX|GOLD|SILVER|LIQUID|MUTUAL)\b|ETF$|BEES$", re.I)
 
@@ -9459,7 +9461,21 @@ def new_listings_scan(now: datetime | None = None) -> dict[str, Any] | None:
             del reg[sym]
     idx = load_index_cache()
     mk = pead_plus.market_ok_by_date([str(x)[:10] for x in idx.get("dates") or []], idx.get("closes") or [])
-    m_ok = mk.get(latest.isoformat())
+    m500 = mk.get(latest.isoformat())
+    ipo_hist = (_eod_read(NEWLIST_IPO_PATH) or {}) if NEWLIST_IPO_PATH.exists() else {}
+    if token and ipo_hist.get("fetchedFor") != latest.isoformat():             # 2.9.171 NIFTY IPO, once per file
+        try:
+            bars = upstox_daily(NEWLIST_IPO_KEY, date(2024, 12, 1), latest, token)
+            calls += 1
+            if len(bars) >= pead_plus.NEWLIST_IPO_EMA:
+                ipo_hist = {"fetchedFor": latest.isoformat(), "dates": [b[0] for b in bars], "closes": [b[4] for b in bars]}
+                json_dump_atomic(NEWLIST_IPO_PATH, ipo_hist)
+        except PermissionError:
+            token = None
+        except Exception as exc:
+            print(f"New listings: NIFTY IPO history failed ({type(exc).__name__}); kept the stored one")
+    ipo = pead_plus.newlist_ipo_state(ipo_hist.get("dates") or [], ipo_hist.get("closes") or [], latest.isoformat())
+    m_ok = pead_plus.newlist_market_ok(m500, ipo)
     rows = []
     for sym, r in reg.items():
         listed = parse_date(r["listed"])
@@ -9487,7 +9503,7 @@ def new_listings_scan(now: datetime | None = None) -> dict[str, Any] | None:
             row["name"] = r.get("name")
             row["surveillance"] = surveillance_for(sym)
             rows.append(row)
-    market = {"ok": m_ok, "asOf": latest.isoformat()}
+    market = {"ok": m_ok, "asOf": latest.isoformat(), "nifty500": m500, "ipo": ipo}
     note = None if token else "No Upstox token on this run: only listings inside the stored end-of-day files are shown."
     view = pead_plus.newlist_view(rows, latest.isoformat(), market, note)
     view["provisional"] = prov

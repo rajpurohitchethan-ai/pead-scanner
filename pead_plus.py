@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.170"
+MODULE_VERSION = "2.9.171"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -6880,3 +6880,26 @@ def newlist_live(rows: list[dict[str, Any]], ohlc: dict[str, dict[str, Any]]) ->
         if x:
             out.append({**r, "cross": {**x, "price": _r2(q.get("price"))}})
     return out
+
+
+# 2.9.171 (owner-approved 25 Dec 2026: "Go for it"): new-listing buys also need NIFTY IPO above its 50-day EMA.
+# research/lab/s8/ipo_index_filter.py (Mar 2025 - Dec 2026; Upstox has the index from Dec 2024): buys with NIFTY IPO under its
+# 50-day EMA -0.50R a trade (87), above +0.59R (335); account 34.6% / 19% / 32.1% vs 33.1% / 21% / 29.9%.
+NEWLIST_IPO_EMA = 50
+
+
+def newlist_ipo_state(dates: list[str], closes: list[float], as_of: str) -> dict[str, Any] | None:
+    """NIFTY IPO at the last close on or before as_of: close, 50-day EMA, ok (close above it). None without 50 closes."""
+    pairs = [(d, c) for d, c in zip(dates, closes) if d <= as_of and c]
+    if len(pairs) < NEWLIST_IPO_EMA:
+        return None
+    e = _ema_series([c for _, c in pairs], NEWLIST_IPO_EMA)[-1]
+    d, c = pairs[-1]
+    return {"asOf": d, "close": _r2(c), "ema50": _r2(e), "ok": c > e}
+
+
+def newlist_market_ok(nifty500_ok: bool | None, ipo: dict[str, Any] | None) -> bool | None:
+    """Both filters: False when either is off; True when NIFTY 500 is on and NIFTY IPO is on (or unknown); else None."""
+    if nifty500_ok is False or (ipo and ipo.get("ok") is False):
+        return False
+    return True if nifty500_ok else None
