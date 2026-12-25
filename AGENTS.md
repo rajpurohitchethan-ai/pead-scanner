@@ -1279,3 +1279,9 @@ Every tab checked at phone width against the 18 Dec close.
 
 2.9.170 (owner, 25 Dec 2026: "unable to understand, very messy") - New listings tab as one table
 - Page only. The tab is now: a 3-line header (market state, how to place the order), the table "Buy orders for the next session" (Stock, Buy above, Stop, Away, Shares; tap a row for name, listing date, box, checks), live crosses as the same table, and folds for "Crossed on <date>: don't chase", too thin, no box, older. The big cards are gone. Prices of Rs 1,000+ show without paise. No rule changed.
+
+Research 25 Dec 2026 (owner: "he looks at the parent index, like NIFTY IPO") - NIFTY IPO filter on new-listing box breakouts (research/lab/s8/ipo_index_filter.py)
+- NIFTY IPO = the last 100 mainboard IPOs, free-float weighted, 10% cap (NSE Indices, launched Jul 2024, base 2 Jan 2017). Upstox (NSE_INDEX|Nifty IPO) has history only from 17 Dec 2024 (research-index branch, intraday_data.yml mode dailyidx), so the filter is tested Mar 2025 - Dec 2026 only (after 50 sessions for the average).
+- Inside the current rule (NIFTY 500 > 50 EMA) in that window: buys with NIFTY IPO above its 50-day EMA 335 trades +0.59R (38% won); below it 87 trades -0.50R (26% won). Below the 20-day EMA: -0.02R. 10 EMA under 20 EMA: -0.26R.
+- Account (filter applied from Mar 2025, current rule before): + NIFTY IPO > 50-day EMA 34.6% / 19% worst fall / 32.1% in 2024-26; + 10 EMA > 20 EMA 35.5% / 20% / 31.7%; current rule 33.1% / 21% / 29.9%. A 2.5%-drop-in-3-days filter and the 20-day EMA did worse.
+- Proposed (NOT applied; owner to approve): new-listing buys only when NIFTY IPO closed above its 50-day EMA. Evidence is under two years.
