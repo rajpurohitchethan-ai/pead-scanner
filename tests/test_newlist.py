@@ -183,6 +183,8 @@ class PageTests(unittest.TestCase):
         self.assertIn("function viewNewlist()", JS)
         self.assertIn("(S.tab === 'newlist' && lv.newListings)", JS)
         self.assertIn("tile('New listings'", JS)
+        self.assertIn("Buy orders for the next session", JS)      # 2.9.170 table layout
+        self.assertNotIn("nlBuyCard", JS)
 
     def test_engine_publishes_block(self):
         src = (ROOT / "pead_v2.py").read_text(encoding="utf-8")

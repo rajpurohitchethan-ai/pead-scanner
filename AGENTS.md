@@ -1276,3 +1276,6 @@ Every tab checked at phone width against the 18 Dec close.
 - **Live** (live_prices.newlist_step, 09:15-15:30): waiting liquid rows of the previous session's list; Upstox OHLC each round; a crossed box high = phone alert "New listing: SYM crossed its box high" (key SYM:newlist, own limit MAX_NEWLIST_ALERTS 5 a day) with buy price, stop and rule check (market filter, exchange caution); a 3%+ gap open is recorded in live.json newListings.hits but not alerted.
 - Not tested / not done: hourly exits (no intraday history), SME listings, issue-price / listing-gain filters. A missed buy is not chased: the page says wait for the next box.
 - Tests: tests/test_newlist.py.
+
+2.9.170 (owner, 25 Dec 2026: "unable to understand, very messy") - New listings tab as one table
+- Page only. The tab is now: a 3-line header (market state, how to place the order), the table "Buy orders for the next session" (Stock, Buy above, Stop, Away, Shares; tap a row for name, listing date, box, checks), live crosses as the same table, and folds for "Crossed on <date>: don't chase", too thin, no box, older. The big cards are gone. Prices of Rs 1,000+ show without paise. No rule changed.
