@@ -10,7 +10,7 @@ import requests
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "out"
 MODE = sys.argv[2] if len(sys.argv) > 2 else "year"      # "today": today's 5-minute candles so far; "daily": 2018- daily
-DAILY = MODE in ("daily", "dailyfix")                    # "dailyfix": the daily run's empty symbols, keyed by trading symbol
+DAILY = MODE in ("daily", "dailyfix", "dailyall")                    # "dailyfix": the daily run's empty symbols, keyed by trading symbol
 START, END = date(2025, 11, 1), date(2026, 12, 2)
 GAP = float(os.getenv("GAP_SEC", "0.3" if MODE == "today" else "1.0" if DAILY else "1.15"))
 DAILY_FROM = date(2018, 1, 1)
@@ -45,6 +45,18 @@ if MODE == "dailyfix":
     miss = json.load(open(os.path.join(os.path.dirname(__file__), "daily_missing.json")))
     keys = {s: by_sym[s] for s in miss if by_sym.get(s)}
     print("not in the instrument list:", [s for s in miss if not by_sym.get(s)], flush=True)
+if MODE == "dailyall":
+    # 25 Dec: every NSE mainboard stock (series EQ / BE) NOT in the first daily run, so the IPO study also has the
+    # listings that later fell below Rs 1,000 Cr (survivor bias check). Research only.
+    have = set(json.load(open(os.path.join(os.path.dirname(__file__), "daily_universe.json"))))
+    have |= set(json.load(open(os.path.join(os.path.dirname(__file__), "daily_missing.json"))))
+    keys = {}
+    for r in rows:
+        if r.get("segment") == "NSE_EQ" and r.get("instrument_type") in ("EQ", "BE") and r.get("trading_symbol"):
+            s_ = r["trading_symbol"]
+            if s_ not in have and s_ not in keys:
+                keys[s_] = r.get("instrument_key")
+    keys = dict(sorted(keys.items()))
 print(f"F&O stocks {len(under)}; fetching {len(keys)} symbols, {START} to {END}", flush=True)
 json.dump({s: {"key": k, "name": eq_names.get(k)} for s, k in keys.items()}, open(f"{OUT}/universe.json", "w"), indent=0)
 
