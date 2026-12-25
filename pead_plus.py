@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.167"
+MODULE_VERSION = "2.9.168"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -6527,3 +6527,267 @@ def near_miss_view(log: dict[str, Any], store: dict[str, Any] | None = None, rec
         rec.append({**r, "label": REVIEW_KINDS.get(r["setup"], r["setup"]), "after": f.get("n") or {}})
     return {"since": (log or {}).get("since"), "logged": len(rows), "bySetup": by_setup, "byRule": by_rule, "recent": rec,
             "bands": {"DARVAS_PB": NEAR_DV_PB, "DARVAS_4": NEAR_DV4, "PEG": NEAR_PEG, "PEAD": NEAR_PEAD}}
+
+
+# ---------------------------------------------------------------------------
+# 2.9.168 Setup 2 (owner, 25 Dec 2026: "can't we add things what we need in our webpage?"): the trend leaders list from
+# the 25 Dec backtest, for information only. No PEAD / Darvas signal, buy list, alert, position count or size reads it.
+# Same definitions as that backtest: price > 10 > 20 > 50 > 200 EMA; RS leader (rank over 80 now and 5 sessions ago, and
+# higher 5 than 15 sessions ago; rank of the 3 / 20 EMA gap of stock / NIFTY 500 among all scanned stocks); Stage 2 at 7 of
+# 7; bought on the first day all three hold. "RS" here is short-term momentum, not the page's RS rating.
+# ---------------------------------------------------------------------------
+SETUP2 = {"minBars": 252, "rs": 80.0, "stage": 7, "indPct": 60.0, "liqCr": 5.0, "minPrice": 20.0, "minRisk": 3.0, "maxRisk": 10.0,
+          "gap": 10, "lowDays": 5, "atrN": 14, "atrX": 3.0, "capPct": 18.0, "resultDays": 5, "keep": 90, "since": "2026-12-01"}
+
+
+def _s2_shift(x: list[Any], k: int, i: int) -> Any:
+    return x[i - k] if i - k >= 0 else None
+
+
+def setup2_series(dates: list[str], o: list[Any], h: list[Any], l: list[Any], c: list[Any], v: list[Any],
+                  index: dict[str, float]) -> dict[str, Any] | None:
+    """One stock's Setup 2 columns for its last SETUP2["keep"] sessions, each value using only data up to that close.
+    None when a price is missing or the history is under 50 sessions."""
+    n = len(c)
+    if n < 50 or any(x is None or not x > 0 for col in (h, l, c) for x in col):
+        return None
+    e10, e20, e50, e200 = (_ema_series(c, k) for k in (10, 20, 50, 200))
+    cs = [0.0]
+    for x in c:
+        cs.append(cs[-1] + x)
+    s150 = [None if i < 149 else (cs[i + 1] - cs[i - 149]) / 150 for i in range(n)]
+    ratio, last = [], None                                # stock / NIFTY 500; a session the index lacks carries the last value
+    for d, x in zip(dates, c):
+        ix = index.get(d)
+        last = x / ix if ix else last
+        ratio.append(last)
+    first = next((x for x in ratio if x is not None), None)
+    if first is None:
+        return None
+    ratio = [first if x is None else x for x in ratio]
+    r3, r20 = _ema_series(ratio, 3), _ema_series(ratio, 20)
+    rsm = [(a / b - 1) * 100 for a, b in zip(r3, r20)]
+    tr = [h[0] - l[0]] + [max(h[i], c[i - 1]) - min(l[i], c[i - 1]) for i in range(1, n)]
+    atr = _ema_series(tr, SETUP2["atrN"])
+    to = [x * (y or 0) for x, y in zip(c, v)]
+    start = max(0, n - SETUP2["keep"])
+    aligned, stage, parts, wk_state = [], [], [], None
+    done, cnt, ph, pl, wh, wl, wk = None, 0, None, None, None, None, None   # weekly bars built day by day
+    a = 2 / 51
+    for i in range(n):
+        w = date.fromisoformat(dates[i]).isocalendar()[:2]
+        if w != wk:
+            if i:
+                done = c[i - 1] if done is None else a * c[i - 1] + (1 - a) * done
+                cnt, ph, pl = cnt + 1, wh, wl
+            wk, wh, wl = w, h[i], l[i]
+        else:
+            wh, wl = max(wh, h[i]), min(wl, l[i])
+        if i < start:
+            continue
+        old = i >= 200
+        w50 = a * c[i] + (1 - a) * done if done is not None and cnt >= 30 else None
+        s10, e2 = _s2_shift(s150, 10, i), _s2_shift(e200, 10, i)
+        p = [s150[i] is not None and c[i] > s150[i], s10 is not None and s150[i] > s10, e50[i] > e200[i],
+             e2 is not None and e200[i] > e2, rsm[i] > 0, w50 is not None and c[i] > w50,
+             ph is not None and wh > ph and wl > pl]
+        parts.append(p if old else [False] * 7)
+        stage.append(sum(p) if old else 0)
+        aligned.append(old and c[i] > e10[i] > e20[i] > e50[i] > e200[i])
+    k = slice(start, n)
+    to20 = [None if i < 19 else sum(to[i - 19:i + 1]) / 20 / 1e7 for i in range(start, n)]
+    return {"start": start, "n": n, "dates": dates[k], "o": o[k], "h": h[k], "l": l[k], "c": c[k], "aligned": aligned, "stage": stage,
+            "parts": parts, "rsm": rsm[k], "to20": to20, "atr": atr[k],
+            "live": {"e": [e10[-1], e20[-1], e50[-1], e200[-1]], "e200b": e200[-10] if n >= 10 else None,
+                     "sum149": cs[n] - cs[n - 149] if n >= 149 else None, "s150b": s150[-10] if n >= 10 else None,
+                     "r": [r3[-1], r20[-1]], "wDone": done, "wN": cnt, "wk": list(wk), "w": [wh, wl], "wPrev": [ph, pl]}}
+
+
+def setup2_circuit(c: float, h: float, prev: float | None) -> bool:
+    """Closed at an upper circuit: the close is the high, on a gain that is a 5 / 10 / 20% band."""
+    if not prev or c < h * 0.9995:
+        return False
+    g = c / prev - 1
+    return 0.0485 <= g <= 0.0502 or 0.0975 <= g <= 0.1002 or g >= 0.1945
+
+
+def setup2_stop(price: float, lows: list[float]) -> dict[str, Any] | None:
+    """Stop = the lowest low of the last 5 sessions, moved to 3% under the price when closer. {stop, low5, riskPct, r}."""
+    if not price or not lows:
+        return None
+    lo = min(lows)
+    st = min(lo, price * (1 - SETUP2["minRisk"] / 100))
+    return {"stop": _r2(st), "low5": _r2(lo), "riskPct": _r2((price - st) / price * 100), "r": _r2(price - st), "under": price <= lo}
+
+
+def setup2_ranks(series: dict[str, dict[str, Any]]) -> None:
+    """Adds "rk" (RS rank 0-100 a session, over every stock with that session) to each stock's series."""
+    by: dict[str, list[tuple[float, str]]] = {}
+    for s, x in series.items():
+        for d, m in zip(x["dates"], x["rsm"]):
+            by.setdefault(d, []).append((m, s))
+    rk: dict[str, dict[str, float]] = {}
+    for d, lst in by.items():
+        if len(lst) > 100:
+            lst.sort()
+            rk[d] = {s: 100.0 * i / (len(lst) - 1) for i, (_, s) in enumerate(lst)}
+    for s, x in series.items():
+        x["rk"] = [(rk.get(d) or {}).get(s) for d in x["dates"]]
+
+
+def setup2_leader(now: Any, b5: Any, b15: Any) -> bool:
+    return None not in (now, b5, b15) and now > SETUP2["rs"] and b5 > SETUP2["rs"] and b5 > b15
+
+
+def setup2_on(x: dict[str, Any], i: int) -> bool:
+    """All three filters hold at local session i (252+ sessions of history)."""
+    return bool(x["start"] + i >= SETUP2["minBars"] and x["aligned"][i] and x["stage"][i] >= SETUP2["stage"]
+                and setup2_leader(x["rk"][i], _s2_shift(x["rk"], 5, i), _s2_shift(x["rk"], 15, i)))
+
+
+def setup2_signal_ok(x: dict[str, Any], i: int) -> bool:
+    """The backtest's own buy conditions at session i other than the industry rank: turnover and price the session before,
+    no upper circuit, stop within 10%."""
+    if i < 1 or i + 1 < SETUP2["lowDays"]:
+        return False
+    st = setup2_stop(x["c"][i], x["l"][i - SETUP2["lowDays"] + 1:i + 1])
+    return bool((x["to20"][i - 1] or 0) >= SETUP2["liqCr"] and x["c"][i - 1] >= SETUP2["minPrice"]
+                and not setup2_circuit(x["c"][i], x["h"][i], x["c"][i - 1]) and st and not st["under"] and st["riskPct"] <= SETUP2["maxRisk"])
+
+
+def setup2_history(x: dict[str, Any], upto: int | None = None) -> dict[str, Any]:
+    """On the list at the last session? joined = first session of the current run, days = sessions on it (1 = new), and
+    lastBuy = sessions since the stock's last signal the backtest would have bought before this run (None = none in 30).
+    The industry rank on past days is not stored, so lastBuy can name a signal whose industry was weak."""
+    m = len(x["c"]) if upto is None else upto
+    on = [setup2_on(x, i) for i in range(m)]
+    if not on or not on[-1]:
+        return {"on": False}
+    j = m - 1
+    while j > 0 and on[j - 1]:
+        j -= 1
+    last = None
+    for i in range(1, m):
+        if on[i] and not on[i - 1] and (last is None or i - last >= SETUP2["gap"]) and setup2_signal_ok(x, i) and i < j:
+            last = i
+    return {"on": True, "joined": x["dates"][j], "days": m - j, "atLeast": j <= 15 or x["start"] + j <= SETUP2["minBars"], "lastBuy": None if last is None or j - last > 30 else j - last}
+
+
+def setup2_extremes(dates: list[str], c: list[float], since: str) -> dict[str, list[Any]]:
+    """For the exit line on the page: closes that no later close beat (hi) or undercut (lo), oldest first, from the date
+    given. The highest close since a buy is then the first hi point on or after that date."""
+    out: dict[str, list[Any]] = {"hi": [], "lo": []}
+    top = bot = None
+    for d, x in zip(reversed(dates), reversed(c)):
+        if d < since:
+            break
+        if top is None or x > top:
+            top = x
+            out["hi"].append([d, _r2(x)])
+        if bot is None or x < bot:
+            bot = x
+            out["lo"].append([d, _r2(x)])
+    return {"hi": out["hi"][::-1], "lo": out["lo"][::-1]}
+
+
+def _g7(x: Any) -> float | None:
+    return None if x is None else float(f"{x:.7g}")
+
+
+def setup2_info(sym: str, info: dict[str, Any], ind_pct: dict[str, float]) -> dict[str, Any]:
+    ind = str(info.get("industry") or "")
+    pc, n = ind_pct.get(ind), len(ind_pct)
+    return {"symbol": sym, "name": info.get("name"), "sector": info.get("sector"), "industry": ind or None,
+            "indRank": None if pc is None else n - round(pc * (n - 1) / 100), "indOk": pc is not None and pc >= SETUP2["indPct"]}
+
+
+def setup2_view(series: dict[str, dict[str, Any]], info: dict[str, dict[str, Any]], ind_pct: dict[str, float],
+                as_of: str, provisional: bool) -> dict[str, Any]:
+    """The published block. rows = every stock on the list at the last close with the value behind each check; exit = the
+    ATR and the closes the exit line needs, for liquid stocks; live = what setup2_live needs to redo the list from
+    today's prices: rs {symbol: the two EMAs of its ratio} and cand = stocks whose RS history already allows it."""
+    setup2_ranks(series)
+    rows, cand, rs, ext = [], [], {}, {}
+    for s, x in series.items():
+        if x["dates"][-1] != as_of or s not in info:
+            continue
+        i = len(x["c"]) - 1
+        lv = x["live"]
+        rs[s] = [_g7(v) for v in lv["r"]]
+        base = setup2_info(s, info[s], ind_pct)
+        hs = setup2_history(x)
+        rk = [None if v is None else round(v) for v in (_s2_shift(x["rk"], 15, i), _s2_shift(x["rk"], 5, i), x["rk"][i])]
+        if (x["to20"][i] or 0) >= 1 and x.get("ext"):
+            ext[s] = {"a": _r2(x["atr"][i]), **x["ext"]}
+        if hs["on"]:
+            st = setup2_stop(x["c"][i], x["l"][-SETUP2["lowDays"]:]) or {}
+            rows.append({**base, "close": _r2(x["c"][i]), "joined": hs["joined"], "days": hs["days"], "atLeast": hs["atLeast"],
+                         "lastBuy": hs["lastBuy"], "rk": rk, "to20": _r2(x["to20"][i - 1]), "prevClose": _r2(x["c"][i - 1]),
+                         "circuit": setup2_circuit(x["c"][i], x["h"][i], x["c"][i - 1]), "lows": [_r2(v) for v in x["l"][-SETUP2["lowDays"]:]],
+                         "atr": _r2(x["atr"][i]), **st})
+        b5, b15 = _s2_shift(x["rk"], 4, i), _s2_shift(x["rk"], 14, i)
+        if x["n"] >= SETUP2["minBars"] and b5 is not None and b15 is not None and b5 > SETUP2["rs"] and b5 > b15:
+            last = None                                    # sessions from the last buyable signal to the last close
+            for k in range(1, i + 1):
+                if setup2_on(x, k) and not setup2_on(x, k - 1) and (last is None or k - last >= SETUP2["gap"]) and setup2_signal_ok(x, k):
+                    last = k
+            cand.append({**base, "b": [round(b15, 2), round(b5, 2)], "e": [_g7(v) for v in lv["e"]], "e200b": _g7(lv["e200b"]),
+                         "s": _g7(lv["sum149"]), "s150b": _g7(lv["s150b"]), "wDone": _g7(lv["wDone"]), "wN": lv["wN"], "wk": lv["wk"],
+                         "w": lv["w"], "wPrev": lv["wPrev"], "c": x["c"][i], "lows": [_r2(v) for v in x["l"][-SETUP2["lowDays"] + 1:]],
+                         "to20": _r2(x["to20"][i]), "atr": _r2(x["atr"][i]), "ago": None if last is None else i - last,
+                         "joined": hs.get("joined"), "days": hs.get("days") or 0, "lastBuy": hs.get("lastBuy")})
+    rows.sort(key=lambda r: (r["days"], r.get("riskPct") or 99, r["symbol"]))
+    return {"asOf": as_of, "provisional": provisional, "n": len(rs), "nInd": len(ind_pct),
+            "indMax": sum(1 for v in ind_pct.values() if v >= SETUP2["indPct"]), "rules": dict(SETUP2), "rows": rows, "exit": ext,
+            "live": {"rs": rs, "cand": cand}}
+
+
+def setup2_live(block: dict[str, Any], prices: dict[str, Any], ohlc: dict[str, dict[str, Any]], index_price: float | None,
+                today: str) -> dict[str, Any] | None:
+    """The Setup 2 list if the market closed at today's prices: {rows, ranked, checked}. prices = {symbol: last price} for
+    the RS ranks, ohlc = {symbol: {price, high, low, prevClose}} for the candidates. Same rules as setup2_series, one
+    session further. None without an index level or with under 500 ranked stocks."""
+    lv = (block or {}).get("live") or {}
+    if not index_price or not lv.get("rs") or today <= str(block.get("asOf") or ""):
+        return None
+    ms = []
+    for s, (r3, r20) in lv["rs"].items():
+        q = _num(prices.get(s))
+        if q:
+            r = q / index_price
+            ms.append((((r3 + 0.5 * (r - r3)) / (r20 + 2 / 21 * (r - r20)) - 1) * 100, s))
+    if len(ms) < 500:
+        return None
+    ms.sort()
+    rank = {s: (100.0 * i / (len(ms) - 1), m) for i, (m, s) in enumerate(ms)}
+    wk, a, rows, checked = list(date.fromisoformat(today).isocalendar()[:2]), 2 / 51, [], 0
+    for x in lv.get("cand") or []:
+        s = x["symbol"]
+        q = ohlc.get(s) or {}
+        p_, h, l = _num(q.get("price")), _num(q.get("high")), _num(q.get("low"))
+        if not (p_ and h and l) or s not in rank or x["s"] is None or x["s150b"] is None or x["e200b"] is None:
+            continue
+        prev = _num(q.get("prevClose"))
+        if prev and abs(prev / x["c"] - 1) > 0.02:          # a split or bonus today: the stored levels are on the old price
+            continue
+        checked += 1
+        h, l = max(h, p_), min(l, p_)
+        e10, e20, e50, e200 = (e + 2 / (n + 1) * (p_ - e) for e, n in zip(x["e"], (10, 20, 50, 200)))
+        s150 = (x["s"] + p_) / 150
+        if x["wk"] == wk:
+            done, cnt, (ph, pl), wh, wl = x["wDone"], x["wN"], x["wPrev"], max(x["w"][0], h), min(x["w"][1], l)
+        else:
+            done, cnt, (ph, pl), wh, wl = x["c"] if x["wDone"] is None else a * x["c"] + (1 - a) * x["wDone"], x["wN"] + 1, x["w"], h, l
+        rk, rsm = rank[s]
+        stage = [p_ > s150, s150 > x["s150b"], e50 > e200, e200 > x["e200b"], rsm > 0,
+                 done is not None and cnt >= 30 and p_ > a * p_ + (1 - a) * done, ph is not None and wh > ph and wl > pl]
+        if not (p_ > e10 > e20 > e50 > e200 and all(stage) and setup2_leader(rk, x["b"][1], x["b"][0])):
+            continue
+        rows.append({**{k: x.get(k) for k in ("symbol", "name", "sector", "industry", "indRank", "indOk", "to20", "atr", "surveillance",
+                                              "nextResult", "band")},
+                     "close": _r2(p_), "joined": x["joined"] or today, "days": x["days"] + 1,
+                     "lastBuy": x.get("lastBuy") if x["days"] else None if x["ago"] is None or x["ago"] >= 30 else x["ago"] + 1, "rk": [round(x["b"][0]), round(x["b"][1]), round(rk)],
+                     "prevClose": _r2(x["c"]), "circuit": setup2_circuit(p_, h, x["c"]), "lows": x["lows"] + [_r2(l)],
+                     **(setup2_stop(p_, x["lows"] + [l]) or {})})
+    rows.sort(key=lambda r: (r["days"], r.get("riskPct") or 99, r["symbol"]))
+    return {"rows": rows, "ranked": len(ms), "checked": checked}

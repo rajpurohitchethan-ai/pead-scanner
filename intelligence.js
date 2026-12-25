@@ -1279,7 +1279,7 @@
   // ---------- 2.9.109 Today: the market gauge, today's buys and the playbook (owner, 5 Dec: "yes to all") ----------
   const GZ = { BULL: ['Bull', 'on'], MIXED: ['Mixed', 'mixed'], BEAR: ['Bear', 'off'] };
   // 2.9.114 (owner, 7 Dec: "4 tabs"): Today, My trades, Stocks, Records. Every older view is a sub-tab; nothing removed.
-  const SUBS = { stocks: [['screen', 'Screener'], ['radar', 'Radar'], ['setups', 'Results'], ['darvas', 'Darvas'], ['news', 'News'], ['drivers', 'Global']],
+  const SUBS = { stocks: [['screen', 'Screener'], ['radar', 'Radar'], ['setups', 'Results'], ['darvas', 'Darvas'], ['setup2', 'Setup 2'], ['news', 'News'], ['drivers', 'Global']],
     records: [['record', 'Market & rules'], ['score', 'Scorecard'], ['intraday', 'Intraday'], ['watch', 'Upcoming'], ['sectors', 'Sectors'], ['health', 'Data health']] };
   const TOP_OF = { today: 'today', trades: 'trades' };
   Object.entries(SUBS).forEach(([top, l]) => l.forEach(([k]) => { TOP_OF[k] = top; }));
@@ -2456,6 +2456,121 @@
     const ok = z && z.ok;
     return `<details class="dvc"><summary>Chart</summary>${chart(it, 100, { entry: ok ? num(z.high) : null, sl: ok ? num(z.stop) : null, mark: null, entryLabel: 'Buy zone top' })}</details>`;
   }
+  // ---------- 2.9.168 Setup 2 (owner, 25 Dec: "can't we add things what we need in our webpage?") ----------
+  // The trend leaders list from the 25 Dec backtest, for information only: no other tab, buy list, count or alert reads it.
+  // Trades typed here stay in this browser ('pead.s2t'); capital and share counts never leave it.
+  const S2 = () => (S.data || {}).setup2 || null;
+  const s2Rules = () => (S2() || {}).rules || {};
+  const s2Trades = () => { const v = store.get('s2t', []); return Array.isArray(v) ? v.filter(t => t && t.s && t.d && num(t.p) && num(t.st) && num(t.st) < num(t.p)) : []; };
+  const s2Hm = t => { const [h, m] = String(t || '').split(':').map(Number); return Number.isFinite(h) && Number.isFinite(m) ? `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}` : ''; };   // IST clock
+  const s2Quote = sym => { const lv = S.liveRaw || {}, q = (lv.prices || {})[sym];
+    if (!q || !num(q[0]) || !lv.generatedAt || new Date(Date.parse(lv.generatedAt) + 330 * 60000).toISOString().slice(0, 10) !== istDate()) return null;
+    return { p: num(q[0]), prev: num(q[1]), at: s2Hm(new Date(Date.parse(lv.generatedAt) + 330 * 60000).toISOString().slice(11, 16)) }; };
+  const s2Today = () => { const x = (S.liveRaw || {}).setup2, b = S2(); return x && x.date === istDate() && b && String(b.asOf) < x.date ? x : null; };   // the live job's list on today's prices
+  // price, stop, R, +1R and shares for a buy now. Lows = the last 4 sessions plus today's, once there is a price from a later session.
+  function s2Levels(r, now) {
+    const b = S2(), ru = s2Rules(), q = !now && b && String(b.asOf) < istDate() ? s2Quote(r.symbol) : null;
+    const t = q ? ((s2Today() || {}).rows || []).find(x => x.symbol === r.symbol) : null;
+    const p = q ? q.p : num(r.close), all = (r.lows || []).map(num).filter(v => v), low4 = all.slice(1);
+    const tl = t && t.lows ? num(t.lows[t.lows.length - 1]) : null, lows = q ? [...low4, tl === null ? p : Math.min(tl, p)] : all;
+    if (!p || !lows.length) return null;
+    const lo = Math.min(...lows), st = Math.min(lo, p * (1 - (num(ru.minRisk) ?? 3) / 100)), R = p - st, g = (S.data || {}).market || {};
+    const { cap, rk } = riskSet(), f = num(g.riskFactor) ?? 0, own = num(store.get('pcap', null)), top = own === null ? num(ru.capPct) ?? 18 : Math.min(own, num(ru.capPct) ?? 18);
+    const byR = cap && rk && f ? Math.floor(cap * rk * f / 100 / R) : 0, byC = cap ? Math.floor(cap * top / 100 / p) : 0, qty = Math.min(byR, byC);
+    return { p, st, R, lo, three: st < lo, risk: R / p * 100, one: p + R, qty, top, capped: byC < byR, live: !!q, at: q ? q.at : null, lowKnown: !q || tl !== null, chg: q && q.prev ? (p / q.prev - 1) * 100 : null };
+  }
+  const s2Held = sec => { const own = (S.data.positions || []).filter(p => p.sector === sec).map(p => p.symbol); return [...new Set([...own, ...s2Trades().filter(t => t.sec === sec).map(t => t.s)])]; };
+  // each check: [ok, name, value]; the page judges what changes on the device (sector held, price now)
+  function s2Checks(r, L) {
+    const b = S2(), ru = s2Rules(), out = [], sv = r.surveillance, nr = r.nextResult, days = resDays(nr);
+    out.push([!!r.indOk, 'Industry', num(r.indRank) === null ? `${r.industry || 'Industry'} has no rank (under 3 liquid stocks)` : `${r.industry}, rank ${r.indRank} of ${b.nInd} (needs 1 to ${b.indMax})`]);
+    out.push([num(r.to20) !== null && num(r.to20) >= ru.liqCr && num(r.prevClose) >= ru.minPrice, 'Turnover', `₹${num(r.to20) === null ? '—' : num(r.to20) >= 100 ? Math.round(num(r.to20)).toLocaleString('en-IN') : num(r.to20).toFixed(1)} Cr a day (needs ${ru.liqCr})${num(r.prevClose) < ru.minPrice ? `, price under ₹${ru.minPrice}` : ''}`]);
+    out.push([!!L && L.risk <= ru.maxRisk, 'Stop distance', L ? `${L.risk.toFixed(L.risk > ru.maxRisk && L.risk < ru.maxRisk + 0.1 ? 2 : 1)}% (limit ${ru.maxRisk}%)` : 'no price']);
+    const bd = num(r.band), lock = L && L.live ? L.chg !== null && bd && L.chg >= bd - 0.15 : !!r.circuit;
+    out.push([!lock, 'Upper circuit', lock ? 'locked, you may not get shares' : `not locked${bd ? ` (limit ${bd}% a day)` : ''}`]);
+    const lb = num(r.lastBuy);
+    out.push([lb === null || lb >= ru.gap, 'First signal', lb === null || lb >= ru.gap ? `none in the ${ru.gap} sessions before` : `it gave one ${lb} session${lb === 1 ? '' : 's'} earlier`]);
+    out.push([!sv, 'Exchange caution', sv ? sv.tags.join(', ') : 'none']);
+    const soon = nr && days !== null && (num(nr.sessions) !== null ? num(nr.sessions) <= ru.resultDays : days <= 7);
+    out.push([!soon, 'Results', nr && days !== null ? `${dt(nr.date)}, in ${days} day${days === 1 ? '' : 's'}` : 'no date announced yet']);
+    const h = s2Held(r.sector).filter(s => s !== r.symbol), own = (S.data.positions || []).some(p => p.symbol === r.symbol) || s2Trades().some(t => t.s === r.symbol);
+    out.push([!h.length && !own, 'Your sectors', own ? 'you already hold this stock' : h.length ? `you hold ${h.join(', ')} in ${r.sector}` : `no open trade in ${r.sector || 'this sector'}`]);
+    return out;
+  }
+  const s2Joined = r => `${r.atLeast ? 'On the list since before' : 'Joined'} ${dt(r.joined)}`;
+  function s2Card(r, now) {
+    const L = s2Levels(r, now), ck = s2Checks(r, L), k = 's2b:' + r.symbol, op = S.open.has(k), g = (S.data || {}).market || {}, bear = !(num(g.riskFactor) > 0);
+    const tk = 's2m:' + r.symbol + ':' + r.joined, seen = !!store.get(tk, false), lv = (l, v, c = '') => `<div class="lv ${c}"><span>${l}</span><b>${v}</b></div>`;
+    return `<article class="card s-go s2c"><div class="head"><div><h2 class="sym">${esc(r.symbol)}</h2><div class="co">${esc(r.name || '')}</div></div><span class="tag go">${now ? 'New today' : `New on ${dt(r.joined)}`}</span></div>
+      ${L ? `<div class="t-key">${lv(now ? 'Price now' : L.live ? 'Price (live)' : 'Close', inr(L.p))}${lv('Stop', inr(L.st), 's')}${lv('R a share', inr(L.R))}${lv('+1R', inr(L.one))}</div>
+      <p class="s2-q">${bear ? '<b>No buying in a bear market.</b>' : L.qty >= 1 ? `<b>${L.qty.toLocaleString('en-IN')} shares</b>, about ${inr(L.qty * L.p, 0)}. You lose ${inr(L.qty * L.R, 0)} plus costs at the stop${L.capped ? `. Held to ${L.top}% of your capital` : ''}.` : 'Your capital setting is too small for one share.'}</p>
+      <p class="meta">${L.three ? `The 5-day low ${inr(L.lo)} is closer than 3%, so the stop is 3% below the price.` : `The stop is the 5-day low.`}${!L.lowKnown ? ` If today's low is under ${inr(L.lo)}, use today's low.` : ''}${L.live ? ` Live price at ${esc(L.at)}.` : now ? '' : ' Work it out again from the price when you buy.'}</p>` : ''}
+      <ul class="s2-ck">${ck.map(c => `<li class="${c[0] ? 'ok' : 'no'}"><i aria-hidden="true">${c[0] ? '✓' : '✗'}</i><span><b>${esc(c[1])}:</b> ${esc(c[2])}</span></li>`).join('')}</ul>
+      <button type="button" class="s2-m${seen ? ' on' : ''}" data-act="s2-seen" data-k="${esc(tk)}" aria-pressed="${seen}"><i aria-hidden="true">${seen ? '✓' : ''}</i><span>${seen ? 'You checked its sector on ScreeningMantis' : 'By hand: is its sector in the first 22 on ScreeningMantis? Tap once checked'}</span></button>
+      <button type="button" class="more-btn" data-act="tog" data-k="${esc(k)}" aria-expanded="${op}">${op ? 'Cancel' : 'I bought this'}</button>${op ? s2Form(r, L) : ''}</article>`;
+  }
+  function s2Form(r, L) {
+    return `<div class="s2-f"><label>Price paid <input class="n" type="number" step="0.05" min="0" inputmode="decimal" data-f="p" value="${L ? L.p.toFixed(2) : ''}"></label><label>Stop <input class="n" type="number" step="0.05" min="0" inputmode="decimal" data-f="st" value="${L ? L.st.toFixed(2) : ''}"></label><label>Bought on <input class="n" type="date" max="${istDate()}" data-f="d" value="${istDate()}"></label>
+      <button type="button" data-act="s2-save" data-sym="${esc(r.symbol)}" data-sec="${esc(r.sector || '')}">Save on this phone</button><p class="meta warn-t" data-f="msg"></p></div>`;
+  }
+  // The exit line as tested: the stop until a close at +1R; from then the higher of cost and (highest close since the buy - 3 x ATR 14)
+  function s2Exit(t) {
+    const b = S2(), x = ((b || {}).exit || {})[t.s], e = num(t.p), st = num(t.st), R = e - st;
+    if (!x || !b) return { none: true, e, st, R };
+    const q = String(b.asOf) < istDate() ? s2Quote(t.s) : null, last = x.hi[x.hi.length - 1] || [], p = q ? q.p : num(last[1]), after = (a, d) => (a || []).find(z => z[0] > d) || null;
+    const hi = after(x.hi, t.d), lo = after(x.lo, t.d), best = Math.max(e, hi ? num(hi[1]) : e, q ? p : e), armed = best >= e + R - 1e-9;
+    const trail = best - (num(s2Rules().atrX) || 3) * num(x.a), line = armed ? Math.max(e, trail) : st;
+    const o = { e, st, R, p, live: !!q, at: q ? q.at : null, asOf: b.asOf, atr: num(x.a), best, bestAt: hi && num(hi[1]) === best ? hi[0] : null, armed, line, one: e + R, r: (p - e) / R, how: !armed ? 'stop' : trail > e ? 'trail' : 'cost' };
+    const dip = armed && hi ? after(x.lo, hi[0]) : null;
+    o.fresh = t.d >= (q ? istDate() : b.asOf);                                   // no close since the buy yet
+    if (!o.fresh && lo && num(lo[1]) < st) o.broke = [lo[0], 'your stop'];
+    else if (dip && num(dip[1]) < e && num(hi[1]) >= e + R) o.broke = [dip[0], 'your buying price after +1R'];
+    o.sell = !o.fresh && (!!o.broke || p < line);
+    return o;
+  }
+  function s2Trade(t, rec) {
+    const o = s2Exit(t), k = 's2x:' + (t.id || t.s), ask = S.open.has(k), lv = (l, v, c = '') => `<div class="lv ${c}"><span>${l}</span><b>${v}</b></div>`;
+    const head = o.none ? ['No price', 'warn', 'This stock is not in the last scan, so its line cannot be worked out.']
+      : o.broke ? ['Sell', 'bad', `It closed below ${o.broke[1]} on ${dt(o.broke[0])}. Sell all of it at 3:15 to 3:25 pm.`]
+      : o.sell && o.live ? ['Sell at 3:15', 'bad', `The price is below the line. If it still is at 3:15 pm, sell all of it by 3:25.`]
+      : o.sell ? ['Sell', 'bad', `It closed below the line on ${dt(o.asOf)}. Sell all of it at the next session.`]
+      : o.fresh ? ['Hold', 'good', 'The first check is at 3:15 pm on the next trading day.'] : ['Hold', 'good', `It is ${((o.p - o.line) / o.p * 100).toFixed(1)}% above the line.`];
+    const how = o.none ? '' : o.how === 'stop' ? `The line is your stop. It moves up to ${inr(o.e)} after a close at ${inr(o.one)} or higher.` : o.how === 'cost' ? `It has closed at +1R, so the line is the price you paid.` : `The line is the highest close since you bought, ${inr(o.best)}, minus 3 × ATR.`;
+    return `<article class="card s2c ${head[1] === 'bad' ? 's-no' : 's-go'}"><div class="head"><div><h2 class="sym">${esc(t.s)}</h2><div class="co">Bought ${dt(t.d)} at ${inr(t.p)}</div></div>${o.none ? '' : `<div class="score"><div class="v ${cls(o.r)}">${o.r >= 0 ? '+' : '−'}${Math.abs(o.r).toFixed(1)}R</div></div>`}</div>
+      <p class="t-act"><b class="act ${head[1]}">${head[0]}</b> <span class="meta">${head[2]}</span></p>
+      ${o.none ? '' : `<div class="t-key">${lv("Today's line", inr(o.line), 's')}${lv(o.live ? 'Price (live)' : 'Close', inr(o.p))}${lv('+1R', inr(o.one))}${lv('ATR 14', inr(o.atr))}</div><p class="meta">${how}${o.how === 'stop' ? '' : ` Your first stop was ${inr(o.st)}.`}${o.live ? ` Live price at ${esc(o.at)}.` : ''}</p>`}
+      ${rec ? '' : `<button type="button" class="linkbtn s2-rm" data-act="s2-del" data-id="${esc(t.id)}">${ask ? 'Tap again to remove it from this phone' : 'Sold it, or typed it wrong? Remove'}</button>`}</article>`;
+  }
+  const s2Rec = () => (S.data.positions || []).filter(p => /\bsetup ?2\b/i.test(String(p.setup || '')) || p.strategy === 'SETUP2').map(p => ({ s: p.symbol, d: p.entryDate, p: costOf(p), st: num(p.initialStop) }));
+  function s2Split(rows, now) {
+    const out = { fresh: [], old: [], fail: [] };
+    rows.forEach(r => { const L = s2Levels(r, now), bad = s2Checks(r, L).filter(c => !c[0]); (bad.length ? out.fail : r.days === 1 ? out.fresh : out.old).push(bad.length ? { r, bad } : r); });
+    return out;
+  }
+  const s2Day = d => { const x = new Date(String(d) + 'T00:00:00'); return Number.isNaN(+x) ? '' : `${x.toLocaleDateString('en-IN', { weekday: 'short' })} ${dt(d)}`; };
+  const s2When = b => { const t = istDate(), d = b.buyOn;
+    return !d ? 'Buy window: the next trading day, 3:15 to 3:25 pm.' : d > t ? `Buy window: ${s2Day(d)}, 3:15 to 3:25 pm.` : d < t || istHM() >= 930 ? `The buy window for these names was ${d === t ? 'today' : s2Day(d)}, 3:15 to 3:25 pm.` : 'Buy window: today, 3:15 to 3:25 pm.'; };
+  function viewSetup2() {
+    const b = S2(), g = (S.data || {}).market || {}, gz = GZ[g.regime], { cap, rk } = riskSet(), f = num(g.riskFactor) ?? 0, own = s2Trades(), rec = s2Rec();
+    if (!b || !b.rows) return '<div class="empty">The Setup 2 list appears after the next data run.</div>';
+    const used = new Set([...(S.data.positions || []).map(p => p.symbol), ...own.map(t => t.s)]).size, full = num(g.maxTrades) !== null && used >= g.maxTrades;
+    const head = `<section class="card s2-top"><h3>Setup 2: trend leaders</h3><p>${gz ? `<span class="dot ${gz[1]}"></span><b>${gz[0]} market:</b> ${f > 0 ? `risk ${(rk * f).toFixed(2).replace(/\.?0+$/, '')}% a trade${cap ? ` (${inr(cap * rk * f / 100, 0)})` : ''}, ${used} of ${g.maxTrades} places used.${full ? ' <b>No free place.</b>' : ''}` : '<b>buy nothing.</b>'}` : 'The market gauge appears after the next data run.'}</p>
+      <p class="meta">For information only. Your PEAD and Darvas rules, buy list and alerts don't use this list. In the 2019 to 2026 test it made 24.2% a year against 28.3% for your current system, and 14.7% against 27.4% since 2024. About 6 in 10 of its trades lost.</p></section>`;
+    const trades = own.length || rec.length ? `<h3 class="s2-h">Your Setup 2 trades</h3><div class="grid">${rec.map(t => s2Trade(t, true)).join('')}${own.map(t => s2Trade(t)).join('')}</div>${own.length ? '<p class="meta">These trades are saved on this phone only, and no phone alert covers them. Look here at 3:15 pm each trading day.</p>' : ''}` : '';
+    const failRow = ({ r, bad }) => `<div class="dv-row"><div class="dv-top"><b class="dv-name">${esc(r.symbol)}</b><span class="meta">${r.days === 1 ? 'new' : s2Joined(r).toLowerCase()}</span></div><ul class="s2-ck">${bad.map(c => `<li class="no"><i aria-hidden="true">✗</i><span><b>${esc(c[1])}:</b> ${esc(c[2])}</span></li>`).join('')}</ul></div>`;
+    const fold = (list, title) => list.length ? `<details class="dv-day s2-fold"><summary><b>${title}</b></summary><div class="dv-list fail-list">${list.map(failRow).join('')}</div></details>` : '';
+    const t = s2Today(); let nowHtml = '';
+    if (t) {
+      const y = s2Split((t.rows || []).filter(r => r.days === 1), true);
+      nowHtml = `<h3 class="s2-h">Joining today <span class="tag warn">Provisional, ${esc(s2Hm(t.at))} prices</span></h3><p class="meta">The list if the market closed at these prices. On 8 past days, 50 of the 53 names shown at about 3:13 pm were still right at the close, and it missed 8 of 58.</p>${y.fresh.length ? `<div class="grid">${y.fresh.map(r => s2Card(r, true)).join('')}</div>` : '<div class="empty">No new name passes every check at these prices.</div>'}${fold(y.fail, `${y.fail.length} joining but fail a check`)}`;
+    }
+    const x = s2Split(b.rows), day = dt(b.asOf);
+    const list = `<h3 class="s2-h">New at the ${day} close${b.provisional ? ' <span class="tag warn">Early close</span>' : ''}</h3>${x.fresh.length ? `<p class="meta">${s2When(b)} ${x.fresh.length > 1 ? 'The smallest stop distance is first.' : ''}</p><div class="grid">${x.fresh.map(r => s2Card(r)).join('')}</div>` : '<div class="empty">No new name passes every check. That is a normal evening, and there is nothing to buy.</div>'}`;
+    const old = x.old.length ? `<h3 class="s2-h">Joined earlier</h3><p class="meta">These pass too, but the test bought only on a stock's first day, so they are not new buys.</p><div class="dv-list">${x.old.map(r => `<div class="dv-row"><div class="dv-top"><b class="dv-name">${esc(r.symbol)}</b><span class="meta">${esc(r.industry || '')}</span><span class="dv-px n">${inr(r.close)}</span></div><div class="dv-sub">${s2Joined(r)}, ${r.days} sessions on the list. Stop distance ${num(r.riskPct) === null ? '—' : num(r.riskPct).toFixed(1) + '%'}.</div></div>`).join('')}</div>` : '';
+    const about = hint(`<p><b>On the list:</b> the price is above its 10, 20, 50 and 200 EMA in that order, its short-term strength against the NIFTY 500 beat 80 of 100 stocks today and 5 sessions ago, and all 7 Stage 2 signs hold.</p><p><b>Tested checks:</b> industry in the top 40%, ₹5 crore a day, stop within 10%, no upper circuit, no signal in the 10 sessions before. <b>Added for safety, not tested:</b> exchange caution, results within 5 sessions, one trade a sector.</p><p><b>Different from ScreeningMantis:</b> its formulas are not published, so its list is longer and the names differ. The industry rank here is your scanner's. Its own sector ranking has to be checked by hand.</p><p><b>Buying a day later</b> made 22.2% a year in the test, against 24.2% for the same day's close.</p>`, 'How the list is made');
+    return head + trades + nowHtml + list + fold(x.fail.filter(z => z.r.days === 1), `${x.fail.filter(z => z.r.days === 1).length} new but fail a check`) + old + fold(x.fail.filter(z => z.r.days > 1), `${x.fail.filter(z => z.r.days > 1).length} joined earlier and fail a check`) + about;
+  }
+
   const RS_NOTE = '<b>RS 90+</b> / <b>RS 85+</b> mark Darvas stocks with the strongest RS rating: in the 8-year test their Darvas signals made about 8 times more a trade (2024-26: +0.32R against +0.04R) and fell less. Look at these first; the others stay on the list.';
   // 2.9.132 (owner, 9 Dec: "sectors show 'Darvas 4%', 'PEAD': no sense; give pattern options"): every pattern says in
   // plain words where the stock is and what would make it a buy; the sector view gets pattern filter chips.
@@ -2729,7 +2844,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.167';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.168';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';
@@ -2835,6 +2950,7 @@
       setups: S.liquid ? decl.filter(liquidOk).length : decl.length,
       radar: rBuy ? `${rBuy} buy · ${rAll.length}` : `${rAll.length}`,
       darvas: (() => { const r = (d.darvas || {}).rows || []; const t = r.filter(x => x.entry !== null && x.entry !== undefined).length; return r.length ? (t ? `${t} buy · ${r.length}` : `${r.length}`) : ''; })(),
+      setup2: (() => { const b = S2(); if (!b || !b.rows) return ''; const n = s2Split(b.rows).fresh.length; return n ? `${n} new` : ''; })(),   // 2.9.168
       watch: upcoming().filter(it => { const n = daysTo(it.resultDate); return (n === null || n >= 0) && (!S.liquid || liquidOk(it)); }).length,
       sectors: (d.sectors || []).length,
       news: (S.data.catalysts ? reactingNews().length : 0) || '',      // 2.9.121: the reacting ones
@@ -2892,7 +3008,7 @@
     if (active && sb.scrollTo) sb.scrollTo({ left: Math.max(0, active.offsetLeft - sb.offsetLeft - (sb.clientWidth - active.offsetWidth) / 2) });
     const fresh = S.lastTab !== S.tab; S.lastTab = S.tab;
     $('view').classList.toggle('enter', fresh);
-    $('view').innerHTML = { today: viewToday, record: viewRecord, news: viewNews, drivers: viewDrivers, screen: viewScreen, setups: viewSetups, radar: viewRadar, trades: viewTrades, darvas: viewDarvas, intraday: viewIntraday, watch: viewWatch, sectors: viewSectors, score: viewScore, health: viewHealth }[S.tab]();
+    $('view').innerHTML = { today: viewToday, record: viewRecord, news: viewNews, drivers: viewDrivers, screen: viewScreen, setups: viewSetups, radar: viewRadar, trades: viewTrades, darvas: viewDarvas, setup2: viewSetup2, intraday: viewIntraday, watch: viewWatch, sectors: viewSectors, score: viewScore, health: viewHealth }[S.tab]();
     if (S.data.positions && S.data.positions.length) $('view').insertAdjacentHTML('afterbegin', actionStrip());   // 2.9.147
     foldNotes($('view'));
     if (S.hashTarget) { const el = document.getElementById(S.hashTarget); if (el) { el.scrollIntoView({ block: 'start' }); S.hashTarget = null; } }
@@ -2982,6 +3098,17 @@
       if (again) window.scrollBy(0, again.getBoundingClientRect().top - top);
       return;
     }
+    const sm = e.target.closest('[data-act="s2-seen"]'); if (sm) { store.set(sm.dataset.k, !store.get(sm.dataset.k, false)); render(); return; }   // 2.9.168
+    const ss = e.target.closest('[data-act="s2-save"]');
+    if (ss) {
+      const box = ss.closest('.s2-f'), v = f => box.querySelector(`[data-f="${f}"]`).value, p = num(v('p')), st = num(v('st')), d = String(v('d') || ''), msg = box.querySelector('[data-f="msg"]');
+      const bad = !(p > 0) || !(st > 0) ? 'Type the price you paid and the stop.' : !(st < p) ? 'The stop has to be below the price you paid.' : !/^\d{4}-\d\d-\d\d$/.test(d) || d > istDate() ? 'Pick the day you bought it.' : '';
+      if (bad) { msg.textContent = bad; return; }
+      store.set('s2t', [...s2Trades(), { id: ss.dataset.sym + ':' + Date.now(), s: ss.dataset.sym, d, p, st, sec: ss.dataset.sec }]);
+      S.open.delete('s2b:' + ss.dataset.sym); render(); window.scrollTo(0, 0); return;
+    }
+    const sd = e.target.closest('[data-act="s2-del"]');
+    if (sd) { const k = 's2x:' + sd.dataset.id; if (S.open.has(k)) { S.open.delete(k); store.set('s2t', s2Trades().filter(t => t.id !== sd.dataset.id)); } else S.open.add(k); render(); return; }
     const tg = e.target.closest('[data-act="tog"]'); if (tg) { const k = tg.dataset.k; S.open.has(k) ? S.open.delete(k) : S.open.add(k); render(); return; }   // 2.9.157
     const hrow = e.target.closest('.hrow'); if (hrow) { const k = 'heat:' + hrow.dataset.hsector; S.open.has(k) ? S.open.delete(k) : S.open.add(k); render(); return; }   // 2.9.126
     if (e.target.closest('[data-act="ind-all"]')) { S.open.add('indlist'); render(); return; }
@@ -3074,7 +3201,7 @@
     return newestLive(bust).then(lv => {
       S.liveRaw = lv || {};                                          // 2.9.96: the Darvas 3 pm list and confirmations
       const ch = applyLive(lv);
-      if (ch || (S.tab === 'darvas' && (lv.darvasList || lv.darvasSetups)) || (S.tab === 'intraday' && lv.intraday) || (S.tab === 'today' && (lv.board || lv.darvasSetups)) || (first && (lv.intraday || lv.board))) { const y = window.scrollY; render(); if (!first) window.scrollTo(0, y); }
+      if (ch || (S.tab === 'darvas' && (lv.darvasList || lv.darvasSetups)) || (S.tab === 'intraday' && lv.intraday) || (S.tab === 'setup2' && lv.setup2) || (S.tab === 'today' && (lv.board || lv.darvasSetups)) || (first && (lv.intraday || lv.board))) { const y = window.scrollY; render(); if (!first) window.scrollTo(0, y); }
     }).catch(() => {});
   }
   // every 5 minutes in market hours; every 2 minutes in the 2:55-3:30 pm buy window

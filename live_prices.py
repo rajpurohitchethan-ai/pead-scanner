@@ -103,6 +103,7 @@ def zone_view(prices: dict[str, dict]) -> list[dict]:
 
 
 _BOARD: dict = {}         # 2.9.109: today's buy board (live.json "board")
+_SETUP2: dict = {}        # 2.9.168: the Setup 2 list on today's prices (live.json "setup2"; display only, no alert)
 _LIVE_PRICES: dict = {}   # 2.9.112: the latest prices, for the swap rule's R
 
 
@@ -114,6 +115,7 @@ def snapshot(watch: dict[str, str], prices: dict[str, dict], now: datetime, sent
             **({"darvasSetups": {"date": now.date().isoformat(), "setups": darvas}} if darvas else {}),
             **({"darvasList": {"date": now.date().isoformat(), "rows": darvas_list}} if darvas_list else {}),   # 2.9.96
             **({"board": _BOARD} if _BOARD.get("date") == now.date().isoformat() else {}),                   # 2.9.109
+            **({"setup2": _SETUP2} if _SETUP2.get("date") == now.date().isoformat() else {}),                  # 2.9.168
             **({"intraday": _INTRA} if _INTRA.get("picks") or _INTRA.get("error") else {}),                    # 2.9.98
             **({"intradayRecord": _INTRA_REC} if _INTRA_REC else {}),
             **({"watchZones": zone_view(prices)} if tg.load_watchlist() else {}),                              # 2.9.120
@@ -852,6 +854,29 @@ def save_intraday() -> None:
     LIVE_PATH.write_text(json.dumps(doc, separators=(",", ":")) + "\n", encoding="utf-8")
 
 
+SETUP2_SHOW = ((14, 55), (15, 31))
+
+
+def setup2_step(now: datetime, watch: dict[str, str], prices: dict[str, dict]) -> int | None:
+    """2.9.168: the Setup 2 list if the market closed at these prices -> live.json "setup2". Only the previous session's
+    list can be moved one day on. Information only: it sends no alert and nothing else reads it."""
+    today, block = now.date().isoformat(), _PAGE.get("setup2") or {}
+    cand = (block.get("live") or {}).get("cand") or []
+    asof = p.parse_date(block.get("asOf"))
+    if not cand or block.get("provisional") is None or asof is None or p.trading_sessions_between(asof, now.date()) != 1:
+        return None
+    ohlc = p.upstox_ohlc([(r["symbol"], watch.get(r["symbol"])) for r in cand if r["symbol"] in watch], extra_keys=(p.UPSTOX_NIFTY500_KEY,),
+                         timeout=10)
+    index = (ohlc.pop(p.UPSTOX_NIFTY500_KEY, None) or {}).get("price")
+    res = pp.setup2_live(block, {s: q.get("price") for s, q in prices.items()},
+                         {s: {**q, "prevClose": (prices.get(s) or {}).get("prevClose")} for s, q in ohlc.items()}, index, today)
+    if res is None:
+        return None
+    _SETUP2.clear()
+    _SETUP2.update(date=today, at=now.strftime("%H:%M"), asOf=block.get("asOf"), **res)
+    return len(res["rows"])
+
+
 def git(*args: str) -> int:
     return subprocess.run(["git", *args], cwd=ROOT).returncode
 
@@ -1014,6 +1039,8 @@ def main() -> int:
             darvas_list = list((prev_live["darvasList"].get("rows")) or [])
         if (prev_live.get("board") or {}).get("date") == today:        # 2.9.109
             _BOARD.update(prev_live["board"])
+        if (prev_live.get("setup2") or {}).get("date") == today:       # 2.9.168
+            _SETUP2.update(prev_live["setup2"])
         prev_intra = prev_live.get("intraday") or {}                 # 2.9.98: a restarted job keeps today's picks
         if prev_intra.get("date") == today:
             _INTRA.update(prev_intra)
@@ -1141,6 +1168,11 @@ def main() -> int:
                 if new:
                     sent.update(new)
                     print(f"{now:%H:%M} IST: alerts sent: {', '.join(new)}")
+            if SETUP2_SHOW[0] <= (now.hour, now.minute) <= SETUP2_SHOW[1]:           # 2.9.168: after every alert has gone out
+                try:
+                    print(f"{now:%H:%M} IST: Setup 2: {setup2_step(now, watch, prices)} on the list")
+                except Exception as exc:
+                    print(f"Setup 2: {type(exc).__name__}")
             LIVE_PATH.write_text(json.dumps(snapshot(watch, prices, now, sent, darvas_setups, darvas_list), separators=(",", ":")) + "\n", encoding="utf-8")
             print(f"{now:%H:%M} IST: {len(prices)} prices")
             push(now)

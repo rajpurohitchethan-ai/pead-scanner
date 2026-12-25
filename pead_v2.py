@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.167"
+ENGINE_VERSION = "2.9.168"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -9104,7 +9104,7 @@ def _bars_current(last: str | None, latest: str) -> bool:
 
 DARVAS_PATH = MASTER_DIR / "darvas.json"
 HEAT_LOG_PATH = Path("master/heat_log.json")    # 2.9.133 industries heating up: every spark with its peers
-DARVAS_REV = "2.9.165"  # 2.9.165: industry rank trail and trend age; 2.9.162: frozen histories left out; a new rev re-runs the scan on the same close (2.9.89: rules v2; 2.9.96: next-session zone;
+DARVAS_REV = "2.9.168"  # 2.9.168: Setup 2 list; 2.9.165: industry rank trail and trend age; 2.9.162: frozen histories left out; a new rev re-runs the scan on the same close (2.9.89: rules v2; 2.9.96: next-session zone;
                         # 2.9.105: the early-entry paper tests; 2.9.109: market gauge and tomorrow's buy board;
                         # 2.9.112: evidence score; 2.9.127: Humble / Ziddi patterns)
 EARLY_PATH = MASTER_DIR / "early_log.json"
@@ -9328,6 +9328,25 @@ def darvas_group_views(items: list[dict[str, Any]], tr_ind: dict[str, Any], tr_s
     return out
 
 
+def setup2_checks(store: "EventStore", block: Any, today: date) -> dict[str, Any] | None:
+    """2.9.168: the Setup 2 block with each stock's exchange caution, price band and next announced result date, read
+    every run (the scan itself is cached per close). Display only."""
+    if not isinstance(block, dict):
+        return None
+    rows = [*(block.get("rows") or []), *((block.get("live") or {}).get("cand") or [])]
+    bands, nxt = price_bands_map(), next_results_for(store, [r.get("symbol") for r in rows], today)
+    for r in rows:
+        r["surveillance"], r["nextResult"] = surveillance_for(r.get("symbol")), nxt.get(normalize_symbol(r.get("symbol")))
+        r["band"] = bands.get(normalize_symbol(r.get("symbol")))
+    d = parse_date(block.get("asOf"))
+    if d:                                                  # the session this close's new names are bought in
+        d += timedelta(days=1)
+        while not is_trading_day(d):
+            d += timedelta(days=1)
+        block["buyOn"] = d.isoformat()
+    return block
+
+
 def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dict[str, Any]]) -> dict[str, Any] | None:
     """2.9.78: the owner's 4% screen + 10 EMA signals over every stock of at least Rs 1,000 Cr,
     once per new end-of-day file (cached in master/darvas.json)."""
@@ -9350,6 +9369,7 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
     ih_states: dict[str, dict[str, Any]] = {}                         # 2.9.133 industries heating up (display only)
     ih_ind: dict[str, str] = {}
     near_rows: list[dict[str, Any]] = []                              # 2.9.143 near misses (review only)
+    s2_series: dict[str, dict[str, Any]] = {}                         # 2.9.168 Setup 2 list (display only)
 
     def nm_extra(it_: dict[str, Any]) -> dict[str, Any]:
         return {"name": it_.get("name"), "rs": (it_.get("plus") or {}).get("rsRating"),
@@ -9366,6 +9386,7 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
     idx = load_index_cache()                                          # 2.9.89: NIFTY 500 above its 50 EMA
     mk = pead_plus.market_ok_by_date([str(x)[:10] for x in idx.get("dates") or []], idx.get("closes") or [])
     e50 = pead_plus._ema_series(idx.get("closes") or [], 50) if idx.get("closes") else []
+    s2_index = {str(d_)[:10]: x for d_, x in zip(idx.get("dates") or [], idx.get("closes") or []) if safe_num(x)}
     market = {"asOf": str((idx.get("dates") or [None])[-1])[:10] if idx.get("dates") else None,
               "close": pead_plus._r2(idx["closes"][-1]) if idx.get("closes") else None, "ema50": pead_plus._r2(e50[-1]) if e50 else None,
               "ok": mk.get(str((idx.get("dates") or [None])[-1])[:10]) if idx.get("dates") else None, "index": idx.get("index")}
@@ -9383,6 +9404,12 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
         col = lambda k: [None if x != x else float(x) for x in fr[k].tolist()]
         bars = ([d.date().isoformat() for d in fr["Date"]], col("Open"), col("High"), col("Low"), col("Close"), col("Volume"))
         current = _bars_current(bars[0][-1], latest)                   # 2.9.162: a frozen history says nothing about today
+        try:                                                          # 2.9.168 Setup 2 (display only)
+            s2_ = pead_plus.setup2_series(*bars, s2_index) if current else None
+            if s2_:
+                s2_series[it["symbol"]] = {**s2_, "ext": pead_plus.setup2_extremes(bars[0], bars[4], pead_plus.SETUP2["since"])}
+        except Exception as exc:
+            print(f"Setup 2 {it['symbol']}: {type(exc).__name__}: {exc}")
         row = pead_plus.darvas_radar({"symbol": it["symbol"], "name": it.get("name"),
                                       "sector": (it.get("plus") or {}).get("sectorKey") or it.get("sector"),
                                       "marketCapCr": mc, "eventId": it.get("eventId")}, *bars) if current else None
@@ -9490,6 +9517,13 @@ def darvas_scan(store: "EventStore", items: list[dict[str, Any]], heat: list[dic
            "industryHeat": pead_plus.industry_heat(ih_states, ih_ind),
            **darvas_group_views(items, tr_ind, tr_sec, latest),
            "oldRule": {k: v for k, v in pead_plus.darvas_backtest_summary(bt_trades).items() if k not in ("recent", "open", "byMonth")}}
+    try:                                                    # 2.9.168 Setup 2 (display only; cached with the scan)
+        out["setup2"] = pead_plus.setup2_view(s2_series, {it["symbol"]: {"name": it.get("name"), "industry": it.get("industry"),
+                                              "sector": (it.get("plus") or {}).get("sectorKey") or it.get("sector")}
+                                              for it in items if it.get("symbol") in s2_series}, ind_rank, latest, prov)
+        print(f"Setup 2: {len(out['setup2']['rows'])} on the list, {sum(1 for r in out['setup2']['rows'] if r['days'] == 1)} new")
+    except Exception as exc:
+        print(f"Setup 2 skipped: {type(exc).__name__}: {exc}")
     hl_: Any = []
     try:                                                    # 2.9.133 log every spark with its peers (February check)
         hl_ = json.loads(HEAT_LOG_PATH.read_text(encoding="utf-8")) if HEAT_LOG_PATH.exists() else []
@@ -10439,6 +10473,11 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
                 r_["noEntry"] = pead_plus.darvas_no_entry(r_) or None
     except Exception as exc:
         print(f"Darvas safety checks skipped: {type(exc).__name__}: {exc}")
+    setup2 = None
+    try:                                                              # 2.9.168 Setup 2 (display only)
+        setup2 = setup2_checks(store, (darvas or {}).get("setup2"), now_ist().date())
+    except Exception as exc:
+        print(f"Setup 2 checks skipped: {type(exc).__name__}: {exc}")
     try:                                                              # 2.9.71 shadow portfolio
         slog = _eod_read(SHADOW_LOG_PATH) or {} if SHADOW_LOG_PATH.exists() else {}
         if pead_plus.shadow_update(slog, items, now_ist().date()):
@@ -10510,7 +10549,8 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
             ((_eod_read(CATALYST_PATH) or {}).get("rows") or []) if CATALYST_PATH.exists() else [],
             {str(it.get("eventId") or "").split("|")[0].upper(): it.get("symbol") for it in items if it.get("symbol")}),   # 2.9.120
         "shadow": shadow,
-        "darvas": {k: v for k, v in darvas.items() if k not in ("earlyPaper", "gauge", "buyBoard", "evidence", "boardLog")} if isinstance(darvas, dict) else darvas,
+        "darvas": {k: v for k, v in darvas.items() if k not in ("earlyPaper", "gauge", "buyBoard", "evidence", "boardLog", "setup2")} if isinstance(darvas, dict) else darvas,
+        "setup2": setup2,                                              # 2.9.168 trend leaders list (display only)
         "positions": positions,
         "closedPositions": (_closed_ := closed_positions()),          # 2.9.28
         "exitsVsRule": pead_plus.add_rule_exits(_closed_, items),       # 2.9.112 your exits vs the rule

@@ -112,7 +112,7 @@ class PageWiringTests(unittest.TestCase):
     def test_versions_in_step(self):
         self.assertEqual(v2.ENGINE_VERSION, pp.MODULE_VERSION)
         self.assertIn(f"const PAGE_VERSION = '{v2.ENGINE_VERSION}'", JS)
-        self.assertEqual(v2.DARVAS_REV, "2.9.165")
+        self.assertEqual(v2.DARVAS_REV, "2.9.168")
 
 
 if __name__ == "__main__":
