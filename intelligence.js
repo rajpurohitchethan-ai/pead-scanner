@@ -2667,7 +2667,7 @@
       g += `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${y(ch.h[i]).toFixed(1)}" y2="${y(ch.l[i]).toFixed(1)}" stroke="${col}" stroke-width="1"/><rect x="${(x - bw / 2).toFixed(1)}" y="${y(Math.max(o, c)).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1, Math.abs(y(o) - y(c))).toFixed(1)}" fill="${col}"/>`;
     }
     const line = (v, col, lab, dash) => num(v) > 0 ? `<line x1="0" x2="${W - 50}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="${col}" stroke-width="1.2" stroke-dasharray="${dash}"/><text x="${W - 47}" y="${(y(v) + 4).toFixed(1)}" font-size="10" fill="${col}">${lab}</text>` : '';
-    g += line(r.listHigh, 'var(--ink-3)', 'Listing-day high', '2 3') + line(stop, 'var(--loss)', 'Stop', '4 3') + line(buy, 'var(--act)', 'Buy', '5 3');
+    g += line(r.listHigh, 'var(--ink-3)', 'Day 1 high', '2 3') + line(stop, 'var(--loss)', 'Stop', '4 3') + line(buy, 'var(--act)', 'Buy', '5 3');
     const tv = `https://in.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(r.symbol)}`;
     return `<svg class="nl-ch" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(r.symbol)} daily chart">${g}</svg><div class="nl-chl">${ch.start ? `Last ${n} sessions` : 'Since listing'} · <a href="${tv}" target="_blank" rel="noopener">Open in TradingView</a></div>`;
   }
@@ -2684,12 +2684,12 @@
   const nlUnder = r => (1 - num(r.close) / num(r.today.box.high)) * 100;
   const nlMissHigh = r => { const b = nlBar(r); return !!(r.liquid && b && r.status !== 'old' && !(r.today && r.today.box) && b.h > b.ph && b.c <= b.ph); };
   function nlFellRow(r, day) {
-    const bx = r.today.box, hi = nlBar(r).h, st = hi * (1 - (num(((NL() || {}).rules || {}).stopPct) || 5) / 100), u = nlUnder(r), w = nlWarn(r);
+    const bx = r.today.box, hi = nlBar(r).h, st = hi * (1 - (num(((NL() || {}).rules || {}).stopPct) || 5) / 100), u = nlUnder(r);
     const did = r.today.gap ? `It opened ${num(r.today.openPct).toFixed(1)}% above its box, so your rule took no buy.` : `If your buy-stop was set, it filled at ${inr(r.today.buy)} on ${day}: hold it by its stop, ${inr(r.today.stop)}.`;
     return `<div class="wrow"><div class="wtop"><b>${esc(r.symbol)}</b><span class="tag">${u < 0.05 ? 'at its box high' : `${u.toFixed(1)}% under its box`}</span></div>`
       + `<div class="wlev">${[`Buy above <b class="n">${inr(hi)}</b>`, `Stop <b class="n">${inr(st)}</b>`, `Close <b class="n">${inr(r.close)}</b>`, `Box high <b class="n">${inr(bx.high)}</b>`].map(x => `<span>${x}</span>`).join('')}</div>`
       + `<div class="wnow">Went up to ${inr(hi)} on ${day}, above its box, but closed back under it. Next session, watch for a move above that day's high (${((hi / num(r.close) - 1) * 100).toFixed(1)}% away). Skip it if it opens 3% or more over.</div>`
-      + `<details class="wmore"><summary>More</summary><div>${nlChart(r, null, hi, st)}${did} ${nlInfo({ ...r, kind: '' }, bx)}${w.length ? '' : ' Both market filters are on.'}</div></details></div>`;
+      + `<details class="wmore"><summary>More</summary><div>${nlChart(r, null, hi, st)}${did} ${nlInfo({ ...r, kind: '' }, bx)}${r.marketOk === true ? ' Both market filters are on.' : ''}</div></details></div>`;
   }
   function viewNewlist() {
     const b = NL(), g = (S.data || {}).market || {}, gz = GZ[g.regime], { rk } = riskSet(), f = num(g.riskFactor) ?? 0;
