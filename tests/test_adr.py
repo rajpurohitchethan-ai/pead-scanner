@@ -40,7 +40,7 @@ class Page(unittest.TestCase):
         self.assertIn("return out.join('') + adrChip(it);", js)
         self.assertIn("return adrChip(it);", js)
         self.assertIn("sort((a, z) => adrBand(z.sym) - adrBand(a.sym) || rsKey(z) - rsKey(a))", js)
-        self.assertIn("${rsBadge(x.sym)}${adrTag(x.sym)}", js)
+        self.assertIn("adrTag(x.sym), x.ev !== null", js)   # 2.9.173: the range chip is behind More
         self.assertIn("Widest daily range first", js)
         self.assertIn("v >= 4 ? 2 : v >= 3 ? 1 : 0", js)
 

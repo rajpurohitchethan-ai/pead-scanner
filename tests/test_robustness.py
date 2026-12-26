@@ -6754,7 +6754,7 @@ console.log(JSON.stringify({ stops: list.map(stopNow), r: riskNow(list) }));
         self.assertNotIn("no new PEAD trades", block)                         # it compared ALL trades with one trade's cap
         self.assertIn("x.q * num(x.p.last) > cap * capPct / 100", block)
         self.assertIn("segBar + riskLine(list)", js)
-        self.assertIn("${riskLine(pos, true)}", js)
+        self.assertNotIn("${riskLine(pos, true)}", js)   # 2.9.173: the banner on every tab has it
 
 
 class BuyWindowUiTests(unittest.TestCase):
@@ -7062,8 +7062,8 @@ class RsBadgeTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         js = (root / "intelligence.js").read_text(encoding="utf-8")
         self.assertIn("v >= 90 ? 2 : v >= 85 ? 1 : 0", js)
-        self.assertIn("${rsBadge(x.sym)}${adrTag(x.sym)}${indTag(x.sym)}", js)          # ready to buy (2.9.150: RS on every row; 2.9.154: industry rank, no Heating tag)
-        self.assertIn("${/^Darvas/.test(kind) ? rsBadge(sym, true) : ''}${indTag(sym)}", js)        # near entry / watching
+        self.assertIn("${resBadge(x.sym)}${rsBadge(x.sym)}<span class=\"dv-px n\">", js)          # ready to buy (2.9.173: industry and range behind More) (2.9.150: RS on every row; 2.9.154: industry rank, no Heating tag)
+        self.assertIn("${/^Darvas/.test(kind) ? rsBadge(sym, true) : ''}</div>", js)        # near entry / watching
         self.assertIn("rsLevel(b.w.r.symbol) - rsLevel(a.w.r.symbol)", js)             # Darvas tab: strongest first
         self.assertIn("<b class=\"dv-name\">${esc(r.symbol)}</b>${rsBadge(r.symbol, true)}", js)
         self.assertNotIn("rsLevel(x.symbol) >= ", js)                                  # nothing filtered out
@@ -7156,7 +7156,7 @@ class IndustryHeatTests(unittest.TestCase):
         js = (root / "intelligence.js").read_text(encoding="utf-8")
         self.assertIn("const hot = heatCard(false);", js)
         self.assertIn("if (seg === 'hot') return segBar + heatCard(true);", js)
-        self.assertIn("rsBadge(sym, true) : ''}${indTag(sym)}", js)
+        self.assertIn("const it = indTag(sym), ft = factTags(sym);", js)   # 2.9.173: industry rank behind More
         self.assertIn("Watch, not a buy.", js)
         eng = (root / "pead_v2.py").read_text(encoding="utf-8")
         self.assertIn('"industryHeat": pead_plus.industry_heat(ih_states, ih_ind)', eng)
@@ -7560,7 +7560,7 @@ class PageReview154Tests(unittest.TestCase):
         self.assertIn("`only at ${w(z.low)}`", js)
         self.assertNotIn("the today's zone", js)
         self.assertNotIn("Closed inside the ${sw === 'today' ? \"today's\"", js)
-        self.assertIn("`Risk if bought ${when}`", js)
+        self.assertIn("riskTxt(num(z.riskPct), 5)", js)   # 2.9.173: risk in the levels line
         self.assertIn("% at this price)", js)
 
     def test_my_trades_old_news_and_result_day_low(self):

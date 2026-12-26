@@ -73,13 +73,13 @@ class PageWordingTests(unittest.TestCase):
 
     def test_risk_net_and_gap_match(self):
         self.assertIn("o.rEnd += (s - e) / (e - s0) * leftFrac(p)", JS)
-        self.assertIn("net vs your buys", JS)
+        self.assertIn("on your buys", JS)   # 2.9.173: one figure first
         self.assertIn("bpct: below ? (last - below) / last * 100 : null", JS)
 
     def test_cards_in_action_order_and_labels(self):
         self.assertIn("byUrgency(list).map(p =>", JS)
         self.assertIn("const stale = n.date && !freshNote(n);", JS)
-        self.assertIn("day's low is at or below", JS)
+        self.assertIn("if the day's low reaches", JS)   # 2.9.173 shorter wording
         self.assertNotIn("Buy only if the day's low touches", JS)
         self.assertIn("Max per trade <input", HTML)
         self.assertNotIn(">PEAD cap <input", HTML)
