@@ -7417,7 +7417,7 @@ class TrendAndStripTests(unittest.TestCase):
         html = (root / "index.html").read_text(encoding="utf-8")
         self.assertEqual(html, (root / "intelligence.html").read_text(encoding="utf-8"))
         self.assertIn("${trendBlock(it)}", js)
-        self.assertIn("['rs4w', 'RS 4w', rs4w]", js)
+        self.assertIn("['rs4w', 'RS change 4 wk', rs4w]", js)
         self.assertIn("['rsup', 'RS rising',", js)
         self.assertIn("(r.strip || [])", js)
         self.assertIn(".emc{", html)

@@ -46,3 +46,23 @@ class Wording(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScreenerLevels174(unittest.TestCase):
+    """2.9.174 (owner, 26 Dec): every Screener and PEAD row shows its levels under the name, or why it has none."""
+
+    def test_levels_from_data_only(self):
+        block = JS[JS.index("  function rowLevels0(it) {"):JS.index("  function viewScreen() {")]
+        self.assertIn("stopNow(hp)", block)                                   # your trade's own stop
+        self.assertIn("num(pl.entry), sl = num(pl.sl)", block)               # the PEAD plan
+        self.assertIn("dr.next && dr.next.ok", block)                         # the Darvas zone for the next session
+        self.assertIn("No buy level: the stop would be", block)               # a plain reason, never a made-up level
+        self.assertIn("'No buy level yet: no entry signal so far'", block)
+
+    def test_on_the_phone_column(self):
+        self.assertIn("<span class=\"scr-lv${lv.none ? ' none' : lv.skip ? ' skip' : ''}\">", JS)
+        self.assertIn("(rowLevels(it))}</div>", JS)                            # PEAD list rows too
+        self.assertIn(".scr-sym span.scr-lv{", HTML)
+
+    def test_same_sector_skip_on_row(self):
+        self.assertIn("skip: you hold ${same.join(', ')} in this sector", JS)
