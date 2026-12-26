@@ -1318,3 +1318,6 @@ Research 25 Dec 2026 (owner: "he looks at the parent index, like NIFTY IPO") - N
 - Trades typed there live in this browser only (pead.nlt, no quantity) with the PEAD exit worked out on the page (nlPead = position_view; 537 random trades, 0 differences). They count for the page's sector and places notes on New listings, not in positions.json, alerts or the live record. Shown at the top of New listings and in Today's "New listings to watch".
 - Data: every new-listing row has a chart (60 sessions) with e0 (EMAs before it) and the shared `sessions` dates, plus `sector`. NEWLIST_REV 2.9.176 recomputes once.
 - Not run on a live day yet; first chance Mon 28 Dec. Tests: tests/test_newlist_watch176.py.
+
+Research 26 Dec 2026 (owner's Quick Heal tweet: "the faster the momentum, the tighter the exit") - research/lab/s8/pdl_exit.py
+- Exit on a break of the previous day's low (intraday or on the close; all or half) once the previous close is 10 / 15 / 20 / 25% above the 10 EMA, on top of each setup's own exit. Per trade: within +/-0.04R for PEAD / Darvas; the intraday version hurts PEG (+0.90R -> +0.62R at 15%). Account: 26.3% to 32.9% a year depending on the threshold with no steady pattern (baseline 28.2% / 21% / 26.4%); 2024-26 25.2-27.9%. Treated as noise. Exit rules unchanged.
