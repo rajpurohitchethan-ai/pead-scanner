@@ -11,7 +11,7 @@ JS = (ROOT / "intelligence.js").read_text(encoding="utf-8")
 
 def pick(rows):
     """Run the page's own helpers on rows; returns the symbols in each group."""
-    block = JS[JS.index("  const nlBar = r =>"):JS.index("  function nlFellRow(r, day) {")]
+    block = JS[JS.index("  const nlBar = r =>"):JS.index("  // 2.9.176 (owner, 26 Dec: \"make it properly")]
     src = ("const num = v => v === null || v === undefined || isNaN(v) ? null : Number(v);\n" + block
            + "const R = " + json.dumps(rows) + ";\nconsole.log(JSON.stringify([R.filter(nlFell).map(r => r.symbol), R.filter(nlMissHigh).map(r => r.symbol)]));")
     return json.loads(subprocess.run(["node", "-e", src], capture_output=True, text=True, check=True).stdout)
@@ -44,10 +44,10 @@ class Groups(unittest.TestCase):
 
 class DisplayOnly(unittest.TestCase):
     def test_levels_and_wording(self):
-        block = JS[JS.index("  function nlFellRow(r, day) {"):JS.index("  function viewNewlist() {")]
-        for x in ("Buy above", "Stop <b", "Close <b", "Box high <b", "watch for a move above that day's high", "<summary>More</summary>"):
+        block = JS[JS.index("  function nlFellRow(r, day, short) {"):JS.index("  function viewNewlist() {")]
+        for x in ("Buy above", "Stop <b", "Shares <b", "Close <b", "Box high", "<summary>More</summary>", "I bought this"):
             self.assertIn(x, block)
-        self.assertIn("To watch, not one of your buy rules.", JS)
+        self.assertIn("A separate kind of trade, not one of your buy rules.", JS)
 
     def test_no_engine_or_alert_reads_it(self):
         for f in ("pead_plus.py", "pead_v2.py", "live_prices.py"):

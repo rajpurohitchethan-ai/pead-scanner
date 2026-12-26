@@ -1686,9 +1686,12 @@
     const cats = reactingNews();
     const newsGrp = `<div class="bl-grp"><h4><span class="vpill v-held">N</span> News the market is acting on <span class="meta">${cats.length || ''}</span></h4>${cats.length ? `<div class="dv-list wlist">${cats.slice(0, 6).map(catRow).join('')}</div>` : `<p class="meta">No stock with fresh news is up ${REACT_PCT}%+ on ${REACT_VOL}x volume right now.</p>`}${hint(`Business news from the last two days where the stock is up ${REACT_PCT}%+ today on ${REACT_VOL}x+ its usual volume. Information, not a buy signal. ${goLink('news', 'All news')}.`)}</div>`;
     // 2.9.173: the other two kinds of trade, one line each, so every kind has its place on the buy list
-    const nlB = NL(), nlN = nlB && nlB.rows ? nlB.rows.filter(r => r.status === 'waiting' && r.liquid).length : 0, nlF = nlB && nlB.rows ? nlB.rows.filter(nlFell).length : 0, s2B = S2(), s2N = s2B && s2B.rows ? s2Split(s2B.rows).fresh.length : 0;
-    const otherK = nlB || s2B ? `<div class="bl-grp"><h4><span class="vpill v-held">4</span> Other kinds of trade</h4><p class="meta">${nlB ? `<b>${goLink('newlist', 'New listings')}</b>: ${nlN} buy-stop${nlN === 1 ? '' : 's'} for the next session (buy above the box high, before 9:15).${nlF ? ` ${nlF} to watch: crossed the box, closed back below.` : ''}` : ''}${nlB && s2B ? '<br>' : ''}${s2B ? `<b>${goLink('setup2', 'Setup 2')}</b>: ${s2N ? `${s2N} new` : 'nothing new'}. For information only, not one of your rules.` : ''}</p></div>` : '';
-    const buyList = `<section class="td-sec buylist">${bear ? '<p class="note warn-t">Bear market: no new trades until the gauge turns. The list is for watching only.</p>' : ''}${buySec}${nearSec}${watchSec2}${otherK}${nearL.concat(watchL).some(x => x.k === 'Darvas' && x.rs) ? hint(RS_NOTE, 'What RS 90+ / RS 85+ means') : ''}</section>`;
+    const nlB = NL(), nlN = nlB && nlB.rows ? nlB.rows.filter(r => r.status === 'waiting' && r.liquid).length : 0, nlFs = nlB && nlB.rows ? nlB.rows.filter(nlFell).sort((x, y) => nlUnder(x) - nlUnder(y)) : [], s2B = S2(), s2N = s2B && s2B.rows ? s2Split(s2B.rows).fresh.length : 0;
+    // 2.9.176: the watch group with its levels, and what the trades typed on New listings need
+    const nlOwn = nlTrades().map(t => ({ t, z: nlDo(t) })), nlX = nlFs.filter(r => ['crossed', 'back'].includes(nlState(r).k)).length;
+    const nlSecT = nlFs.length || nlOwn.length ? `<div class="bl-grp"><h4><span class="vpill v-watch">N</span> New listings to watch <span class="meta">${nlFs.length || ''}</span></h4>${nlOwn.length ? `<div class="dv-list wlist">${nlOwn.map(({ t, z }) => `<div class="wrow"><div class="wtop"><b>${esc(t.s)}</b><span class="tag ${z.a[1] === 'good' ? 'go' : z.a[1]}">${z.a[0]}</span><span class="meta">your trade on this phone</span></div><div class="wnow">${z.a[2]}</div></div>`).join('')}</div>` : ''}${nlFs.length ? `<p class="meta">Crossed the box on ${dt(nlB.asOf)}, closed back below. ${nlX ? `<b>${nlX} crossed today.</b> ` : ''}Not one of your buy rules.</p><div class="dv-list wlist">${nlFs.slice(0, 5).map(r => nlFellRow(r, dt(nlB.asOf), true)).join('')}</div>` : ''}<p class="meta">${goLink('newlist', nlFs.length > 5 ? `All ${nlFs.length}, how to order, and "I bought this"` : 'How to order, and "I bought this"')}</p></div>` : '';
+    const otherK = nlB || s2B ? `<div class="bl-grp"><h4><span class="vpill v-held">4</span> Other kinds of trade</h4><p class="meta">${nlB ? `<b>${goLink('newlist', 'New listings')}</b>: ${nlN} buy-stop${nlN === 1 ? '' : 's'} for the next session (buy above the box high, before 9:15).` : ''}${nlB && s2B ? '<br>' : ''}${s2B ? `<b>${goLink('setup2', 'Setup 2')}</b>: ${s2N ? `${s2N} new` : 'nothing new'}. For information only, not one of your rules.` : ''}</p></div>` : '';
+    const buyList = `<section class="td-sec buylist">${bear ? '<p class="note warn-t">Bear market: no new trades until the gauge turns. The list is for watching only.</p>' : ''}${buySec}${nearSec}${watchSec2}${nlSecT}${otherK}${nearL.concat(watchL).some(x => x.k === 'Darvas' && x.rs) ? hint(RS_NOTE, 'What RS 90+ / RS 85+ means') : ''}</section>`;
     // 2.9.139: Today in four sections; your trades sit beside them on a wide screen (on a phone: the glance tile)
     const more = `<p class="td-more">Details: ${goLink('record', 'Market gauge and the rules')} · ${goLink('record', 'The board\'s live record')} · ${goLink('radar', 'All PEAD setups')} · ${goLink('darvas', 'Darvas')}</p>`;
     // 2.9.116 (owner, 8 Dec): when the live prices are from, with a refresh button; amber when older than 6 minutes
@@ -1703,7 +1706,7 @@
       + tile('Your trades', `${pos.length}<small>/${maxT}</small>`, pos.length ? (todo ? `${todo} need${todo === 1 ? 's' : ''} a look` : 'all on hold') : 'none open', todo ? 'warn' : '', 'trades')
       + tile(!tradingDay ? `Buys on ${esc(lastWd || 'last day')}` : closed ? 'Were buys today' : 'Ready to buy', String(open.length), closed ? `at the ${!tradingDay ? esc(dt(lastDay)) + ' ' : ''}close` : 'buy 3:15-3:25 pm', open.length ? 'go' : '')
       + tile('Near entry', String(nearL.filter(x => !x.skip).length), `${watchL.filter(x => !x.skip).length} more watching`, '')
-      + (() => { const b = NL(); if (!b || !b.rows) return ''; const x = Object.values((nlLive() || {}).hits || {}).filter(h => !h.gap).length, n = b.rows.filter(r => r.status === 'waiting' && r.liquid).length; return tile('New listings', x ? String(x) : String(n), x ? 'box high crossed today' : 'buy-stops to set', x ? 'go' : '', 'newlist'); })()   // 2.9.169
+      + (() => { const b = NL(); if (!b || !b.rows) return ''; const x = Object.values((nlLive() || {}).hits || {}).filter(h => !h.gap).length, n = b.rows.filter(r => r.status === 'waiting' && r.liquid).length; return (w => tile('New listings', x ? String(x) : String(n), x ? 'box high crossed today' : `buy-stops to set${w ? `, ${w} to watch` : ''}`, x ? 'go' : '', 'newlist'))(b.rows.filter(nlFell).length); })()   // 2.9.169
       + (nextEv ? tile('Next event', dt(nextEv.date), esc(nextEv.label), '') : '') + '</div>';
     const [seg, segBar] = segs('today', [['buy', 'Buy list', open.length + nearL.filter(x => !x.skip).length], ['heat', 'Hot industries'], ['news', 'News'], ['mine', 'Watchlist']], 'buy');
     const hot = heatCard(false);
@@ -2649,7 +2652,7 @@
     return { qty: Math.min(byR, byC), R, capped: byC < byR, top, bear: !(f > 0) };
   }
   const nlTag = r => r.kind === 'listing-high' ? '<span class="tag go">Listing-day high</span>' : '<span class="tag">Box</span>';
-  const nlWarn = r => [r.marketOk === false ? 'market filter off' : '', r.surveillance ? 'exchange caution' : '', !r.liquid ? `₹${num(r.to20).toFixed(1)} Cr a day (needs ${(NL().rules || {}).liqCr || 5})` : ''].filter(Boolean);
+  const nlWarn = r => [r.marketOk === false ? 'market filter off' : '', ...(r.status === 'waiting' ? nlLimits(r).stops.filter(t => /^(you already hold|all )/.test(t)) : []), r.surveillance ? 'exchange caution' : '', !r.liquid ? `₹${num(r.to20).toFixed(1)} Cr a day (needs ${(NL().rules || {}).liqCr || 5})` : ''].filter(Boolean);
   // 2.9.170: one simple table (owner, 25 Dec: "very messy"). Tap a row for the box and the dates.
   const nlP = v => num(v) >= 1000 ? inr(v, 0) : inr(v);
   const nlRow = (cells, det, cls = '') => `<details class="nl-r ${cls}"><summary>${cells.map((c, i) => `<span class="${i ? 'n' : 'nl-s'}">${c}</span>`).join('')}</summary><div class="nl-d">${det}</div></details>`;
@@ -2683,13 +2686,100 @@
   const nlFell = r => !!(r.liquid && r.today && r.today.box && nlBar(r) && num(r.close) <= num(r.today.box.high) && (r.status === 'today' || r.status === 'nobox'));
   const nlUnder = r => (1 - num(r.close) / num(r.today.box.high)) * 100;
   const nlMissHigh = r => { const b = nlBar(r); return !!(r.liquid && b && r.status !== 'old' && !(r.today && r.today.box) && b.h > b.ph && b.c <= b.ph); };
-  function nlFellRow(r, day) {
-    const bx = r.today.box, hi = nlBar(r).h, st = hi * (1 - (num(((NL() || {}).rules || {}).stopPct) || 5) / 100), u = nlUnder(r);
-    const did = r.today.gap ? `It opened ${num(r.today.openPct).toFixed(1)}% above its box, so your rule took no buy.` : `If your buy-stop was set, it filled at ${inr(r.today.buy)} on ${day}: hold it by its stop, ${inr(r.today.stop)}.`;
-    return `<div class="wrow"><div class="wtop"><b>${esc(r.symbol)}</b><span class="tag">${u < 0.05 ? 'at its box high' : `${u.toFixed(1)}% under its box`}</span></div>`
-      + `<div class="wlev">${[`Buy above <b class="n">${inr(hi)}</b>`, `Stop <b class="n">${inr(st)}</b>`, `Close <b class="n">${inr(r.close)}</b>`, `Box high <b class="n">${inr(bx.high)}</b>`].map(x => `<span>${x}</span>`).join('')}</div>`
-      + `<div class="wnow">Went up to ${inr(hi)} on ${day}, above its box, but closed back under it. Next session, watch for a move above that day's high (${((hi / num(r.close) - 1) * 100).toFixed(1)}% away). Skip it if it opens 3% or more over.</div>`
-      + `<details class="wmore"><summary>More</summary><div>${nlChart(r, null, hi, st)}${did} ${nlInfo({ ...r, kind: '' }, bx)}${r.marketOk === true ? ' Both market filters are on.' : ''}</div></details></div>`;
+  // 2.9.176 (owner, 26 Dec: "make it properly in my web page so that I can add those whenever it crosses next time"):
+  // the level, stop and shares to order, whether it crossed today (live.json newListings.watch, about every 5 minutes),
+  // which of your limits skip it, and "I bought this". Bought ones stay in this browser ('pead.nlt') with the PEAD exit
+  // line. Not a buy rule: no engine signal, alert, official count or live record reads any of it.
+  const nlTrades = () => { const v = store.get('nlt', []); return Array.isArray(v) ? v.filter(t => t && t.s && t.d && num(t.p) && num(t.st) && num(t.st) < num(t.p)) : []; };
+  const nlSec = r => { if (r.sector) return r.sector; const it = (S.data.items || []).find(x => x.symbol === r.symbol); return it ? (P(it).sectorKey || it.sector || null) : null; };
+  const nlOpen = () => { const m = new Map(); (S.data.positions || []).forEach(p => m.set(p.symbol, p.sector)); [...s2Trades(), ...nlTrades()].forEach(t => { if (!m.has(t.s)) m.set(t.s, t.sec || null); }); return m; };
+  // your own limits on this stock: stops = the rule says skip, notes = look first
+  function nlLimits(r) {
+    const b = NL() || {}, g = (S.data || {}).market || {}, open = nlOpen(), sec = nlSec(r), sv = r.surveillance, mx = num(g.maxTrades), out = { stops: [], notes: [], held: open.has(r.symbol) };
+    if (b.market && b.market.ok === false) out.stops.push('the market filter is off');
+    if (num(g.riskFactor) === 0) out.stops.push('no buying in a bear market');
+    if (sv && sv.level === 'BLOCK') out.stops.push(`the exchange blocks new buys (${(sv.tags || []).join(', ') || 'surveillance'})`);
+    const same = sec ? [...open].filter(([s, x]) => x === sec && s !== r.symbol).map(([s]) => s) : [];
+    if (same.length) out.stops.push(`you already hold ${same.join(', ')} in ${sec} (one trade per sector)`);
+    if (!out.held && mx !== null && open.size >= mx) out.stops.push(`all ${mx} trade places are used`);
+    if (sv && sv.level !== 'BLOCK') out.notes.push(`Exchange caution: ${(sv.tags || []).join(', ')}.`);
+    if (!sec) out.notes.push('Its sector is not in the data: check that you hold nothing similar.');
+    return out;
+  }
+  const nlNext = () => { const b = NL() || {}, s = S2(), d = s && s.asOf === b.asOf && s.buyOn ? s.buyOn : null; return d && d > String(b.asOf) ? d : null; };
+  // where a watched stock is now: wait | crossed | back (crossed, now under the level) | gap | no (session over, no cross)
+  function nlState(r) {
+    const lv = nlLive(), x = lv && lv.watch ? lv.watch[r.symbol] : null, over = !!lv && istHM() >= 930;
+    if (x && x.buy && x.gap) return { k: 'gap', x, at: lv.at };
+    if (x && x.buy) return { k: num(x.price) > num(x.level) ? 'crossed' : 'back', x, at: lv.at, over };
+    if (x) return { k: over ? 'no' : 'wait', x, at: lv.at };
+    return { k: 'wait', x: null };
+  }
+  const nlForm = (r, p, st) => `<div class="s2-f"><label>Price paid <input class="n" type="number" step="0.05" min="0" inputmode="decimal" data-f="p" value="${num(p).toFixed(2)}"></label><label>Stop <input class="n" type="number" step="0.05" min="0" inputmode="decimal" data-f="st" value="${num(st).toFixed(2)}"></label><label>Bought on <input class="n" type="date" max="${istDate()}" data-f="d" value="${istDate()}"></label>
+      <button type="button" data-act="nl-save" data-sym="${esc(r.symbol)}" data-sec="${esc(nlSec(r) || '')}">Save on this phone</button><p class="meta warn-t" data-f="msg"></p></div>`;
+  function nlFellRow(r, day, short) {
+    const bx = r.today.box, hi = nlBar(r).h, s0 = (num(((NL() || {}).rules || {}).stopPct) || 5) / 100, z = nlState(r), x = z.x, lim = nlLimits(r), skip = lim.stops, k = 'nlb:' + r.symbol, op = S.open.has(k);
+    const buy = x && x.buy && !x.gap ? num(x.buy) : hi, st = x && x.buy && !x.gap ? num(x.stop) : hi * (1 - s0), nd = nlNext(), when = nd ? s2Day(nd) : 'next session', t = z.at ? s2Hm(z.at) : '', seen = x && x.at ? s2Hm(x.at) : '';
+    const tag = z.k === 'crossed' ? '<span class="tag go">Crossed today</span>' : z.k === 'back' ? '<span class="tag warn">Crossed, now back under</span>' : z.k === 'gap' ? '<span class="tag bad">Opened too high</span>' : z.k === 'no' ? '<span class="tag">Did not cross</span>' : `<span class="tag">${x ? 'Not crossed yet' : 'Waiting'}</span>`;
+    const now = z.k === 'crossed' ? `<b>Went above ${inr(hi)} today</b>, seen at ${seen}. ${z.over ? 'It was above it at the last price.' : `Now ${inr(x.price)} at ${t}. Your buy-stop has filled, or buy at 3:15 to 3:25 pm if it is still above.`}`
+      : z.k === 'back' ? `<b>Went above ${inr(hi)} today</b>, seen at ${seen}, but ${z.over ? 'ended' : 'is now'} back at ${inr(x.price)}. ${z.over ? '' : 'Without a filled order, buy only if it is above again at 3:15 pm.'}`
+      : z.k === 'gap' ? `It opened ${num(x.openPct).toFixed(1)}% above the level, so skip it.`
+      : z.k === 'no' ? `It stayed under ${inr(hi)} today. The next update moves it to the buy orders if it still has a tight box, or takes it off.`
+      : x ? `Now ${inr(x.price)} at ${t}, ${((hi / num(x.price) - 1) * 100).toFixed(1)}% under the level.` : `Watch it on ${when}. The buy price is the ${day} high, ${((hi / num(r.close) - 1) * 100).toFixed(1)}% above the close.`;
+    const lev = [`Buy above <b class="n">${inr(hi)}</b>`, `Stop <b class="n">${inr(st)}</b>`, `Shares <b class="n">${nlQty(buy, st)}</b>`, x ? `Now <b class="n">${inr(x.price)}</b>` : `Close <b class="n">${inr(r.close)}</b>`];
+    const did = r.today.gap ? `On ${day} it opened ${num(r.today.openPct).toFixed(1)}% above its box, so your rule took no buy.` : `If your ${day} buy-stop was set, it filled at ${inr(r.today.buy)}: you hold it already, with the stop at ${inr(r.today.stop)}.`;
+    return `<div class="wrow"${skip.length ? ' data-skip="1"' : ''}><div class="wtop"><b>${esc(r.symbol)}</b>${tag}${resBadge(r.symbol)}</div><div class="wlev">${lev.map(v => `<span>${v}</span>`).join('')}</div>`
+      + `${lim.held ? '<div class="wnow"><b>You already hold it.</b></div>' : skip.length ? `<div class="skip-why">Your limits skip it: ${esc(skip.join('; '))}.</div>` : ''}<div class="wnow">${now}${lim.notes.length ? ` ${esc(lim.notes.join(' '))}` : ''}</div>`
+      + (short ? '' : `<details class="wmore"><summary>More</summary><div>${nlChart(r, null, hi, st)}Box high ${inr(bx.high)}. ${did} ${nlInfo({ ...r, kind: '' }, bx)}</div></details>`
+        + (lim.held ? '' : `<button type="button" class="more-btn" data-act="tog" data-k="${esc(k)}" aria-expanded="${op}">${op ? 'Cancel' : 'I bought this'}</button>${op ? nlForm(r, buy, st) : ''}`)) + '</div>';
+  }
+  // The PEAD exit on daily closes, as position_view works it out: the stop until a close at +1R, then cost, half under the
+  // 10 EMA and the rest under the 20 EMA; from a close at +3R the 20 and 50 EMA. bars = [[date, close]], e0 = EMAs before them.
+  function nlPead(t, bars, e0) {
+    const e = num(t.p), st = num(t.st), R = e - st, N = [10, 20, 50], em = e0 ? e0.map(num) : [null, null, null], o = { e, st, R, best: null, half: null, out: null, n: 0 };
+    for (const [d, c] of bars) {
+      N.forEach((n, i) => { em[i] = em[i] === null ? c : em[i] + 2 / (n + 1) * (c - em[i]); });
+      if (d < t.d) continue;
+      o.n++; o.best = Math.max(o.best ?? c, c); o.last = c; o.at = d;
+      const one = o.best >= e + R, wide = o.best >= e + 3 * R, fast = wide ? em[1] : em[0], slow = wide ? em[2] : em[1];
+      o.one = one; o.wide = wide; o.rest = one ? Math.max(e, slow) : st; o.fast = one ? Math.max(o.rest, fast) : null;
+      o.restName = !one ? 'your stop' : slow > e ? `the ${wide ? 50 : 20} EMA` : 'the price you paid'; o.fastName = `the ${wide ? 20 : 10} EMA`;
+      if (c < o.rest) { o.out = { d, c, name: o.restName, line: o.rest }; break; }
+      if (one && !o.half && c < o.fast) o.half = { d, c, name: o.fastName };
+    }
+    if (!o.n) { o.rest = st; o.restName = 'your stop'; }
+    return o;
+  }
+  function nlBars(sym) {
+    const b = NL() || {}, r = (b.rows || []).find(x => x.symbol === sym), c = r && r.chart, cal = b.sessions || [];
+    const ds = c && c.c ? (c.d || cal.slice(-c.c.length)) : [];
+    return ds.length && ds.length === c.c.length && (!c.start || c.e0) ? { bars: ds.map((d, i) => [d, num(c.c[i])]), e0: c.e0 || null } : null;
+  }
+  // [label, class, sentence] for one trade typed here
+  function nlDo(t) {
+    const y = nlBars(t.s); if (!y) return { a: ['No price', 'warn', 'This stock is not in the last data run, so its line cannot be worked out. Keep to your stop.'], o: null };
+    const o = nlPead(t, y.bars, y.e0), asOf = (NL() || {}).asOf, lv = nlLive(), wx = lv ? ((lv.watch || {})[t.s] || (lv.hits || {})[t.s]) : null, q = String(asOf) < istDate() ? s2Quote(t.s) || (wx && num(wx.price) ? { p: num(wx.price), at: s2Hm(lv.at) } : null) : null;
+    const p = q ? q.p : o.last ?? null, live = !!q, halfDue = o.one && !o.half, res = (label, c, txt) => ({ a: [label, c, txt], o, p, live, at: q ? q.at : null });
+    if (o.out) return res('Sell all', 'bad', `It closed at ${inr(o.out.c)} on ${dt(o.out.d)}, below ${o.out.name} (${inr(o.out.line)}). Sell all of it at the next 3:15 to 3:25 pm.`);
+    if (live && p < o.rest) return res('Sell all at 3:15', 'bad', `It is below ${o.restName} (${inr(o.rest)}). If it still is at 3:15 pm, sell all of it by 3:25.`);
+    if (live && halfDue && p < o.fast) return res('Sell half at 3:15', 'warn', `It is below ${o.fastName} (${inr(o.fast)}). If it still is at 3:15 pm, sell half by 3:25.`);
+    if (o.half && o.half.d === asOf) return res('Sell half', 'warn', `It closed below ${o.half.name} on ${dt(o.half.d)}. Sell half at the next 3:15 to 3:25 pm.`);
+    if (!o.n) return res('Hold', 'good', `Your stop is ${inr(o.st)}. If the price is under it at 3:15 pm, sell.`);
+    return res('Hold', 'good', !o.one ? `The stop stays at ${inr(o.st)} until a close at ${inr(o.e + o.R)}.` : `${o.half ? `Half was due on ${dt(o.half.d)}. The rest goes` : `Half goes on a close below ${inr(o.fast)} (${o.fastName}), the rest`} on a close below ${inr(o.rest)} (${o.restName}).`);
+  }
+  function nlTradeCard(t) {
+    const z = nlDo(t), k = 'nlx:' + t.id, ask = S.open.has(k), r = z.p !== null && z.p !== undefined && z.o ? (z.p - z.o.e) / z.o.R : null;
+    return `<div class="wrow"><div class="wtop"><b>${esc(t.s)}</b><span class="tag ${z.a[1] === 'good' ? 'go' : z.a[1]}">${z.a[0]}</span></div><div class="wlev">${[`Bought <b class="n">${inr(t.p)}</b> on ${dt(t.d)}`, `Stop <b class="n">${inr(z.o ? z.o.rest : t.st)}</b>`, z.p ? `${z.live ? 'Now' : 'Close'} <b class="n">${inr(z.p)}</b>` : '', r === null ? '' : `<b class="n ${cls(r)}">${r >= 0 ? '+' : '−'}${Math.abs(r).toFixed(1)}R</b>`].filter(Boolean).map(v => `<span>${v}</span>`).join('')}</div><div class="wnow">${z.a[2]}</div>
+      <button type="button" class="linkbtn s2-rm" data-act="nl-del" data-id="${esc(t.id)}">${ask ? 'Tap again to remove it from this phone' : 'Sold it, or typed it wrong? Remove'}</button></div>`;
+  }
+  const nlTradesHtml = () => { const own = nlTrades(); return own.length ? `<h3 class="s2-h">Your new-listing trades <span class="tag">${own.length}</span></h3><div class="dv-list wlist">${own.map(nlTradeCard).join('')}</div><p class="meta">Saved on this phone only, with no phone alert. Look here at 3:15 pm each trading day.</p>` : ''; };
+  // how last session's watch ended
+  function nlWasHtml(rows) {
+    const l = rows.filter(r => r.was && r.liquid); if (!l.length) return '';
+    const d = dt((NL() || {}).asOf), end = r => { const w = r.was;
+      const next = nlFell(r) ? 'It closed back below its box, so it is on the watch again.' : r.status === 'waiting' && r.liquid ? `It is in the buy orders now, above ${inr(r.buy)}.` : r.status === 'today' ? '' : 'It has no tight box now, so it is off the list.';
+      return w.gap ? `opened 3% or more above ${inr(w.level)} on ${d}: no buy. ${next}` : w.crossed ? `crossed ${inr(w.level)} on ${d} and closed at ${inr(w.close)}. ${next}` : `did not cross ${inr(w.level)} on ${d}. ${next}`; };
+    return `<details class="dv-day s2-fold"><summary><b>How the ${dt(l[0].was.date)} watch ended (${l.length})</b></summary><div class="dv-list wlist">${l.map(r => `<div class="wrow"><div class="wnow"><b>${esc(r.symbol)}</b> ${end(r)}</div></div>`).join('')}</div></details>`;
   }
   function viewNewlist() {
     const b = NL(), g = (S.data || {}).market || {}, gz = GZ[g.regime], { rk } = riskSet(), f = num(g.riskFactor) ?? 0;
@@ -2707,13 +2797,14 @@
     const fold = (n, title, body) => n ? `<details class="dv-day s2-fold"><summary><b>${title}</b></summary>${body}</details>` : '';
     const past = fold(tod.length, `Crossed on ${day} and closed above (${tod.length}): don't chase`, `<p class="meta">If your buy-stop was set, it filled at "Bought at": hold it by the stop. If you missed it, wait for the next box.</p><div class="nl-t">${nlHead(['Stock', 'Bought at', 'Stop', 'Close', ''])}${tod.map(r => nlRow([esc(r.symbol), nlP(r.today.buy), nlP(r.today.stop), nlP(r.close), ''], nlChart(r, null, r.today.buy, r.today.stop) + nlInfo(r, r.today.box))).join('')}</div>`);
     const x = NL_FAIL;
-    const fellHtml = `<h3 class="s2-h">Crossed the box, closed back below <span class="tag">${fell.length}</span></h3>${fell.length ? `<p class="meta">To watch, not one of your buy rules. In past data these did about as well as a normal box, not better.</p><div class="dv-list wlist">${fell.map(r => nlFellRow(r, day)).join('')}</div>` : `<div class="empty">No new listing did this on ${day}.</div>`}`
+    const nd = nlNext(), fellHtml = `<h3 class="s2-h" id="nl-fell">Crossed the box, closed back below <span class="tag">${fell.length}</span></h3>${fell.length ? `<p class="meta">A separate kind of trade, not one of your buy rules. In past data these did about as well as a normal box, not better.</p><div class="dv-list wlist">${fell.map(r => nlFellRow(r, day)).join('')}</div>
+      <div class="card nl-how"><b>To buy one${nd ? ` on ${s2Day(nd)}` : ' next session'}</b><ol><li>Before 9:15 am, set a <b>buy-stop</b> at "Buy above" for the shares shown.</li><li>Cancel it if the stock opens 3% or more above that price.</li><li>No order set? Look here at 3:15 pm and buy by 3:25 if it is still above the price.</li><li>Tap <b>I bought this</b>. The page then shows its stop and when to sell.</li></ol><p class="meta">Each stock is watched for one session. If it does not cross, it moves to the buy orders above while it still has a tight box, or drops off. While the market is open the prices here come about every 5 minutes. No phone alert is sent for this group.</p></div>` : `<div class="empty">No new listing did this on ${day}.</div>`}${nlWasHtml(rows)}`
       + hint(`<p><b>${x.n} past cases</b> (new listings, 2018 to 2 Dec 2026, market filter on): the next session ${x.again} in 100 traded above that day's high and ${x.closeOver} in 100 closed above it.</p><p><b>Buying above that day's high</b>, 5% stop, PEAD exit: ${x.trades} trades, +${x.r}R each after costs, but +${x.rec}R in 2024-26 (${x.recN} trades). A normal box buy made +${x.boxR}R and +${x.boxRec}R the same way, so this is about as good as a normal box, not clearly better.</p><p>The gain came from stocks that closed within ${x.near}% of the box. Those that closed further below made about nothing. A few big winners make most of the average, so treat it as a watch.</p>`, 'What past data says');
     const missHtml = fold(missH.length, `Crossed the previous day's high, closed below it (${missH.length})`, `<p class="meta">For information. In ${x.pdN.toLocaleString('en-IN')} past cases the next day averaged +${x.pd}%, against +${x.all}% for any new listing on any day: no edge. Closest to its highest price first.</p><div class="nl-t">${nlHead(['Stock', 'Close', "Day's high", 'Prev high', 'From top'])}${missH.map(r => { const q = nlBar(r); return nlRow([esc(r.symbol), nlP(r.close), nlP(q.h), nlP(q.ph), `${num(r.offHighPct).toFixed(1)}%`], nlChart(r, null, null, null) + nlInfo(r, r.box) + (r.status === 'waiting' ? ` It has a buy order above ${inr(r.buy)}, in the table at the top.` : ' It has no tight box, so no buy level.')); }).join('')}</div>`);
     const plain = list => `<div class="nl-t">${nlHead(['Stock', 'Close', 'From high', 'Age', ''])}${list.map(r => nlRow([esc(r.symbol), nlP(r.close), `${num(r.offHighPct).toFixed(1)}%`, `${r.age}d`, ''], nlInfo(r, r.box) + ` Listing day ${inr(r.listLow)} to ${inr(r.listHigh)}${r.issue ? `, issue price ${inr(r.issue)}` : ''}.`)).join('')}</div>`;
     const noB = by('nobox').filter(r => !fell.includes(r));
     const about = hint(`<p><b>Box:</b> 3 to 20 sessions, at most ${ru.widthPct || 15}% from low to high, with the box high within 5% of the highest price since listing.</p><p><b>Buy:</b> buy-stop at the box high; no buy if it opens ${ru.gapPct || 3}%+ above. <b>Stop:</b> 5% under the buy. <b>Exit:</b> PEAD exit. NIFTY 500 above its 50 EMA and NIFTY IPO above its 50-day (added 25 Dec: buys under it lost -0.50R a trade in 2025-26), ₹5 Cr a day.</p><p><b>Test</b> (all NSE listings 2018 to 2026): ${t.trades} trades, +${t.r}R a trade; added to your system ${t.cagr}% a year vs ${(t.base || {}).cagr}%, same worst fall.</p>`, 'How it works');
-    return head + liveHtml + waitHtml + fellHtml + past + missHtml + fold(thin.length, `In a box but too thin, under ₹5 Cr a day (${thin.length})`, plain(thin)) + fold(noB.length, `No tight box at their highs (${noB.length})`, plain(noB)) + fold(by('old').length, `Older than ${ru.maxAge || 120} sessions (${by('old').length})`, plain(by('old'))) + about;
+    return nlTradesHtml() + head + liveHtml + waitHtml + fellHtml + past + missHtml + fold(thin.length, `In a box but too thin, under ₹5 Cr a day (${thin.length})`, plain(thin)) + fold(noB.length, `No tight box at their highs (${noB.length})`, plain(noB)) + fold(by('old').length, `Older than ${ru.maxAge || 120} sessions (${by('old').length})`, plain(by('old'))) + about;
   }
 
 
@@ -2990,7 +3081,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.175';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.176';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';
@@ -3256,6 +3347,16 @@
     }
     const sd = e.target.closest('[data-act="s2-del"]');
     if (sd) { const k = 's2x:' + sd.dataset.id; if (S.open.has(k)) { S.open.delete(k); store.set('s2t', s2Trades().filter(t => t.id !== sd.dataset.id)); } else S.open.add(k); render(); return; }
+    const ns = e.target.closest('[data-act="nl-save"]');               // 2.9.176
+    if (ns) {
+      const box = ns.closest('.s2-f'), v = f => box.querySelector(`[data-f="${f}"]`).value, p = num(v('p')), st = num(v('st')), d = String(v('d') || ''), msg = box.querySelector('[data-f="msg"]');
+      const bad = !(p > 0) || !(st > 0) ? 'Type the price you paid and the stop.' : !(st < p) ? 'The stop has to be below the price you paid.' : !/^\d{4}-\d\d-\d\d$/.test(d) || d > istDate() ? 'Pick the day you bought it.' : '';
+      if (bad) { msg.textContent = bad; return; }
+      store.set('nlt', [...nlTrades(), { id: ns.dataset.sym + ':' + Date.now(), s: ns.dataset.sym, d, p, st, sec: ns.dataset.sec }]);
+      S.open.delete('nlb:' + ns.dataset.sym); render(); window.scrollTo(0, 0); return;
+    }
+    const nd = e.target.closest('[data-act="nl-del"]');
+    if (nd) { const k = 'nlx:' + nd.dataset.id; if (S.open.has(k)) { S.open.delete(k); store.set('nlt', nlTrades().filter(t => t.id !== nd.dataset.id)); } else S.open.add(k); render(); return; }
     const tg = e.target.closest('[data-act="tog"]'); if (tg) { const k = tg.dataset.k; S.open.has(k) ? S.open.delete(k) : S.open.add(k); render(); return; }   // 2.9.157
     const hrow = e.target.closest('.hrow'); if (hrow) { const k = 'heat:' + hrow.dataset.hsector; S.open.has(k) ? S.open.delete(k) : S.open.add(k); render(); return; }   // 2.9.126
     if (e.target.closest('[data-act="ind-all"]')) { S.open.add('indlist'); render(); return; }

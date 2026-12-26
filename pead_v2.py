@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.175"
+ENGINE_VERSION = "2.9.176"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -9359,7 +9359,7 @@ def setup2_checks(store: "EventStore", block: Any, today: date) -> dict[str, Any
 # sessions, and not be an ETF / fund). Bars: Upstox daily history from the listing, with the end-of-day files on top.
 # ---------------------------------------------------------------------------
 NEWLIST_PATH = MASTER_DIR / "new_listings.json"
-NEWLIST_REV = "2.9.172"
+NEWLIST_REV = "2.9.176"
 NEWLIST_IPO_PATH = MASTER_DIR / "index_ipo.json"
 NEWLIST_IPO_KEY = "NSE_INDEX|Nifty IPO"
 UPSTOX_HIST_URL = "https://api.upstox.com/v3/historical-candle/{key}/days/1/{to}/{frm}"
@@ -9476,7 +9476,7 @@ def new_listings_scan(now: datetime | None = None) -> dict[str, Any] | None:
             print(f"New listings: NIFTY IPO history failed ({type(exc).__name__}); kept the stored one")
     ipo = pead_plus.newlist_ipo_state(ipo_hist.get("dates") or [], ipo_hist.get("closes") or [], latest.isoformat())
     m_ok = pead_plus.newlist_market_ok(m500, ipo)
-    rows = []
+    rows, ds_all = [], set()
     for sym, r in reg.items():
         listed = parse_date(r["listed"])
         bars = {b[0]: list(b[1:]) for b in hist.get(sym) or []}
@@ -9502,15 +9502,24 @@ def new_listings_scan(now: datetime | None = None) -> dict[str, Any] | None:
         if row:
             row["name"] = r.get("name")
             row["surveillance"] = surveillance_for(sym)
-            if row["status"] in ("waiting", "today") or row.get("liquid"):    # 2.9.172 chart in the row (last 60 sessions)
-                k0 = max(0, len(ds) - 60)
-                row["chart"] = {"from": ds[k0], "to": ds[-1], "o": [round(x, 2) for x in cols[0][k0:]], "h": [round(x, 2) for x in cols[1][k0:]],
-                                "l": [round(x, 2) for x in cols[2][k0:]], "c": [round(x, 2) for x in cols[3][k0:]], "start": k0}
+            # 2.9.172 chart in the row (last 60 sessions); 2.9.176 every row, because a trade typed on the page needs its closes
+            k0 = max(0, len(ds) - 60)
+            ds_all.update(ds[k0:])
+            row["chart"] = {"from": ds[k0], "to": ds[-1], "o": [round(x, 2) for x in cols[0][k0:]], "h": [round(x, 2) for x in cols[1][k0:]],
+                            "l": [round(x, 2) for x in cols[2][k0:]], "c": [round(x, 2) for x in cols[3][k0:]], "start": k0}
+            if k0:                                               # 2.9.176: EMA 10 / 20 / 50 before the first bar shown, so the page's lines are exact
+                row["chart"]["e0"] = [round(pead_plus._ema_series(list(cols[3][:k0]), n)[-1], 3) for n in (10, 20, 50)]
+            row["chart"]["_d"] = ds[k0:]
             rows.append(row)
+    cal = sorted(ds_all)[-60:]
+    for row in rows:                                                 # one shared list of sessions; a row's own dates only when it missed one
+        own = row["chart"].pop("_d")
+        if own != cal[-len(own):]:
+            row["chart"]["d"] = own
     market = {"ok": m_ok, "asOf": latest.isoformat(), "nifty500": m500, "ipo": ipo}
     note = None if token else "No Upstox token on this run: only listings inside the stored end-of-day files are shown."
     view = pead_plus.newlist_view(rows, latest.isoformat(), market, note)
-    view["provisional"] = prov
+    view["provisional"], view["sessions"] = prov, cal
     json_dump_atomic(NEWLIST_PATH, {"asOf": latest.isoformat(), "rev": NEWLIST_REV, "provisional": prov, "eodRepairedAt": eod_repaired_at(days),
                                     "seed": [s for s in state.get("seed") or [] if s not in reg and s not in bad],
                                     "rows": dict(sorted(reg.items())),
@@ -10649,6 +10658,9 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
     new_listings = None
     try:                                                              # 2.9.169 new-listing box breakouts
         new_listings = new_listings_scan()
+        secs = {it.get("symbol"): ((it.get("plus") or {}).get("sectorKey") or it.get("sector")) for it in items}
+        for r_ in (new_listings or {}).get("rows") or []:                # 2.9.176 for the page's one-trade-per-sector note
+            r_["sector"] = secs.get(r_.get("symbol"))
     except Exception as exc:
         print(f"New listings skipped: {type(exc).__name__}: {exc}")
     setup2 = None

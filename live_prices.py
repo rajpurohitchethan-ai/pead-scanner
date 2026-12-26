@@ -870,14 +870,19 @@ def newlist_step(now: datetime) -> list[tuple[str, str, str, str]]:
     live high crossed today. One alert a stock a day; a 3%+ gap open is recorded but not alerted (the rule skips it)."""
     block, today = _PAGE.get("newListings") or {}, now.date().isoformat()
     rows = [r for r in block.get("rows") or [] if r.get("status") == "waiting" and r.get("liquid")]
+    watch = [r for r in block.get("rows") or [] if pp.newlist_fell(r)]              # 2.9.176: display only, never alerted
     asof = p.parse_date(block.get("asOf"))
-    if not rows or asof is None or p.trading_sessions_between(asof, now.date()) != 1:
+    if not (rows or watch) or asof is None or p.trading_sessions_between(asof, now.date()) != 1:
         return []
-    ohlc = p.upstox_ohlc([(r["symbol"], None) for r in rows], timeout=10)
+    ohlc = p.upstox_ohlc([(r["symbol"], None) for r in rows + watch], timeout=10)
     if _NEWLIST.get("date") != today:
         _NEWLIST.clear()
         _NEWLIST.update(date=today, asOf=block.get("asOf"), hits={})
     _NEWLIST["at"] = now.strftime("%H:%M")
+    seen = _NEWLIST.setdefault("watch", {})
+    for sym, x in pp.newlist_watch_live(watch, ohlc).items():                       # when the level was first seen crossed
+        at = (seen.get(sym) or {}).get("at") or (_NEWLIST["at"] if x.get("buy") else None)
+        seen[sym] = {**x, **({"at": at} if at else {})}
     out = []
     for r in pp.newlist_live(rows, ohlc):
         x, sym = r["cross"], r["symbol"]

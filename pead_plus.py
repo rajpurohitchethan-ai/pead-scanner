@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.175"
+MODULE_VERSION = "2.9.176"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -6856,8 +6856,45 @@ def newlist_row(sym: str, dates: list[str], o: list[float], h: list[float], l: l
         row["stop"] = _r2(box["high"] * (1 - NEWLIST["stopPct"] / 100))
         row["toBuyPct"] = round((box["high"] / c[-1] - 1) * 100, 1)
         row["kind"] = "listing-high" if abs(box["high"] - h[0]) < 1e-6 and row["absorbed"] else "box"
+    was = newlist_was(dates, o, h, l, c)
+    if was:
+        row["was"] = was                                             # 2.9.176 last session's watch: crossed or not
     row["status"] = ("old" if n > NEWLIST["maxAge"] else "today" if today and not today["gap"] else "waiting" if box else "nobox")
     return row
+
+
+def newlist_fell(row: dict[str, Any]) -> dict[str, Any] | None:
+    """2.9.176 display only: the last session went above the box high and closed back at or under it -> the level to
+    watch for ONE session (that day's high). Same test as on the page; not a buy rule, no alert reads it."""
+    t, ch = row.get("today") or {}, row.get("chart") or {}
+    bx, hs = t.get("box") or {}, ch.get("h") or []
+    if not (row.get("liquid") and bx.get("high") and hs and row.get("close") is not None) or row.get("status") not in ("today", "nobox"):
+        return None
+    return {"high": hs[-1], "boxHigh": bx["high"]} if row["close"] <= bx["high"] else None
+
+
+def newlist_was(dates: list[str], o: list[float], h: list[float], l: list[float], c: list[float]) -> dict[str, Any] | None:
+    """2.9.176 display only: a listing that was on that watch for the latest session, and what the session did with it."""
+    n = len(c)
+    if n < 2 or n - 2 > NEWLIST["maxAge"]:
+        return None
+    x, box = newlist_cross(o[-2], h[-2], newlist_box(h, l, n - 2)), newlist_box(h, l, n - 2)
+    if not x or c[-2] > box["high"] or (x["gap"] and newlist_box(h, l, n - 1)):    # a gap open with a next box had its own buy order
+        return None
+    y = newlist_cross(o[-1], h[-1], {"high": _r2(h[-2])})
+    return {"date": dates[-2], "level": _r2(h[-2]), "crossed": bool(y), "gap": bool(y and y["gap"]), "buy": y["buy"] if y else None,
+            "close": _r2(c[-1])}
+
+
+def newlist_watch_live(rows: list[dict[str, Any]], ohlc: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """2.9.176 display only: price now for each watched listing, and its buy price once today's high crossed the level."""
+    out = {}
+    for r in rows or []:
+        f, q = newlist_fell(r), ohlc.get(r["symbol"]) or {}
+        if f and q.get("price") is not None:
+            x = newlist_cross(q.get("open"), q.get("high"), f)
+            out[r["symbol"]] = {"level": f["high"], "price": _r2(q["price"]), **({"buy": x["buy"], "stop": x["stop"], "gap": x["gap"], "openPct": x["openPct"]} if x else {})}
+    return out
 
 
 def newlist_view(rows: list[dict[str, Any]], as_of: str | None, market: dict[str, Any] | None, note: str | None = None) -> dict[str, Any]:
