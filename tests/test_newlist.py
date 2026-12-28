@@ -202,6 +202,22 @@ class LiveTests(unittest.TestCase):
             snd.assert_not_called()
 
 
+class LivePriceFeedTests(unittest.TestCase):
+    """2.9.177: new listings get live prices even when they are not page items; the tab measures To go from them."""
+    def test_watch_list_includes_new_listings(self):
+        page = {"items": [{"symbol": "ABC", "eventId": "INE000A01011|2026-09-30"}],
+                "newListings": {"rows": [{"symbol": "NEWCO", "status": "waiting"}, {"symbol": "OLDCO", "status": "old"}]}}
+        with mock.patch.object(lp, "load_page", return_value=page), mock.patch.object(lp.tg, "load_watchlist", return_value=[]):
+            w = lp.watch_list()
+        self.assertIn("NEWCO", w)
+        self.assertNotIn("OLDCO", w)
+        self.assertEqual(w["ABC"], "INE000A01011")
+
+    def test_page_uses_live_price(self):
+        self.assertIn("const nlAway = r =>", JS)
+        self.assertIn("To go = from the live price", JS)
+
+
 class PageTests(unittest.TestCase):
     def test_wiring(self):
         self.assertIn("['newlist', 'New listings']", JS)

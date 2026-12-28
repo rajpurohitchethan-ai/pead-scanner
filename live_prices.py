@@ -65,6 +65,11 @@ def watch_list() -> dict[str, str]:
         isin = str(it.get("eventId") or "").split("|")[0].strip().upper()
         if it.get("symbol"):
             out[str(it["symbol"]).upper()] = isin if isin.startswith("IN") else ""
+    # 2.9.173: new listings (page newListings) are often not page items; the New listings tab needs their live price
+    for r in ((data or {}).get("newListings") or {}).get("rows") or []:
+        sym = str(r.get("symbol") or "").upper()
+        if sym and sym not in out and r.get("status") in ("waiting", "today", "nobox"):
+            out[sym] = ""
     # 2.9.120: the owner's watchlist zones need prices too; a stock not on page.json is looked up in page-more.json
     want = {r["symbol"] for r in tg.load_watchlist()} - set(out)
     if want:

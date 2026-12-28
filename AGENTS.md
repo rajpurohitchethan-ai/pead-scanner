@@ -1321,3 +1321,6 @@ Research 25 Dec 2026 (owner: "he looks at the parent index, like NIFTY IPO") - N
 
 Research 26 Dec 2026 (owner's Quick Heal tweet: "the faster the momentum, the tighter the exit") - research/lab/s8/pdl_exit.py
 - Exit on a break of the previous day's low (intraday or on the close; all or half) once the previous close is 10 / 15 / 20 / 25% above the 10 EMA, on top of each setup's own exit. Per trade: within +/-0.04R for PEAD / Darvas; the intraday version hurts PEG (+0.90R -> +0.62R at 15%). Account: 26.3% to 32.9% a year depending on the threshold with no steady pattern (baseline 28.2% / 21% / 26.4%); 2024-26 25.2-27.9%. Treated as noise. Exit rules unchanged.
+
+2.9.177 (owner, 28 Dec 2026 09:37: "why IPO stock prices not updating, still showing 3.3%") - live prices on New listings
+- The live job priced only page items (and watchlist stocks), so most new listings (ENCUBE, LALBABA, INCRDFIN ...) had no live price, and the tab measured "To go" from the last close only. live_prices.watch_list now adds every newListings row that is waiting / crossed / without a box (no ISIN needed: looked up by symbol). The tab's To go, the crossed-table "Now" and the no-box table use today's live price (s2Quote freshness rule) and say which one it is; a waiting row at or over its buy level shows "Crossed". Display and feed only; no rule changed. Tests: LivePriceFeedTests.
