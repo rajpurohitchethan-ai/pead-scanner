@@ -202,6 +202,13 @@ class LiveTests(unittest.TestCase):
             snd.assert_not_called()
 
 
+class NewListReviewKindTests(unittest.TestCase):
+    """2.9.178: trades in a new-listing box breakout have their own line on the review scorecard."""
+    def test_review_kind(self):
+        self.assertEqual(pp.review_kind({"entryKind": "NEWLIST", "strategy": "PEAD"}), "NEWLIST")
+        self.assertIn("NEWLIST", pp.REVIEW_BACKTEST)
+
+
 class LivePriceFeedTests(unittest.TestCase):
     """2.9.177: new listings get live prices even when they are not page items; the tab measures To go from them."""
     def test_watch_list_includes_new_listings(self):

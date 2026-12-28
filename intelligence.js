@@ -2063,7 +2063,7 @@
     const V = S.data.review;
     if (!V) return `<section class="card gm"><h3>February review</h3><p class="meta">The review data appears after the next engine run.</p></section>`;
     const R = Rv, sc = V.scorecard, sl = V.slippage, nm = V.nearMiss, fu = V.followup;
-    const setup = { PEAD: 'PEAD waiting entry', PEAD_D2: 'PEAD day 2', PEG: 'Power earnings gap', DARVAS_PB: 'Darvas pullback', DARVAS_4: 'Darvas 4% day', OFF_RULE: 'Off-rule' };
+    const setup = { PEAD: 'PEAD waiting entry', PEAD_D2: 'PEAD day 2', PEG: 'Power earnings gap', DARVAS_PB: 'Darvas pullback', DARVAS_4: 'Darvas 4% day', NEWLIST: 'New listing', OFF_RULE: 'Off-rule' };
     let h = '';
     if (sc && (sc.rows || []).length) {
       h += `<section class="card gm"><h3>Live vs backtest <span class="meta">${sc.closed} closed trade${sc.closed === 1 ? '' : 's'}${num(sc.avgR) !== null ? ` · ${R(sc.avgR)} a trade` : ''}</span></h3>
@@ -3084,7 +3084,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.177';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.178';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';

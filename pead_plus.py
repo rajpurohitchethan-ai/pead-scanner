@@ -42,7 +42,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.177"
+MODULE_VERSION = "2.9.178"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -5956,14 +5956,16 @@ def policy_theme_stocks(items: list[dict[str, Any]]) -> dict[str, list[dict[str,
 #   4 follow-up: 5 / 10 / 20-session returns of logged names against NIFTY 500.
 # ---------------------------------------------------------------------------
 REVIEW_KINDS = {"PEAD": "PEAD waiting entry", "PEAD_D2": "PEAD day 2", "PEG": "Power earnings gap",
-                "DARVAS_PB": "Darvas pullback", "DARVAS_4": "Darvas 4% day", "OFF_RULE": "Off-rule trades"}
+                "DARVAS_PB": "Darvas pullback", "DARVAS_4": "Darvas 4% day", "NEWLIST": "New-listing box breakout",
+                "OFF_RULE": "Off-rule trades"}
 # Mean R a trade after a 0.6% round-trip cost, lab data 2019 - 2 Dec 2026 (AGENTS.md, "9 Dec 2026 - every tested
 # setup on one basis"). Off-rule trades have no backtest.
 REVIEW_BACKTEST = {"PEAD": {"r1923": 1.07, "r2426": 0.07, "pf2426": 1.12},
                    "PEAD_D2": {"r1923": 1.06, "r2426": 0.21, "pf2426": 1.32},
                    "PEG": {"r1923": 1.11, "r2426": 0.52, "pf2426": 2.00},
                    "DARVAS_PB": {"r1923": 0.17, "r2426": 0.06, "pf2426": 1.11},
-                   "DARVAS_4": {"r1923": 0.33, "r2426": 0.03, "pf2426": 1.05}}
+                   "DARVAS_4": {"r1923": 0.33, "r2426": 0.03, "pf2426": 1.05},
+                   "NEWLIST": {"r1923": 1.04, "r2426": 0.21, "pf2426": 1.27}}      # 2.9.178: ipo_box2.py, box <= 15%, 5% stop, PEAD exit
 REVIEW_MIN_TRADES = 20          # under this many closed trades a live average says little
 FOLLOWUP_SESSIONS = (5, 10, 20)
 
@@ -5980,6 +5982,8 @@ def review_kind(pos: dict[str, Any]) -> str:
         return "DARVAS_4"
     if kind == "D2":
         return "PEAD_D2"
+    if kind == "NEWLIST":                                                   # 2.9.178 new-listing box breakout
+        return "NEWLIST"
     if str(pos.get("strategy") or "").upper() == "DARVAS":
         return "DARVAS_PB"
     return "PEAD"

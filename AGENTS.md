@@ -1324,3 +1324,8 @@ Research 26 Dec 2026 (owner's Quick Heal tweet: "the faster the momentum, the ti
 
 2.9.177 (owner, 28 Dec 2026 09:37: "why IPO stock prices not updating, still showing 3.3%") - live prices on New listings
 - The live job priced only page items (and watchlist stocks), so most new listings (ENCUBE, LALBABA, INCRDFIN ...) had no live price, and the tab measured "To go" from the last close only. live_prices.watch_list now adds every newListings row that is waiting / crossed / without a box (no ISIN needed: looked up by symbol). The tab's To go, the crossed-table "Now" and the no-box table use today's live price (s2Quote freshness rule) and say which one it is; a waiting row at or over its buy level shows "Crossed". Display and feed only; no rule changed. Tests: LivePriceFeedTests.
+
+2.9.178 (owner's trades, 28 Dec 2026)
+- master/positions.json: bought RENTOMOJO 656.74 (15:11; new-listing box breakout, box high 657.95 crossed 14:02, stop 625.05, entryKind NEWLIST, PEAD exit), INTEGRIS 584.20 (09:52; off-rule: the 2.9.176 "crossed and fell back" watch at the 24 Dec high 584.80, stop 555.56 = 5% under it); sold ROTO 76.43 (09:51, under its 77.50 emergency stop) and SAILIFE 2,207.50 (15:10, owner's decision). No quantities.
+- Review scorecard: entryKind NEWLIST -> its own kind "New-listing box breakout" with the backtest line (r 2019-23 +1.04R, 2024-26 +0.21R, profit factor 1.27; ipo_box2.py, box <= 15%, 5% stop, PEAD exit). Tests: NewListReviewKindTests.
+- Checked, not changed: a listing that crossed at the last close keeps no rule buy order for the next session (the 2.9.176 watch, display only, no alert). That matches the backtest, which allows a stock's next entry only 3+ sessions after its last one.
