@@ -2783,6 +2783,14 @@
       return w.gap ? `opened 3% or more above ${inr(w.level)} on ${d}: no buy. ${next}` : w.crossed ? `crossed ${inr(w.level)} on ${d} and closed at ${inr(w.close)}. ${next}` : `did not cross ${inr(w.level)} on ${d}. ${next}`; };
     return `<details class="dv-day s2-fold"><summary><b>How the ${dt(l[0].was.date)} watch ended (${l.length})</b></summary><div class="dv-list wlist">${l.map(r => `<div class="wrow"><div class="wnow"><b>${esc(r.symbol)}</b> ${end(r)}</div></div>`).join('')}</div></details>`;
   }
+  // 2.9.179: the next step for a listing too new for a box (fewer than 3 sessions). Same test as newlist_box for its first box.
+  const nlYoungNote = (r, ru = {}) => {
+    const bm = ru.boxMin || 3, w = ru.widthPct || 15, n = num(r.age) || 0, hi = num(r.high), floor = hi / (1 + w / 100);
+    const ls = (r.chart && r.chart.l ? r.chart.l.slice(-n) : [r.listLow]).map(num).filter(v => v !== null), lo = ls.length ? Math.min(...ls) : null;
+    if (bm - n > 1) return `${bm - n} more sessions before a box can form.`;
+    return lo !== null && lo >= floor ? `If the next session trades between ${inr(floor)} and ${inr(hi)}, its first box forms: buy-stop at ${inr(hi)} from the session after.`
+      : `Already more than ${w}% from low to high: waits for a tighter box.`;
+  };
   function viewNewlist() {
     const b = NL(), g = (S.data || {}).market || {}, gz = GZ[g.regime], { rk } = riskSet(), f = num(g.riskFactor) ?? 0;
     if (!b || !b.rows) return '<div class="empty">The new-listings list appears after the next data run.</div>';
@@ -2805,9 +2813,13 @@
       + hint(`<p><b>${x.n} past cases</b> (new listings, 2018 to 2 Dec 2026, market filter on): the next session ${x.again} in 100 traded above that day's high and ${x.closeOver} in 100 closed above it.</p><p><b>Buying above that day's high</b>, 5% stop, PEAD exit: ${x.trades} trades, +${x.r}R each after costs, but +${x.rec}R in 2024-26 (${x.recN} trades). A normal box buy made +${x.boxR}R and +${x.boxRec}R the same way, so this is about as good as a normal box, not clearly better.</p><p>The gain came from stocks that closed within ${x.near}% of the box. Those that closed further below made about nothing. A few big winners make most of the average, so treat it as a watch.</p>`, 'What past data says');
     const missHtml = fold(missH.length, `Crossed the previous day's high, closed below it (${missH.length})`, `<p class="meta">For information. In ${x.pdN.toLocaleString('en-IN')} past cases the next day averaged +${x.pd}%, against +${x.all}% for any new listing on any day: no edge. Closest to its highest price first.</p><div class="nl-t">${nlHead(['Stock', 'Close', "Day's high", 'Prev high', 'From top'])}${missH.map(r => { const q = nlBar(r); return nlRow([esc(r.symbol), nlP(r.close), nlP(q.h), nlP(q.ph), `${num(r.offHighPct).toFixed(1)}%`], nlChart(r, null, null, null) + nlInfo(r, r.box) + (r.status === 'waiting' ? ` It has a buy order above ${inr(r.buy)}, in the table at the top.` : ' It has no tight box, so no buy level.')); }).join('')}</div>`);
     const plain = list => `<div class="nl-t">${nlHead(['Stock', 'Close', 'From high', 'Age', ''])}${list.map(r => nlRow([esc(r.symbol), nlP(nlQ(r.symbol) ? nlQ(r.symbol).p : r.close), `${num(r.offHighPct).toFixed(1)}%`, `${r.age}d`, ''], nlInfo(r, r.box) + ` Listing day ${inr(r.listLow)} to ${inr(r.listHigh)}${r.issue ? `, issue price ${inr(r.issue)}` : ''}.`)).join('')}</div>`;
-    const noB = by('nobox').filter(r => !fell.includes(r));
+    // 2.9.179 (owner, 29 Dec: "why no new IPO is added after listing? e.g. Carlsberg"): a listing with fewer than 3 sessions
+    // cannot have a box yet; it was folded under "No tight box" and looked missing. Shown on its own, with the next step.
+    const bm = ru.boxMin || 3, young = by('nobox').filter(r => !fell.includes(r) && num(r.age) < bm);
+    const noB = by('nobox').filter(r => !fell.includes(r) && !young.includes(r));
+    const youngHtml = young.length ? `<h3 class="s2-h">Just listed, box not formed yet <span class="tag">${young.length}</span></h3><p class="meta">A box needs ${bm} sessions. These are tracked and move to "Buy orders" when one forms.</p><div class="nl-t">${nlHead(['Stock', 'Listed', 'Close', 'High so far', ''])}${young.map(r => nlRow([esc(r.symbol), dt(r.listed), nlP(nlQ(r.symbol) ? nlQ(r.symbol).p : r.close), nlP(r.high), ''], `${nlYoungNote(r, ru)} Listing day ${inr(r.listLow)} to ${inr(r.listHigh)}${r.issue ? `, issue price ${inr(r.issue)}` : ''}.`)).join('')}</div>` : '';
     const about = hint(`<p><b>Box:</b> 3 to 20 sessions, at most ${ru.widthPct || 15}% from low to high, with the box high within 5% of the highest price since listing.</p><p><b>Buy:</b> buy-stop at the box high; no buy if it opens ${ru.gapPct || 3}%+ above. <b>Stop:</b> 5% under the buy. <b>Exit:</b> PEAD exit. NIFTY 500 above its 50 EMA and NIFTY IPO above its 50-day (added 25 Dec: buys under it lost -0.50R a trade in 2025-26), ₹5 Cr a day.</p><p><b>Test</b> (all NSE listings 2018 to 2026): ${t.trades} trades, +${t.r}R a trade; added to your system ${t.cagr}% a year vs ${(t.base || {}).cagr}%, same worst fall.</p>`, 'How it works');
-    return nlTradesHtml() + head + liveHtml + waitHtml + fellHtml + past + missHtml + fold(thin.length, `In a box but too thin, under ₹5 Cr a day (${thin.length})`, plain(thin)) + fold(noB.length, `No tight box at their highs (${noB.length})`, plain(noB)) + fold(by('old').length, `Older than ${ru.maxAge || 120} sessions (${by('old').length})`, plain(by('old'))) + about;
+    return nlTradesHtml() + head + liveHtml + waitHtml + youngHtml + fellHtml + past + missHtml + fold(thin.length, `In a box but too thin, under ₹5 Cr a day (${thin.length})`, plain(thin)) + fold(noB.length, `No tight box at their highs (${noB.length})`, plain(noB)) + fold(by('old').length, `Older than ${ru.maxAge || 120} sessions (${by('old').length})`, plain(by('old'))) + about;
   }
 
 
@@ -3084,7 +3096,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.178';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.179';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';
