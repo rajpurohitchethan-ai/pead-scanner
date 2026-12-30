@@ -1,6 +1,4 @@
 name: Upstox token probe
-# Temporary: checks that the UPSTOX_TOKEN secret exists and answers. Prints
-# HTTP status codes and prices only, never the token.
 on:
   workflow_dispatch:
 permissions:
@@ -8,29 +6,28 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
-      - name: Probe
-        env:
-          UPSTOX_TOKEN: ${{ secrets.UPSTOX_TOKEN }}
-        run: |
-          if [ -z "$UPSTOX_TOKEN" ]; then echo "RESULT: secret UPSTOX_TOKEN is NOT set"; exit 0; fi
-          echo "secret present, length ${#UPSTOX_TOKEN}, starts with eyJ: $([ "${UPSTOX_TOKEN:0:3}" = "eyJ" ] && echo yes || echo NO)"
-          p() { echo "=== $1"; code=$(curl -sS -m 25 -o out.json -w '%{http_code}' -H "Accept: application/json" -H "Authorization: Bearer $UPSTOX_TOKEN" "$2" || echo ERR); echo "HTTP $code"; head -c 600 out.json; echo; }
-          K="NSE_EQ%7CINE002A01018,NSE_EQ%7CINE053A01029"
-          p ltp_v3 "https://api.upstox.com/v3/market-quote/ltp?instrument_key=$K"
-          p ltp_v2 "https://api.upstox.com/v2/market-quote/ltp?instrument_key=$K"
-          p ohlc_v3 "https://api.upstox.com/v3/market-quote/ohlc?instrument_key=$K&interval=1d"
-          p quotes_v2 "https://api.upstox.com/v2/market-quote/quotes?instrument_key=NSE_EQ%7CINE053A01029"
-          p candles_v3 "https://api.upstox.com/v3/historical-candle/NSE_EQ%7CINE053A01029/days/1/2026-11-21/2026-11-14"
-      - name: Instrument list
-        run: |
-          curl -sS -m 60 -o nse.json.gz "https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz" -w 'HTTP %{http_code} size %{size_download}\n'
-          python3 - <<'PY'
-          import gzip, json
-          rows = json.loads(gzip.decompress(open("nse.json.gz","rb").read()))
-          eq = [r for r in rows if r.get("segment") == "NSE_EQ"]
-          print("rows", len(rows), "NSE_EQ", len(eq), "keys", sorted(eq[0].keys()))
-          for s in ("BHAGERIA", "INDHOTEL", "SEJALLTD", "TIPSMUSIC"):
-              print([{k: r.get(k) for k in ("trading_symbol","isin","instrument_key","instrument_type")} for r in eq if r.get("trading_symbol") == s])
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --quiet pandas yfinance requests pypdf
+      - run: |
+          python - <<'PY'
+          import json, time, datetime as dt, pead_v2 as v, pead_plus as pp
+          v.NEWLIST_NOTICE_SECONDS = 420
+          reg = json.load(open('master/new_listings.json'))['rows']; keys = v.upstox_instrument_keys(); t = time.time(); err = {}
+          def fetch(u):
+              try:
+                  b = v.fetch_filing_pdf(u); x = v.pdf_to_text(b); err[u] = 'pdf ' + str(len(b)) + ' text ' + str(len(x)) + ' ' + ' '.join(x.split())[:80]
+                  import re; y = ' '.join(x.split()); m = re.search(r'.{120}on record.{40}', y); err[u] += ' || ' + (m.group(0) if m else '-'); return b
+              except Exception as e:
+                  err.setdefault(u, type(e).__name__ + ' ' + str(e)[:60]); raise
+          st = v.newlist_notices(reg, keys, dt.date(2026, 12, 29), fetch); print(st, round(time.time() - t), 's')
+          for s, r in sorted(reg.items(), key=lambda x: x[1]['listed'], reverse=True): print(s, r['listed'], r.get('allot'), r.get('anchor'), r.get('anchorShares'), pp.newlist_lockin(r))
+          print('--- not read')
+          for s, r in reg.items():
+              if not r.get('allot'):
+                  isin = str((keys['symbol'].get(s) or '')).split('|')[-1]; print(s, isin, [(u[-15:-4], e) for u, e in err.items() if isin and isin in u])
           PY

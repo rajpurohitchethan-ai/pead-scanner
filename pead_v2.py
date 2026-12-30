@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.179"
+ENGINE_VERSION = "2.9.180"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -9359,7 +9359,7 @@ def setup2_checks(store: "EventStore", block: Any, today: date) -> dict[str, Any
 # sessions, and not be an ETF / fund). Bars: Upstox daily history from the listing, with the end-of-day files on top.
 # ---------------------------------------------------------------------------
 NEWLIST_PATH = MASTER_DIR / "new_listings.json"
-NEWLIST_REV = "2.9.176"
+NEWLIST_REV = "2.9.180"
 NEWLIST_IPO_PATH = MASTER_DIR / "index_ipo.json"
 NEWLIST_IPO_KEY = "NSE_INDEX|Nifty IPO"
 UPSTOX_HIST_URL = "https://api.upstox.com/v3/historical-candle/{key}/days/1/{to}/{frm}"
@@ -9399,6 +9399,55 @@ def newlist_valid(bars: list[tuple], name: str | None, listed_hint: date | None)
     if len(vols) >= 2 and bars[0][5] < 3 * median(vols):
         return "quiet first day"
     return None
+
+
+# 2.9.180 lock-in dates (display only): NSE's archive holds each IPO's basis-of-allotment notice as ADV_<ISIN>_<date>.pdf,
+# dated the session before the listing (RENTOMOJO 16 Sep, FUSIONCX 21 Oct, PRISMOYO 17 Dec 2026).
+NEWLIST_NOTICE_URL = "https://nsearchives.nseindia.com/corporate/ADV_{isin}_{day}.pdf"
+NEWLIST_NOTICE_SECONDS = 240             # time a run may spend on notices; the rest follow after the next end-of-day file
+NEWLIST_NOTICE_TRIES = 5                 # end-of-day files on which a listing without a readable notice is looked up again
+
+
+def newlist_notice_days(listed: date) -> list[date]:
+    """Dates the notice may carry, likeliest first: the session before the listing, the listing day, two and three before."""
+    back, d = [], listed
+    while len(back) < 3:
+        d -= timedelta(days=1)
+        if is_trading_day(d):
+            back.append(d)
+    return [back[0], listed, back[1], back[2]]
+
+
+def newlist_notices(reg: dict[str, dict[str, Any]], keys: dict[str, Any], latest: date, fetch=None, clock=time.monotonic) -> dict[str, int]:
+    """Fill allot / anchor / anchorShares / allotSrc in the register from the notices, newest listings first."""
+    fetch, t0, stats = fetch or fetch_filing_pdf, clock(), {"read": 0, "missing": 0, "left": 0}
+    by_sym = keys.get("symbol") or {}
+    for sym, r in sorted(reg.items(), key=lambda x: x[1].get("listed") or "", reverse=True):
+        listed = parse_date(r.get("listed"))
+        isin = str(by_sym.get(sym) or "").rsplit("|", 1)[-1]
+        if r.get("allot") or not listed or not re.fullmatch(r"IN[A-Z0-9]{10}", isin) \
+                or r.get("allotTried") == latest.isoformat() or (r.get("allotTries") or 0) >= NEWLIST_NOTICE_TRIES:
+            continue
+        if clock() - t0 > NEWLIST_NOTICE_SECONDS:
+            stats["left"] += 1
+            continue
+        got = None
+        for d in newlist_notice_days(listed):
+            url = NEWLIST_NOTICE_URL.format(isin=isin, day=d.strftime("%d%b%Y").upper())
+            try:
+                got = pead_plus.newlist_allotment(pdf_to_text(fetch(url)), listed)
+            except Exception:
+                got = None                                            # not there under this date
+            if got:
+                r.update({**got, "allotSrc": url})
+                break
+        stats["read" if got else "missing"] += 1
+        if got:
+            r.pop("allotTries", None)
+            r.pop("allotTried", None)
+        else:
+            r["allotTried"], r["allotTries"] = latest.isoformat(), (r.get("allotTries") or 0) + 1
+    return stats
 
 
 def new_listings_scan(now: datetime | None = None) -> dict[str, Any] | None:
@@ -9459,6 +9508,11 @@ def new_listings_scan(now: datetime | None = None) -> dict[str, Any] | None:
     for sym in list(reg):
         if trading_sessions_between(parse_date(reg[sym]["listed"]), latest) >= pead_plus.NEWLIST["keep"]:
             del reg[sym]
+    try:
+        notes = newlist_notices(reg, keys, latest)
+        print(f"New listings: allotment notices read {notes['read']}, not found or unclear {notes['missing']}, left for later {notes['left']}")
+    except Exception as exc:                                          # display only: never holds the list back
+        print(f"New listings: allotment notices failed ({type(exc).__name__}: {str(exc)[:120]})")
     idx = load_index_cache()
     mk = pead_plus.market_ok_by_date([str(x)[:10] for x in idx.get("dates") or []], idx.get("closes") or [])
     m500 = mk.get(latest.isoformat())
@@ -9501,6 +9555,9 @@ def new_listings_scan(now: datetime | None = None) -> dict[str, Any] | None:
         row = pead_plus.newlist_row(sym, ds, *[list(c) for c in cols], market_ok=m_ok, issue=r.get("issue"))
         if row:
             row["name"] = r.get("name")
+            row["lockin"] = pead_plus.newlist_lockin(r, trading_day=lambda d: d if is_trading_day(d) else next_trading_day(d))      # 2.9.180
+            if r.get("allot") and not row["lockin"]:
+                row["noAnchor"] = True                                # the notice was read and names no anchor investors
             row["surveillance"] = surveillance_for(sym)
             # 2.9.172 chart in the row (last 60 sessions); 2.9.176 every row, because a trade typed on the page needs its closes
             k0 = max(0, len(ds) - 60)

@@ -2676,9 +2676,26 @@
     const tv = `https://in.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(r.symbol)}`;
     return `<svg class="nl-ch" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(r.symbol)} daily chart">${g}</svg><div class="nl-chl">${ch.start ? `Last ${n} sessions` : 'Since listing'} · <a href="${tv}" target="_blank" rel="noopener">Open in TradingView</a></div>`;
   }
+  // 2.9.180 (owner, 30 Dec 2026: "Yes"): when anchor investors may sell. row.lockin = {allot, d30, d90} from the engine (allotment
+  // date read from the company's notice on NSE, the two dates counted from it). Display only: no rule, rank, alert or size reads it.
+  const NL_LOCK = { n30: 479, dn30: 63, d30: 0.7, n90: 266, dn90: 71, d90: 1.3, d90w: 2.0 };
+  const nlLockTxt = r => { const k = r.lockin, t = istDate(); if (r.noAnchor) return 'No anchor shares in its allotment notice, so no 30 or 90-day lock-in.'; if (!k) return ''; const w = d => (d < t ? 'since' : 'from');
+    return `<b>Lock-in:</b> half the anchor shares can be sold ${w(k.d30)} ${dt(k.d30)} (30 days), the rest ${w(k.d90)} ${dt(k.d90)} (90 days). Counted from the ${dt(k.allot)} allotment.`; };
+  // the expiries from 7 days back to 21 days ahead, soonest first
+  const nlLockSoon = (rows, today, held = new Set()) => rows.flatMap(r => !r.lockin || !(r.liquid || held.has(r.symbol)) ? [] : [['30 days', r.lockin.d30], ['90 days', r.lockin.d90]].map(([k, d]) => ({ r, k, d, n: Math.round((Date.parse(d) - Date.parse(today)) / 864e5) })))
+    .filter(x => x.n >= -7 && x.n <= 21).sort((a, b) => (a.n < 0) - (b.n < 0) || (a.n < 0 ? b.n - a.n : a.n - b.n) || (a.r.symbol < b.r.symbol ? -1 : 1));
+  function nlLockHtml(rows) {
+    const all = rows.filter(r => r.lockin); if (!all.length) return '';
+    const held = new Set(nlOpen().keys()), soon = nlLockSoon(rows, istDate(), held), L = NL_LOCK, none = rows.filter(r => !r.lockin && !r.noAnchor && r.status !== 'old').map(r => r.symbol).sort();
+    const ago = n => n === 0 ? 'today' : n > 0 ? `${n} day${n === 1 ? '' : 's'}` : `${-n} ago`;
+    return `<h3 class="s2-h" id="nl-lock">Lock-in dates coming up <span class="tag">${soon.length}</span></h3><p class="meta">From these dates anchor investors can sell. A warning to look at, not a buy or sell rule.</p>`
+      + (soon.length ? `<div class="nl-t nl-lk">${nlHead(['Stock', 'Can sell from', 'Lock-in', 'In'])}${soon.map(x => nlRow([`${esc(x.r.symbol)}${held.has(x.r.symbol) ? ' <span class="tag go">Held</span>' : ''}`, dt(x.d), x.k, ago(x.n)], `${x.r.name ? `<b>${esc(x.r.name)}</b> ` : ''}${nlLockTxt(x.r)}`)).join('')}</div>` : '<div class="empty">None in the next 3 weeks.</div>')
+      + `<details class="dv-day s2-fold"><summary><b>All lock-in dates (${all.length})</b></summary><div class="nl-t nl-lk">${nlHead(['Stock', 'Allotted', '30 days', '90 days'])}${[...all].sort((a, b) => (a.lockin.d90 < b.lockin.d90 ? 1 : -1)).map(r => nlRow([esc(r.symbol), dt(r.lockin.allot), dt(r.lockin.d30), dt(r.lockin.d90)], `${r.name ? `<b>${esc(r.name)}</b> ` : ''}${nlLockTxt(r)}`)).join('')}</div>${none.length ? `<p class="meta">No date yet, its allotment notice was not found or not clear: ${none.map(esc).join(', ')}.</p>` : ''}</details>`
+      + hint(`<p>The allotment date is read from each company's own notice on NSE. The 30 and 90-day dates are <b>counted</b> from it, so treat them as estimates: the notice does not print them. A holiday moves the date to the next trading day.</p><p><b>Past new listings</b> (2018 to 2 Dec 2026, against NIFTY 500): on the 90-day date ${L.dn90} in 100 fell, by ${L.d90.toFixed(1)}% on average and ${L.d90w.toFixed(1)}% four sessions later (${L.n90} cases). On the 30-day date ${L.dn30} in 100 fell, by ${L.d30.toFixed(1)}% on average (${L.n30} cases), and most of it came back in two weeks.</p><p>Skipping buys just before these dates did not improve the results, so no rule uses them.</p>`, 'What the dates mean');
+  }
   const nlInfo = (r, box) => [r.name ? `<b>${esc(r.name)}</b>` : '', r.listed ? `Listed ${dt(r.listed)} (${r.age} sessions ago).` : '',
     box ? `Box ${inr(box.low)} to ${inr(box.high)}, ${box.days} days.` : '', r.kind === 'listing-high' ? 'Box high = listing-day high, after quiet days.' : '',
-    nlWarn(r).length ? `<span class="warn-t">Check: ${esc(nlWarn(r).join('; '))}.</span>` : ''].filter(Boolean).join(' ');
+    nlLockTxt(r), nlWarn(r).length ? `<span class="warn-t">Check: ${esc(nlWarn(r).join('; '))}.</span>` : ''].filter(Boolean).join(' ');
   // 2.9.175 (owner, 26 Dec): listings that went above their box, or the previous day's high, and closed back below it.
   // A watch list from the bars the page already has: no signal, alert, count or size reads it. NL_FAIL = the study of
   // research/lab/newlist_failed/ (NSE mainboard listings Mar 2018 - 2 Dec 2026, 0.6% cost, 5% stop, PEAD exit).
@@ -2817,9 +2834,9 @@
     // cannot have a box yet; it was folded under "No tight box" and looked missing. Shown on its own, with the next step.
     const bm = ru.boxMin || 3, young = by('nobox').filter(r => !fell.includes(r) && num(r.age) < bm);
     const noB = by('nobox').filter(r => !fell.includes(r) && !young.includes(r));
-    const youngHtml = young.length ? `<h3 class="s2-h">Just listed, box not formed yet <span class="tag">${young.length}</span></h3><p class="meta">A box needs ${bm} sessions. These are tracked and move to "Buy orders" when one forms.</p><div class="nl-t">${nlHead(['Stock', 'Listed', 'Close', 'High so far', ''])}${young.map(r => nlRow([esc(r.symbol), dt(r.listed), nlP(nlQ(r.symbol) ? nlQ(r.symbol).p : r.close), nlP(r.high), ''], `${nlYoungNote(r, ru)} Listing day ${inr(r.listLow)} to ${inr(r.listHigh)}${r.issue ? `, issue price ${inr(r.issue)}` : ''}.`)).join('')}</div>` : '';
+    const youngHtml = young.length ? `<h3 class="s2-h">Just listed, box not formed yet <span class="tag">${young.length}</span></h3><p class="meta">A box needs ${bm} sessions. These are tracked and move to "Buy orders" when one forms.</p><div class="nl-t">${nlHead(['Stock', 'Listed', 'Close', 'High so far', ''])}${young.map(r => nlRow([esc(r.symbol), dt(r.listed), nlP(nlQ(r.symbol) ? nlQ(r.symbol).p : r.close), nlP(r.high), ''], `${nlYoungNote(r, ru)} ${nlLockTxt(r)} Listing day ${inr(r.listLow)} to ${inr(r.listHigh)}${r.issue ? `, issue price ${inr(r.issue)}` : ''}.`)).join('')}</div>` : '';
     const about = hint(`<p><b>Box:</b> 3 to 20 sessions, at most ${ru.widthPct || 15}% from low to high, with the box high within 5% of the highest price since listing.</p><p><b>Buy:</b> buy-stop at the box high; no buy if it opens ${ru.gapPct || 3}%+ above. <b>Stop:</b> 5% under the buy. <b>Exit:</b> PEAD exit. NIFTY 500 above its 50 EMA and NIFTY IPO above its 50-day (added 25 Dec: buys under it lost -0.50R a trade in 2025-26), ₹5 Cr a day.</p><p><b>Test</b> (all NSE listings 2018 to 2026): ${t.trades} trades, +${t.r}R a trade; added to your system ${t.cagr}% a year vs ${(t.base || {}).cagr}%, same worst fall.</p>`, 'How it works');
-    return nlTradesHtml() + head + liveHtml + waitHtml + youngHtml + fellHtml + past + missHtml + fold(thin.length, `In a box but too thin, under ₹5 Cr a day (${thin.length})`, plain(thin)) + fold(noB.length, `No tight box at their highs (${noB.length})`, plain(noB)) + fold(by('old').length, `Older than ${ru.maxAge || 120} sessions (${by('old').length})`, plain(by('old'))) + about;
+    return nlTradesHtml() + head + liveHtml + waitHtml + nlLockHtml(rows) + youngHtml + fellHtml + past + missHtml + fold(thin.length, `In a box but too thin, under ₹5 Cr a day (${thin.length})`, plain(thin)) + fold(noB.length, `No tight box at their highs (${noB.length})`, plain(noB)) + fold(by('old').length, `Older than ${ru.maxAge || 120} sessions (${by('old').length})`, plain(by('old'))) + about;
   }
 
 
@@ -3096,7 +3113,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.179';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.180';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';

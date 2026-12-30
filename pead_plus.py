@@ -18,6 +18,7 @@ None when its inputs are missing, so the dashboard shows "—".
 from __future__ import annotations
 
 import math
+import re
 from datetime import date, timedelta
 from statistics import median
 from typing import Any
@@ -42,7 +43,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.179"
+MODULE_VERSION = "2.9.180"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -6908,6 +6909,49 @@ def newlist_view(rows: list[dict[str, Any]], as_of: str | None, market: dict[str
     return {"asOf": as_of, "rows": rows, "market": market, "note": note,
             "rules": {k: NEWLIST[k] for k in ("maxAge", "boxMin", "boxMax", "widthPct", "nearHigh", "gapPct", "stopPct", "liqCr")},
             "test": NEWLIST["test"]}
+
+
+# 2.9.180 (owner, 30 Dec 2026: "Yes" to lock-in expiry dates on New listings). Display only: no rule, rank, alert or size
+# reads any of it. Anchor investors' shares are locked for 30 days (half) and 90 days (the rest) from the allotment date
+# (SEBI, issues from 1 Apr 2022). The allotment date comes from the company's basis-of-allotment notice on NSE's archive;
+# the two dates are counted from it, not printed in the notice. No notice read = no date.
+_NL_MON = {m: i + 1 for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"))}
+_NL_DATE = r"((?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:st|nd|rd|th)?\s*,?\s*20\d\d|\d{1,2}(?:st|nd|rd|th)?\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s*,?\s*20\d\d)"
+
+
+def _nl_date(text: str) -> date | None:
+    m = re.search(r"([A-Za-z]{3})[A-Za-z]*", re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", text, flags=re.I))
+    nums = re.findall(r"\d+", text)
+    try:
+        return date(int(nums[-1]), _NL_MON[m.group(1).lower()], int(nums[0])) if m and len(nums) >= 2 else None
+    except (KeyError, ValueError):
+        return None
+
+
+def newlist_allotment(text: str | None, listed: date) -> dict[str, Any] | None:
+    """Allotment date and anchor investors from the text of a basis-of-allotment notice. None when the date is not
+    stated plainly or does not fit the listing (1 to 10 days before it)."""
+    t = re.sub(r"\s+", " ", text or "")
+    if "allotment" not in t.lower():
+        return None
+    found = {_nl_date(m) for m in re.findall(r"held on\s+(?:\w+day,?\s+)?" + _NL_DATE + r",?\s*(?:has|have|had)?\s*(?:taken|took) on record", t, re.I)}
+    found = {d for d in found if d and 1 <= (listed - d).days <= 10}
+    if len(found) != 1:
+        return None
+    a = re.search(r"allocated\s+([\d,]{5,})\s+(?:Equity\s+)?Shares\s+to\s+(\d+)\s+Anchor\s+Investors?", t, re.I)
+    b = re.search(r"([\d,]{5,})\s+Equity\s+Shares\s+were\s+allocated\s+under\s+the\s+Anchor\s+Investor", t, re.I)
+    return {"allot": found.pop().isoformat(), "anchor": int(a.group(2)) if a else None, "anchorShares": int((a or b).group(1).replace(",", "")) if a or b else None}
+
+
+def newlist_lockin(reg: dict[str, Any], trading_day=None) -> dict[str, Any] | None:
+    """{allot, d30, d90}: first sessions on which anchor shares can be sold. None without a known allotment date or without
+    anchor investors in the notice. trading_day(d) moves a holiday or weekend to the next session."""
+    a = reg.get("allot")
+    if not a or not reg.get("anchorShares"):
+        return None
+    d0 = date.fromisoformat(a)
+    step = trading_day or (lambda d: d)
+    return {"allot": a, "d30": step(d0 + timedelta(days=30)).isoformat(), "d90": step(d0 + timedelta(days=90)).isoformat()}
 
 
 def newlist_live(rows: list[dict[str, Any]], ohlc: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
