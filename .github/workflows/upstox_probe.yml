@@ -15,19 +15,17 @@ jobs:
       - run: python -m pip install --quiet pandas yfinance requests pypdf
       - run: |
           python - <<'PY'
-          import json, time, datetime as dt, pead_v2 as v, pead_plus as pp
-          v.NEWLIST_NOTICE_SECONDS = 420
-          reg = json.load(open('master/new_listings.json'))['rows']; keys = v.upstox_instrument_keys(); t = time.time(); err = {}
-          def fetch(u):
-              try:
-                  b = v.fetch_filing_pdf(u); x = v.pdf_to_text(b); err[u] = 'pdf ' + str(len(b)) + ' text ' + str(len(x)) + ' ' + ' '.join(x.split())[:80]
-                  import re; y = ' '.join(x.split()); m = re.search(r'.{120}on record.{40}', y); err[u] += ' || ' + (m.group(0) if m else '-'); return b
-              except Exception as e:
-                  err.setdefault(u, type(e).__name__ + ' ' + str(e)[:60]); raise
-          st = v.newlist_notices(reg, keys, dt.date(2026, 12, 29), fetch); print(st, round(time.time() - t), 's')
-          for s, r in sorted(reg.items(), key=lambda x: x[1]['listed'], reverse=True): print(s, r['listed'], r.get('allot'), r.get('anchor'), r.get('anchorShares'), pp.newlist_lockin(r))
-          print('--- not read')
-          for s, r in reg.items():
-              if not r.get('allot'):
-                  isin = str((keys['symbol'].get(s) or '')).split('|')[-1]; print(s, isin, [(u[-15:-4], e) for u, e in err.items() if isin and isin in u])
+          import json, re, datetime as dt, pead_v2 as v
+          reg = json.load(open('master/new_listings.json'))['rows']; keys = v.upstox_instrument_keys()['symbol']
+          for s in 'INTEGRIS SILLVERTON MILEGEARS PARASHLTH NITYAS VNL VEEGALAND MPIMANIPAL SYMBIOTEC SHIPROCKET ARDEE XTRANET AASTHA SHAHINVEST JPL'.split():
+              isin = keys[s].split('|')[-1]; L = v.parse_date(reg[s]['listed'])
+              for d in v.newlist_notice_days(L):
+                  try: x = ' '.join(v.pdf_to_text(v.fetch_filing_pdf(v.NEWLIST_NOTICE_URL.format(isin=isin, day=d.strftime('%d%b%Y').upper()))).split())
+                  except Exception: continue
+                  print('##', s); [print('   A', x[max(0, m.start()-110):m.end()+70]) for m in list(re.finditer(r'(?:to|under the|for)\s+(?:\S+\s+){0,4}Anchor\s+Investors?', x)) if re.search(r'\d[\d,]{5,}', x[max(0, m.start()-110):m.end()+70])][:0]
+                  n = 0
+                  for m in re.finditer(r'Anchor\s*Investor', x, re.I):
+                      w = x[max(0, m.start()-120):m.end()+80]
+                      if re.search(r'\d[\d,]{6,}', w) and re.search(r'allo[ct]', w, re.I) and n < 4: print('   A', w); n += 1
+                  break
           PY
