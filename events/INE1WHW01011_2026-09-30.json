@@ -2,7 +2,7 @@
   "schemaVersion": "pead-event-v2.1",
   "eventId": "INE1WHW01011|2026-09-30",
   "createdAt": "2026-12-25T09:42:26Z",
-  "updatedAt": "2026-12-30T10:17:32Z",
+  "updatedAt": "2026-12-30T11:00:23Z",
   "security": {
     "symbol": "MONOMARK",
     "nseSymbol": "MONOMARK",
@@ -23,7 +23,7 @@
     "end": "2026-09-30",
     "quarter": "Q2 FY27"
   },
-  "state": "SCHEDULED",
+  "state": "REACTION_PENDING",
   "stateHistory": [
     {
       "state": "DISCOVERED",
@@ -44,31 +44,46 @@
       "state": "SCHEDULED",
       "at": "2026-12-28T15:54:37Z",
       "reason": "board meeting/result calendar discovered"
+    },
+    {
+      "state": "RESULT_FILED",
+      "at": "2026-12-30T10:28:26Z",
+      "reason": "official exchange result filing/announcement detected"
+    },
+    {
+      "state": "FINANCIALS_PARSED",
+      "at": "2026-12-30T10:29:47Z",
+      "reason": "verified BSE_RESULTS_SNAPSHOT snapshot applied"
+    },
+    {
+      "state": "REACTION_PENDING",
+      "at": "2026-12-30T10:29:51Z",
+      "reason": "reaction trading session has not occurred yet"
     }
   ],
   "fields": {
     "result_date": {
       "value": "2026-12-30",
       "source": "BSE_RESULT_ANNOUNCEMENT",
-      "fetchedAt": "2026-12-30T10:07:43Z",
+      "fetchedAt": "2026-12-30T10:28:28Z",
       "status": "OK",
       "rank": 110,
-      "rawRef": "raw/bse/DISCOVERY/result_calendar-1d7b4cc6e5ade53a.json",
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-364589af1d0b9308.json",
       "note": null
     },
     "reaction_session": {
       "value": "2026-12-31",
       "source": "DERIVED",
-      "fetchedAt": "2026-12-28T15:56:30Z",
+      "fetchedAt": "2026-12-30T10:29:47Z",
       "status": "OK",
       "rank": 10,
       "rawRef": null,
-      "note": "UNKNOWN_TIME_NEXT_SESSION"
+      "note": "INTRADAY"
     },
     "filing_session": {
-      "value": "UNKNOWN_TIME_NEXT_SESSION",
+      "value": "INTRADAY",
       "source": "DERIVED",
-      "fetchedAt": "2026-12-28T15:56:30Z",
+      "fetchedAt": "2026-12-30T10:29:47Z",
       "status": "OK",
       "rank": 10,
       "rawRef": null,
@@ -77,25 +92,25 @@
     "distance_52w_high_pct": {
       "value": 0.0,
       "source": "NSE_PRICE",
-      "fetchedAt": "2026-12-28T15:56:34Z",
+      "fetchedAt": "2026-12-30T10:29:51Z",
       "status": "OK",
       "rank": 105,
-      "rawRef": "raw/nse_price/NSE_MONOMARK_2026-09-30/equity_history-ef594aad6ea2f317.json",
+      "rawRef": "raw/nse_price/INE1WHW01011_2026-09-30/equity_history-80c73f288dfce768.json",
       "note": null
     },
     "last_price": {
-      "value": 98.56,
+      "value": 99.38,
       "source": "NSE_PRICE",
-      "fetchedAt": "2026-12-29T13:22:01Z",
+      "fetchedAt": "2026-12-30T10:56:35Z",
       "status": "OK",
       "rank": 105,
       "rawRef": null,
       "note": "replayed from saved price data"
     },
     "avg_turnover_20d_cr": {
-      "value": 19.8443,
+      "value": 22.0876,
       "source": "NSE_PRICE",
-      "fetchedAt": "2026-12-29T13:22:01Z",
+      "fetchedAt": "2026-12-30T10:56:35Z",
       "status": "OK",
       "rank": 105,
       "rawRef": null,
@@ -163,15 +178,96 @@
       "rank": 50,
       "rawRef": null,
       "note": null
+    },
+    "results_released": {
+      "value": true,
+      "source": "BSE_RESULT_ANNOUNCEMENT",
+      "fetchedAt": "2026-12-30T10:28:26Z",
+      "status": "OK",
+      "rank": 110,
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-364589af1d0b9308.json",
+      "note": "re-verified from saved exchange evidence"
+    },
+    "filing_timestamp": {
+      "value": "2026-12-30T12:59:56.700000+05:30",
+      "source": "BSE_RESULT_ANNOUNCEMENT",
+      "fetchedAt": "2026-12-30T10:28:26Z",
+      "status": "OK",
+      "rank": 110,
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-364589af1d0b9308.json",
+      "note": null
+    },
+    "result_source": {
+      "value": "BSE_RESULT_ANNOUNCEMENT",
+      "source": "BSE_RESULT_ANNOUNCEMENT",
+      "fetchedAt": "2026-12-30T10:28:26Z",
+      "status": "OK",
+      "rank": 98,
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-364589af1d0b9308.json",
+      "note": null
+    },
+    "basis": {
+      "value": "UNKNOWN",
+      "source": "BSE_RESULTS_SNAPSHOT",
+      "fetchedAt": "2026-12-30T10:29:47Z",
+      "status": "OK",
+      "rank": 96,
+      "rawRef": "raw/bse/INE1WHW01011_2026-09-30/results_snapshot-3fa3fe3ff764e7ce.json",
+      "note": "snapshot BSE_RESULTS_SNAPSHOT basis=UNKNOWN"
+    },
+    "opm_pct": {
+      "value": 9.53,
+      "source": "BSE_RESULTS_SNAPSHOT",
+      "fetchedAt": "2026-12-30T10:29:47Z",
+      "status": "OK",
+      "rank": 96,
+      "rawRef": "raw/bse/INE1WHW01011_2026-09-30/results_snapshot-3fa3fe3ff764e7ce.json",
+      "note": "snapshot BSE_RESULTS_SNAPSHOT basis=UNKNOWN"
+    },
+    "eps": {
+      "value": 1.45,
+      "source": "BSE_RESULTS_SNAPSHOT",
+      "fetchedAt": "2026-12-30T10:29:47Z",
+      "status": "OK",
+      "rank": 96,
+      "rawRef": "raw/bse/INE1WHW01011_2026-09-30/results_snapshot-3fa3fe3ff764e7ce.json",
+      "note": "snapshot BSE_RESULTS_SNAPSHOT basis=UNKNOWN"
+    },
+    "pat_cr": {
+      "value": 10.02,
+      "source": "BSE_RESULTS_SNAPSHOT",
+      "fetchedAt": "2026-12-30T10:29:47Z",
+      "status": "OK",
+      "rank": 96,
+      "rawRef": "raw/bse/INE1WHW01011_2026-09-30/results_snapshot-3fa3fe3ff764e7ce.json",
+      "note": "snapshot BSE_RESULTS_SNAPSHOT basis=UNKNOWN"
+    },
+    "revenue_cr": {
+      "value": 180.22,
+      "source": "BSE_RESULTS_SNAPSHOT",
+      "fetchedAt": "2026-12-30T10:29:47Z",
+      "status": "OK",
+      "rank": 96,
+      "rawRef": "raw/bse/INE1WHW01011_2026-09-30/results_snapshot-3fa3fe3ff764e7ce.json",
+      "note": "snapshot BSE_RESULTS_SNAPSHOT basis=UNKNOWN"
+    },
+    "reaction_window_start": {
+      "value": "2026-12-30",
+      "source": "DERIVED",
+      "fetchedAt": "2026-12-30T10:29:47Z",
+      "status": "OK",
+      "rank": 10,
+      "rawRef": null,
+      "note": "intraday filing"
     }
   },
   "fetch": {
     "PRICE_HISTORY": {
-      "lastAttempt": "2026-12-28T15:56:34Z",
-      "lastSuccess": "2026-12-28T15:56:34Z",
+      "lastAttempt": "2026-12-30T10:29:51Z",
+      "lastSuccess": "2026-12-30T10:29:51Z",
       "status": "OK",
       "error": null,
-      "rawRef": "raw/nse_price/NSE_MONOMARK_2026-09-30/equity_history-ef594aad6ea2f317.json"
+      "rawRef": "raw/nse_price/INE1WHW01011_2026-09-30/equity_history-80c73f288dfce768.json"
     },
     "EXCHANGE_META": {
       "lastAttempt": "2026-12-30T04:14:15Z",
@@ -214,27 +310,54 @@
       "status": "OK",
       "error": null,
       "rawRef": null
+    },
+    "NSE_RESULTS_COMPARISON": {
+      "lastAttempt": "2026-12-30T10:29:46Z",
+      "lastSuccess": null,
+      "status": "FAILED",
+      "error": "no quarterly row for event period",
+      "rawRef": "raw/nse/INE1WHW01011_2026-09-30/results_comparison-8b2ed4085b353058.json"
+    },
+    "BSE_RESULTS_SNAPSHOT": {
+      "lastAttempt": "2026-12-30T10:29:47Z",
+      "lastSuccess": "2026-12-30T10:29:47Z",
+      "status": "OK",
+      "error": null,
+      "rawRef": "raw/bse/INE1WHW01011_2026-09-30/results_snapshot-3fa3fe3ff764e7ce.json"
+    },
+    "CONCALL": {
+      "lastAttempt": "2026-12-30T10:29:52Z",
+      "lastSuccess": "2026-12-30T10:29:52Z",
+      "status": "OK",
+      "error": null,
+      "rawRef": "raw/nse/INE1WHW01011_2026-09-30/announcements-d3b75e8630e0295c.json"
     }
   },
   "derived": {
     "score": 0,
-    "completenessPct": 66.7,
+    "completenessPct": 37.5,
     "completeness": {
-      "present": 2,
-      "required": 3
+      "present": 3,
+      "required": 8
     },
-    "resultReality": "AWAITING RESULT",
+    "resultReality": "UNVERIFIED",
     "expectationReality": "AWAITING PRICE HISTORY",
-    "priceResponse": "AWAITING RESULT",
+    "priceResponse": "UNVERIFIED",
     "valuationReality": "FAIR",
-    "verdict": "AWAIT RESULT — WATCHLIST",
+    "verdict": "DATA PENDING — RESULT VERIFIED",
     "highConviction": false,
     "entryWatch": false,
-    "entrySignal": "WAIT_RESULT",
+    "entrySignal": "WAIT_REACTION",
     "entryTriggerPrice": null,
     "entryDistancePct": null,
     "plus": {
-      "growth": null,
+      "growth": {
+        "label": null,
+        "revenueDeltaPp": null,
+        "profitDeltaPp": null,
+        "prevRevenueYoY": null,
+        "prevProfitYoY": null
+      },
       "lens": null,
       "relativeStrength": null,
       "hands": null,
@@ -242,10 +365,14 @@
       "strength": null,
       "q1Strength": null,
       "q1Setup": null,
-      "bucket": null,
+      "bucket": {
+        "code": "PENDING",
+        "label": "Q2 data pending",
+        "why": "Q2 figures read, but the year-ago quarter is missing, so the growth cannot be judged yet."
+      },
       "plan": {
-        "signal": "WAIT_RESULT",
-        "why": "Results not declared yet.",
+        "signal": "WAIT_REACTION",
+        "why": "Result came during market hours, so the reaction is measured over 30 Dec and 31 Dec. The plan is ready after the 31 Dec close.",
         "entry": null,
         "sl": null,
         "riskPct": null,
@@ -259,7 +386,7 @@
       },
       "liquidity": {
         "pass": true,
-        "label": "₹19.8 Cr/day"
+        "label": "₹22.1 Cr/day"
       },
       "valuation": {
         "label": "FAIR",
@@ -273,7 +400,7 @@
         "bookNote": null
       },
       "margins": {
-        "opm": null,
+        "opm": 9.53,
         "opmPrevQ": null,
         "opmPriorYear": null,
         "changeBps": null,
@@ -289,8 +416,8 @@
         "sector": "Services",
         "stocks": 512,
         "momentum63dMedian": -8.85,
-        "relativeToMarket": 1.28,
-        "declared": 84,
+        "relativeToMarket": 1.39,
+        "declared": 85,
         "strongResults": 34,
         "avgReaction": 0.53,
         "tailwind": "NEUTRAL"
@@ -304,13 +431,13 @@
         "bseGroup": "B"
       },
       "price": {
-        "ema10": null,
+        "ema10": 96.67,
         "ema21": null,
         "ema63": null,
         "ema20": null,
         "ema50": null,
         "stage": null,
-        "prev_close": 97.57,
+        "prev_close": 98.56,
         "prev_ema10": null,
         "prev_ema21": null,
         "ret_5d_pct": null,
@@ -319,9 +446,9 @@
         "ret_21d_pct": null,
         "ret_63d_pct": null,
         "ret_126d_pct": null,
-        "high_52w": 98.56,
+        "high_52w": 99.38,
         "low_52w": 94.68,
-        "last_session": "2026-12-29",
+        "last_session": "2026-12-30",
         "adr20": null,
         "rs_scores": [],
         "rsl": null,
@@ -376,7 +503,15 @@
           }
         ]
       },
-      "concall": null,
+      "concall": {
+        "status": "NONE_FOUND",
+        "callDate": null,
+        "noticeUrl": null,
+        "transcriptUrl": null,
+        "audioUrl": null,
+        "checkedOn": "2026-12-30",
+        "source": "NSE_ANNOUNCEMENTS"
+      },
       "tradeLog": null,
       "links": {
         "screener": "https://www.screener.in/company/MONOMARK/",
@@ -398,17 +533,22 @@
       "timestamp": "2026-12-25T09:44:36Z",
       "price": 96.8,
       "source": "NSE_PRICE"
+    },
+    {
+      "timestamp": "2026-12-30T10:29:51Z",
+      "price": 98.56,
+      "source": "NSE_PRICE"
     }
   ],
   "plus": {
     "price": {
-      "ema10": null,
+      "ema10": 96.67,
       "ema21": null,
       "ema63": null,
       "ema20": null,
       "ema50": null,
       "stage": null,
-      "prev_close": 97.57,
+      "prev_close": 98.56,
       "prev_ema10": null,
       "prev_ema21": null,
       "ret_5d_pct": null,
@@ -417,9 +557,9 @@
       "ret_21d_pct": null,
       "ret_63d_pct": null,
       "ret_126d_pct": null,
-      "high_52w": 98.56,
+      "high_52w": 99.38,
       "low_52w": 94.68,
-      "last_session": "2026-12-29",
+      "last_session": "2026-12-30",
       "adr20": null,
       "rs_scores": [],
       "rsl": null,
@@ -437,31 +577,35 @@
     },
     "chart": {
       "from": "2026-12-23",
-      "to": "2026-12-29",
+      "to": "2026-12-30",
       "close": [
         94.68,
         96.8,
         97.57,
-        98.56
+        98.56,
+        99.38
       ],
       "ema21": [
         94.68,
         94.87,
         95.12,
-        95.43
+        95.43,
+        95.79
       ],
       "reactionIndex": null,
       "volume": [
         3727209,
         1982761,
         1417033,
-        1123042
+        1123042,
+        3125461
       ],
       "days": [
         0,
         1,
         5,
-        6
+        6,
+        7
       ],
       "emaSeed": {
         "10": 94.68,
@@ -470,17 +614,17 @@
       }
     },
     "priceSource": "NSE_PRICE",
-    "computedAt": "2026-12-29T13:22:01Z",
+    "computedAt": "2026-12-30T10:56:35Z",
     "replayedFromRaw": true,
     "plusVersion": "2.9.48",
     "corporateActions": null,
     "eodRev": "2.9.153",
     "eod": {
-      "appended": 2,
+      "appended": 3,
       "filled": 0
     },
-    "eodTried": "2026-12-29r2026-12-17T21:36:50+05:30",
-    "eodProv": false
+    "eodTried": "2026-12-30pr2026-12-17T21:36:50+05:30",
+    "eodProv": true
   },
   "emptyListingRereads": 4,
   "nseResultListing": {
@@ -522,6 +666,14 @@
         "status": "OK",
         "note": "replayed from saved price data",
         "replacedAt": "2026-12-29T13:22:01Z"
+      },
+      {
+        "value": 98.56,
+        "source": "NSE_PRICE",
+        "fetchedAt": "2026-12-30T10:29:51Z",
+        "status": "OK",
+        "note": null,
+        "replacedAt": "2026-12-30T10:56:35Z"
       }
     ],
     "avg_turnover_20d_cr": [
@@ -556,10 +708,93 @@
         "status": "OK",
         "note": "replayed from saved price data",
         "replacedAt": "2026-12-29T13:22:01Z"
+      },
+      {
+        "value": 19.8443,
+        "source": "NSE_PRICE",
+        "fetchedAt": "2026-12-30T10:29:51Z",
+        "status": "OK",
+        "note": null,
+        "replacedAt": "2026-12-30T10:56:35Z"
       }
     ]
   },
   "mergedFrom": [
     "NSE:MONOMARK|2026-09-30"
-  ]
+  ],
+  "filings": [
+    {
+      "source": "BSE_RESULT_ANNOUNCEMENT",
+      "filedAt": "2026-12-30T12:59:56.700000+05:30",
+      "periodEnd": "2026-09-30",
+      "periodSource": "FILING_TEXT",
+      "basis": "CONSOLIDATED",
+      "cumulative": null,
+      "xbrlUrl": null,
+      "headline": "Pursuant to Regulation 30 and 33 of SEBI (Listing Obligations and Disclosure Requirements) Regulations 2015, this is to inform you that the Board of Directors of Monomark Engineering (India) .... Monomark Engineering (India) Ltd - 545045 - Unaudited Standalone And Consolidated Financial Results Of T",
+      "rawRef": "raw/bse/DISCOVERY/result_announcements-364589af1d0b9308.json",
+      "seenAt": "2026-12-30T10:53:25Z"
+    }
+  ],
+  "financialSnapshots": {
+    "BSE_RESULTS_SNAPSHOT": {
+      "source": "BSE_RESULTS_SNAPSHOT",
+      "fetchedAt": "2026-12-30T10:29:47Z",
+      "rawRef": "raw/bse/INE1WHW01011_2026-09-30/results_snapshot-3fa3fe3ff764e7ce.json",
+      "documentUrl": null,
+      "periodEnd": "2026-09-30",
+      "basis": "UNKNOWN",
+      "revenueDefinition": "BSE_SNAPSHOT_REVENUE",
+      "concepts": {
+        "revenue": "Revenue",
+        "pat": "Net Profit"
+      },
+      "reference": {
+        "fy_revenue_cr": null,
+        "fy_pat_cr": null
+      },
+      "values": {
+        "opm_pct": 9.53,
+        "eps": 1.45,
+        "pat_cr": 10.02,
+        "revenue_cr": 180.22
+      },
+      "validation": {
+        "status": "VERIFIED",
+        "issues": [
+          "BASIS_UNKNOWN",
+          "NO_PRIOR_YEAR_COLUMN"
+        ]
+      },
+      "parserVersion": 2
+    }
+  },
+  "financialIntegrity": {
+    "checkedAt": "2026-12-30T10:53:25Z",
+    "snapshotsConsidered": 1,
+    "status": "VERIFIED",
+    "issues": [
+      "BASIS_UNKNOWN",
+      "NO_PRIOR_YEAR_COLUMN"
+    ],
+    "selectedSource": "BSE_RESULTS_SNAPSHOT",
+    "documentUrl": null,
+    "basis": "UNKNOWN",
+    "revenueDefinition": "BSE_SNAPSHOT_REVENUE",
+    "concepts": {
+      "revenue": "Revenue",
+      "pat": "Net Profit"
+    },
+    "periodEnd": "2026-09-30",
+    "crossCheck": []
+  },
+  "concall": {
+    "status": "NONE_FOUND",
+    "callDate": null,
+    "noticeUrl": null,
+    "transcriptUrl": null,
+    "audioUrl": null,
+    "checkedOn": "2026-12-30",
+    "source": "NSE_ANNOUNCEMENTS"
+  }
 }
