@@ -138,6 +138,7 @@ class EngineTests(unittest.TestCase):
                     mock.patch.object(v2, "_EOD_CACHE", {}), mock.patch.object(v2, "upstox_token", return_value="t"), \
                     mock.patch.object(v2, "upstox_daily", side_effect=daily), mock.patch.object(v2.time, "sleep"), \
                     mock.patch.object(v2, "load_holidays", return_value=set()), \
+                    mock.patch.object(v2, "fetch_filing_pdf", side_effect=ValueError("no network in tests")), \
                     mock.patch.object(v2, "upstox_instrument_keys", return_value={"symbol": {"NEWCO": "NSE_EQ|INE000N01011"}, "etype": {"NEWCO": "EQ"}, "name": {"NEWCO": "New Co Ltd"}}), \
                     mock.patch.object(v2, "load_index_cache", return_value={"dates": [], "closes": []}), \
                     mock.patch.object(v2, "surveillance_for", return_value=None):
