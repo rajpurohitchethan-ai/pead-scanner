@@ -6934,12 +6934,15 @@ def newlist_allotment(text: str | None, listed: date) -> dict[str, Any] | None:
     t = re.sub(r"\s+", " ", text or "")
     if "allotment" not in t.lower():
         return None
-    found = {_nl_date(m) for m in re.findall(r"held on\s+(?:\w+day,?\s+)?" + _NL_DATE + r",?\s*(?:has|have|had)?\s*(?:taken|took) on record", t, re.I)}
+    found = {_nl_date(m) for m in re.findall(r"\bon\s+(?:\w+day,?\s+)?" + _NL_DATE + r",?\s*(?:has|have|had)?\s*(?:taken|took) on record", t, re.I)}
     found = {d for d in found if d and 1 <= (listed - d).days <= 10}
     if len(found) != 1:
         return None
-    a = re.search(r"allocated\s+([\d,]{5,})\s+(?:Equity\s+)?Shares\s+to\s+(\d+)\s+Anchor\s+Investors?", t, re.I)
-    b = re.search(r"([\d,]{5,})\s+Equity\s+Shares\s+were\s+allocated\s+under\s+the\s+Anchor\s+Investor", t, re.I)
+    num = r"\[?([\d,]{5,})\]?\s+(?:Equity\s+)?Shares\s+"
+    a = re.search(r"(?:allocated|allotted)\s+" + num + r"to\s+\[?(\d+)\]?\s+Anchor\s+Investors?", t, re.I)
+    b = re.search(num + r"(?:were\s+(?:allocated|allotted)\s+|[^.]{0,60}?per\s+Equity\s+Share\s+)under\s+the\s+Anchor\s+Investor", t, re.I)
+    if not a and not b and re.search(r"\d[\d,]{5,}\]?\s+(?:Equity\s+)?Shares.{0,60}Anchor\s+Investor", t, re.I):
+        return None                                                   # anchor shares are there but the count is not plain
     return {"allot": found.pop().isoformat(), "anchor": int(a.group(2)) if a else None, "anchorShares": int((a or b).group(1).replace(",", "")) if a or b else None}
 
 
