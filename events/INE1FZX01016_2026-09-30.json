@@ -2,7 +2,7 @@
   "schemaVersion": "pead-event-v2.1",
   "eventId": "INE1FZX01016|2026-09-30",
   "createdAt": "2026-12-22T16:16:49Z",
-  "updatedAt": "2026-12-31T10:07:39Z",
+  "updatedAt": "2026-12-31T10:51:24Z",
   "security": {
     "symbol": "MEHTAHITEC",
     "nseSymbol": "MEHTAHITEC",
@@ -100,27 +100,27 @@
       "note": null
     },
     "distance_52w_high_pct": {
-      "value": -16.45,
+      "value": -13.35,
       "source": "NSE_PRICE",
-      "fetchedAt": "2026-12-30T12:36:56Z",
+      "fetchedAt": "2026-12-31T10:47:57Z",
       "status": "OK",
       "rank": 105,
       "rawRef": null,
       "note": "replayed from saved price data"
     },
     "last_price": {
-      "value": 224.66,
+      "value": 233.0,
       "source": "NSE_PRICE",
-      "fetchedAt": "2026-12-30T12:36:56Z",
+      "fetchedAt": "2026-12-31T10:47:57Z",
       "status": "OK",
       "rank": 105,
       "rawRef": null,
       "note": "replayed from saved price data"
     },
     "avg_turnover_20d_cr": {
-      "value": 12.1663,
+      "value": 11.2895,
       "source": "NSE_PRICE",
-      "fetchedAt": "2026-12-30T12:36:56Z",
+      "fetchedAt": "2026-12-31T10:47:57Z",
       "status": "OK",
       "rank": 105,
       "rawRef": null,
@@ -210,7 +210,7 @@
     "result_day_low": {
       "value": 235.9,
       "source": "NSE_PRICE",
-      "fetchedAt": "2026-12-30T12:36:56Z",
+      "fetchedAt": "2026-12-31T10:47:57Z",
       "status": "OK",
       "rank": 105,
       "rawRef": null,
@@ -219,7 +219,7 @@
     "result_day_high": {
       "value": 256.9,
       "source": "NSE_PRICE",
-      "fetchedAt": "2026-12-30T12:36:56Z",
+      "fetchedAt": "2026-12-31T10:47:57Z",
       "status": "OK",
       "rank": 105,
       "rawRef": null,
@@ -228,7 +228,7 @@
     "result_day_return_pct": {
       "value": -4.24,
       "source": "NSE_PRICE",
-      "fetchedAt": "2026-12-30T12:36:56Z",
+      "fetchedAt": "2026-12-31T10:47:57Z",
       "status": "OK",
       "rank": 105,
       "rawRef": null,
@@ -237,7 +237,7 @@
     "result_day_rvol": {
       "value": 0.19,
       "source": "NSE_PRICE",
-      "fetchedAt": "2026-12-30T12:36:56Z",
+      "fetchedAt": "2026-12-31T10:47:57Z",
       "status": "OK",
       "rank": 105,
       "rawRef": null,
@@ -246,7 +246,7 @@
     "box_high": {
       "value": 256.9,
       "source": "NSE_PRICE",
-      "fetchedAt": "2026-12-30T12:36:56Z",
+      "fetchedAt": "2026-12-31T10:47:57Z",
       "status": "OK",
       "rank": 105,
       "rawRef": null,
@@ -255,7 +255,7 @@
     "box_breakout": {
       "value": false,
       "source": "NSE_PRICE",
-      "fetchedAt": "2026-12-30T12:36:56Z",
+      "fetchedAt": "2026-12-31T10:47:57Z",
       "status": "OK",
       "rank": 105,
       "rawRef": null,
@@ -264,7 +264,7 @@
     "post_result_hold_5d": {
       "value": false,
       "source": "NSE_PRICE",
-      "fetchedAt": "2026-12-30T12:36:56Z",
+      "fetchedAt": "2026-12-31T10:47:57Z",
       "status": "OK",
       "rank": 105,
       "rawRef": null,
@@ -273,7 +273,7 @@
     "post_result_hold_10d": {
       "value": false,
       "source": "NSE_PRICE",
-      "fetchedAt": "2026-12-30T12:36:56Z",
+      "fetchedAt": "2026-12-31T10:47:57Z",
       "status": "OK",
       "rank": 105,
       "rawRef": null,
@@ -392,18 +392,56 @@
         "prevProfitYoY": null
       },
       "lens": null,
-      "relativeStrength": {
-        "indexReturnPct": -0.93,
-        "relativePct": -8.59,
-        "indexAsOf": "2026-12-30"
-      },
+      "relativeStrength": null,
       "hands": {
-        "label": null,
-        "passed": 0,
-        "known": 0,
-        "sessions": 2,
-        "checks": [],
-        "note": "Too early: needs 3 sessions after the result."
+        "sessions": 3,
+        "checks": [
+          {
+            "key": "held",
+            "label": "Holds the gain",
+            "status": "na",
+            "note": "No result-day gain to hold."
+          },
+          {
+            "key": "volume",
+            "label": "Volume on up days",
+            "status": "bad",
+            "note": "Up days average 0.6x the volume of down days since the result."
+          },
+          {
+            "key": "ema",
+            "label": "Respects the 21 EMA",
+            "status": "na",
+            "note": "Not enough price history."
+          },
+          {
+            "key": "nearHigh",
+            "label": "Near its post-result high",
+            "status": "ok",
+            "note": "2.8% below its highest close since the result (needs within 5%)."
+          },
+          {
+            "key": "closes",
+            "label": "Closes in the upper half",
+            "status": "ok",
+            "note": "67% of the last 3 sessions closed in the upper half of the day's range (needs 60%)."
+          },
+          {
+            "key": "higherLows",
+            "label": "Higher lows",
+            "status": "na",
+            "note": "Needs 10 sessions after the result."
+          },
+          {
+            "key": "rs",
+            "label": "Beats the index",
+            "status": "na",
+            "note": "Index data not current."
+          }
+        ],
+        "passed": 2,
+        "known": 3,
+        "label": null
       },
       "live": null,
       "strength": null,
@@ -430,7 +468,7 @@
       },
       "liquidity": {
         "pass": true,
-        "label": "₹12.2 Cr/day"
+        "label": "₹11.3 Cr/day"
       },
       "valuation": {
         "label": "FAIR",
@@ -459,11 +497,11 @@
       "sector": {
         "sector": "Capital Goods",
         "stocks": 780,
-        "momentum63dMedian": -12.87,
-        "relativeToMarket": -2.27,
-        "declared": 300,
+        "momentum63dMedian": -12.28,
+        "relativeToMarket": -1.84,
+        "declared": 299,
         "strongResults": 149,
-        "avgReaction": -1.21,
+        "avgReaction": -1.22,
         "tailwind": "NEUTRAL"
       },
       "identity": {
@@ -475,24 +513,24 @@
         "bseGroup": "T"
       },
       "price": {
-        "ema10": 240.99,
-        "ema21": 249.93,
+        "ema10": 239.54,
+        "ema21": 248.39,
         "ema63": null,
-        "ema20": 249.34,
+        "ema20": 247.78,
         "ema50": null,
         "stage": null,
-        "prev_close": 239.82,
-        "prev_ema10": null,
+        "prev_close": 224.66,
+        "prev_ema10": 240.99,
         "prev_ema21": null,
-        "ret_5d_pct": -0.65,
-        "d5_from": "2026-12-22",
+        "ret_5d_pct": -1.86,
+        "d5_from": "2026-12-23",
         "d21_from": null,
         "ret_21d_pct": null,
         "ret_63d_pct": null,
         "ret_126d_pct": null,
         "high_52w": 268.9,
         "low_52w": 224.66,
-        "last_session": "2026-12-30",
+        "last_session": "2026-12-31",
         "adr20": null,
         "rs_scores": [],
         "rsl": null,
@@ -506,15 +544,15 @@
         "gap_pct": 1.93,
         "gap_held": false,
         "close_in_range_pct": 8.95,
-        "sessions_since_reaction": 2,
-        "return_since_result_pct": -9.52,
+        "sessions_since_reaction": 3,
+        "return_since_result_pct": -6.17,
         "pre_result_session": "2026-12-24",
         "post_result_high": 256.9,
-        "post_result_low": 218.01,
-        "prev_session_high": 245.9,
-        "day_before_high": 245.0,
+        "post_result_low": 217.7,
+        "prev_session_high": 238.02,
+        "day_before_high": 245.9,
         "reclaimed_prev_high": false,
-        "drawdown_from_post_high_pct": -12.55,
+        "drawdown_from_post_high_pct": -9.3,
         "base_broken": true,
         "fwd_5d_pct": null,
         "fwd_20d_pct": null,
@@ -566,7 +604,7 @@
           {
             "key": "nearHigh",
             "ok": false,
-            "text": "16.4% below the 52-week high (edge within 10%)"
+            "text": "13.3% below the 52-week high (edge within 10%)"
           }
         ]
       },
@@ -779,24 +817,24 @@
   ],
   "plus": {
     "price": {
-      "ema10": 240.99,
-      "ema21": 249.93,
+      "ema10": 239.54,
+      "ema21": 248.39,
       "ema63": null,
-      "ema20": 249.34,
+      "ema20": 247.78,
       "ema50": null,
       "stage": null,
-      "prev_close": 239.82,
-      "prev_ema10": null,
+      "prev_close": 224.66,
+      "prev_ema10": 240.99,
       "prev_ema21": null,
-      "ret_5d_pct": -0.65,
-      "d5_from": "2026-12-22",
+      "ret_5d_pct": -1.86,
+      "d5_from": "2026-12-23",
       "d21_from": null,
       "ret_21d_pct": null,
       "ret_63d_pct": null,
       "ret_126d_pct": null,
       "high_52w": 268.9,
       "low_52w": 224.66,
-      "last_session": "2026-12-30",
+      "last_session": "2026-12-31",
       "adr20": null,
       "rs_scores": [],
       "rsl": null,
@@ -810,26 +848,62 @@
       "gap_pct": 1.93,
       "gap_held": false,
       "close_in_range_pct": 8.95,
-      "sessions_since_reaction": 2,
-      "return_since_result_pct": -9.52,
+      "sessions_since_reaction": 3,
+      "return_since_result_pct": -6.17,
       "pre_result_session": "2026-12-24",
       "post_result_high": 256.9,
-      "post_result_low": 218.01,
-      "prev_session_high": 245.9,
-      "day_before_high": 245.0,
+      "post_result_low": 217.7,
+      "prev_session_high": 238.02,
+      "day_before_high": 245.9,
       "reclaimed_prev_high": false,
-      "drawdown_from_post_high_pct": -12.55,
+      "drawdown_from_post_high_pct": -9.3,
       "base_broken": true,
       "fwd_5d_pct": null,
       "fwd_20d_pct": null,
       "fwd_60d_pct": null,
       "hands": {
-        "label": null,
-        "passed": 0,
-        "known": 0,
-        "sessions": 2,
-        "checks": [],
-        "note": "Too early: needs 3 sessions after the result."
+        "sessions": 3,
+        "checks": [
+          {
+            "key": "held",
+            "label": "Holds the gain",
+            "status": "na",
+            "note": "No result-day gain to hold."
+          },
+          {
+            "key": "volume",
+            "label": "Volume on up days",
+            "status": "bad",
+            "note": "Up days average 0.6x the volume of down days since the result."
+          },
+          {
+            "key": "ema",
+            "label": "Respects the 21 EMA",
+            "status": "na",
+            "note": "Not enough price history."
+          },
+          {
+            "key": "nearHigh",
+            "label": "Near its post-result high",
+            "status": "ok",
+            "note": "2.8% below its highest close since the result (needs within 5%)."
+          },
+          {
+            "key": "closes",
+            "label": "Closes in the upper half",
+            "status": "ok",
+            "note": "67% of the last 3 sessions closed in the upper half of the day's range (needs 60%)."
+          },
+          {
+            "key": "higherLows",
+            "label": "Higher lows",
+            "status": "na",
+            "note": "Needs 10 sessions after the result."
+          }
+        ],
+        "passed": 2,
+        "known": 3,
+        "label": null
       },
       "breakout_recent": null,
       "breakout_failed": null,
@@ -845,7 +919,7 @@
     },
     "chart": {
       "from": "2026-12-15",
-      "to": "2026-12-30",
+      "to": "2026-12-31",
       "close": [
         268.9,
         256.43,
@@ -857,7 +931,8 @@
         248.31,
         237.78,
         239.82,
-        224.66
+        224.66,
+        233.0
       ],
       "ema21": [
         268.9,
@@ -870,7 +945,8 @@
         255.32,
         253.72,
         252.46,
-        249.93
+        249.93,
+        248.39
       ],
       "reactionIndex": 8,
       "volume": [
@@ -884,7 +960,8 @@
         106885,
         117926,
         26972,
-        80688
+        80688,
+        70593
       ],
       "days": [
         0,
@@ -897,7 +974,8 @@
         9,
         13,
         14,
-        15
+        15,
+        16
       ],
       "emaSeed": {
         "10": 268.9,
@@ -906,17 +984,17 @@
       }
     },
     "priceSource": "NSE_PRICE",
-    "computedAt": "2026-12-30T12:36:56Z",
+    "computedAt": "2026-12-31T10:47:57Z",
     "replayedFromRaw": true,
     "plusVersion": "2.9.48",
     "corporateActions": null,
     "eodRev": "2.9.153",
     "eod": {
-      "appended": 5,
+      "appended": 6,
       "filled": 0
     },
-    "eodTried": "2026-12-30r2026-12-17T21:36:50+05:30",
-    "eodProv": false
+    "eodTried": "2026-12-31pr2026-12-17T21:36:50+05:30",
+    "eodProv": true
   },
   "emptyListingRereads": 5,
   "nseResultListing": {
@@ -958,14 +1036,6 @@
     ],
     "distance_52w_high_pct": [
       {
-        "value": -7.66,
-        "source": "NSE_PRICE",
-        "fetchedAt": "2026-12-28T09:18:01Z",
-        "status": "OK",
-        "note": null,
-        "replacedAt": "2026-12-28T10:49:04Z"
-      },
-      {
         "value": -11.57,
         "source": "NSE_PRICE",
         "fetchedAt": "2026-12-28T17:24:26Z",
@@ -996,17 +1066,17 @@
         "status": "OK",
         "note": "replayed from saved price data",
         "replacedAt": "2026-12-30T12:36:56Z"
+      },
+      {
+        "value": -16.45,
+        "source": "NSE_PRICE",
+        "fetchedAt": "2026-12-30T12:36:56Z",
+        "status": "OK",
+        "note": "replayed from saved price data",
+        "replacedAt": "2026-12-31T10:47:57Z"
       }
     ],
     "last_price": [
-      {
-        "value": 248.31,
-        "source": "NSE_PRICE",
-        "fetchedAt": "2026-12-28T09:18:01Z",
-        "status": "OK",
-        "note": null,
-        "replacedAt": "2026-12-28T10:49:04Z"
-      },
       {
         "value": 237.78,
         "source": "NSE_PRICE",
@@ -1038,17 +1108,17 @@
         "status": "OK",
         "note": "replayed from saved price data",
         "replacedAt": "2026-12-30T12:36:56Z"
+      },
+      {
+        "value": 224.66,
+        "source": "NSE_PRICE",
+        "fetchedAt": "2026-12-30T12:36:56Z",
+        "status": "OK",
+        "note": "replayed from saved price data",
+        "replacedAt": "2026-12-31T10:47:57Z"
       }
     ],
     "avg_turnover_20d_cr": [
-      {
-        "value": 16.0707,
-        "source": "NSE_PRICE",
-        "fetchedAt": "2026-12-28T09:18:01Z",
-        "status": "OK",
-        "note": null,
-        "replacedAt": "2026-12-28T10:49:04Z"
-      },
       {
         "value": 14.5966,
         "source": "NSE_PRICE",
@@ -1080,6 +1150,14 @@
         "status": "OK",
         "note": "replayed from saved price data",
         "replacedAt": "2026-12-30T12:36:56Z"
+      },
+      {
+        "value": 12.1663,
+        "source": "NSE_PRICE",
+        "fetchedAt": "2026-12-30T12:36:56Z",
+        "status": "OK",
+        "note": "replayed from saved price data",
+        "replacedAt": "2026-12-31T10:47:57Z"
       }
     ]
   },
@@ -1094,7 +1172,7 @@
       "xbrlUrl": null,
       "headline": "Considered and approved the unaudited standalone and consolidated financial  results of the company for the period ended September 30, 2026 along with the Limited Review report submitted .... Mehta Hitech Industries Ltd - 545055 - Outcome Of Board Meeting Held Today I.E. On December 25, 2026, In Ter",
       "rawRef": "raw/bse/DISCOVERY/result_announcements-faa42b9c8e42b3c6.json",
-      "seenAt": "2026-12-31T10:05:22Z"
+      "seenAt": "2026-12-31T10:44:28Z"
     },
     {
       "source": "NSE_INTEGRATED_FILING",
@@ -1106,7 +1184,7 @@
       "xbrlUrl": "https://nsearchives.nseindia.in/corporate/xbrl/INTEGRATED_FILING_INDAS_1768671_25122026041804_WEB.xml",
       "headline": "Integrated Filing - Financials Standalone Original",
       "rawRef": "raw/nse/INE1FZX01016_2026-09-30/integrated_filings-bdad90e71422d6ac.json",
-      "seenAt": "2026-12-31T10:05:22Z"
+      "seenAt": "2026-12-31T10:44:28Z"
     },
     {
       "source": "NSE_INTEGRATED_FILING",
@@ -1118,11 +1196,11 @@
       "xbrlUrl": "https://nsearchives.nseindia.in/corporate/xbrl/INTEGRATED_FILING_INDAS_1768669_25122026041751_WEB.xml",
       "headline": "Integrated Filing - Financials Consolidated Original",
       "rawRef": "raw/nse/INE1FZX01016_2026-09-30/integrated_filings-bdad90e71422d6ac.json",
-      "seenAt": "2026-12-31T10:05:22Z"
+      "seenAt": "2026-12-31T10:44:28Z"
     }
   ],
   "financialIntegrity": {
-    "checkedAt": "2026-12-31T10:05:22Z",
+    "checkedAt": "2026-12-31T10:44:28Z",
     "snapshotsConsidered": 1,
     "status": "NO_VERIFIED_SNAPSHOT",
     "selectedSource": null,
