@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.180"
+ENGINE_VERSION = "2.9.181"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -7111,6 +7111,45 @@ def sector_index_names(store: EventStore) -> list[str]:
                                   if n != "NIFTY 500" and n not in STRIP_INDICES][:SECTOR_INDEX_MAX]
 
 
+def fill_sector_indices_from_archive(cache: dict[str, Any], now: datetime | None = None, max_days: int = 6) -> int:
+    """2.9.181: adds missing recent sessions to each held sector / strip index series from the NSE archive file
+    (ind_close_all: every index's close, one file a day), as fill_index_from_archive does for NIFTY 500.
+    Only sessions after a series' last date; today only after INDEX_ARCHIVE_FROM; a series stops at its first
+    missing day (gap-free); an index the file does not name is left alone. Each day's file is read once.
+    Leaves fetchedOn / attemptedAt alone so the website refresh keeps its own clock. Returns closes added."""
+    now = now or now_ist()
+    files: dict[date, str | None] = {}
+    added = 0
+    for name, s_ in (cache.get("series") or {}).items():
+        dates, closes = list(s_.get("dates") or []), list(s_.get("closes") or [])
+        if len(dates) < 10 or len(dates) != len(closes):
+            continue
+        last = date.fromisoformat(dates[-1])
+        want, d = [], now.date()
+        while d > last and len(want) < max_days:
+            if is_trading_day(d) and (d < now.date() or (now.hour, now.minute) >= INDEX_ARCHIVE_FROM):
+                want.append(d)
+            d -= timedelta(days=1)
+        new: dict[str, float] = {}
+        for d in sorted(want):
+            if d not in files:
+                try:
+                    files[d] = _eod_get(INDEX_ARCHIVE_URL.format(d=d))
+                except Exception:
+                    files[d] = None
+            c = parse_index_close(files[d], name) if files[d] else None
+            if c is None:
+                break
+            new[d.isoformat()] = c
+        if new:
+            s_["dates"], s_["closes"] = dates + list(new), closes + list(new.values())
+            s_["archiveFilled"] = sorted(set(s_.get("archiveFilled") or []) | set(new))[-30:]
+            added += len(new)
+    if added:
+        print(f"Sector index closes added from the NSE archive: {added}", flush=True)
+    return added
+
+
 def refresh_sector_indices(store: EventStore, ctx: SourceContext) -> dict[str, Any]:
     """Last ~60 days of closes for each sector index the tracked stocks use,
     refreshed once a day (and after 15:45 IST until the day's close is in).
@@ -7134,6 +7173,12 @@ def refresh_sector_indices(store: EventStore, ctx: SourceContext) -> dict[str, A
         if not fresh:
             todo.append(name)
     if not todo:
+        # 2.9.181: the website may have answered without today's close; the archive file can still have it
+        try:
+            if fill_sector_indices_from_archive(cache):
+                json_dump_atomic(SECTOR_INDEX_PATH, cache)
+        except Exception as exc:
+            print(f"Sector index archive fill skipped: {type(exc).__name__}: {exc}")
         return cache
     try:
         with NSEAdapter(ctx) as nse:
@@ -7169,6 +7214,10 @@ def refresh_sector_indices(store: EventStore, ctx: SourceContext) -> dict[str, A
                     print(f"Sector index {name} failed: {type(exc).__name__}: {exc}")
     except Exception as exc:
         print(f"Sector indices skipped: {type(exc).__name__}: {exc}")
+    try:                                              # 2.9.181: website down or behind -> archive closes
+        fill_sector_indices_from_archive(cache)
+    except Exception as exc:
+        print(f"Sector index archive fill skipped: {type(exc).__name__}: {exc}")
     json_dump_atomic(SECTOR_INDEX_PATH, cache)
     return cache
 

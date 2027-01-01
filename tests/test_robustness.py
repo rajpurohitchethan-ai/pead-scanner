@@ -7875,3 +7875,74 @@ class HistoryLeavesEodWindowTests(unittest.TestCase):
         self.assertTrue(p._bars_current("2026-12-14", "2026-12-17"))                           # did not trade for a few days
         self.assertFalse(p._bars_current("2026-11-02", "2026-12-17"))
         self.assertFalse(p._bars_current(None, "2026-12-17"))
+
+
+class SectorIndexArchiveFallbackTests(unittest.TestCase):
+    """2.9.181 (evening check, 1 Jan 2027): NSE's website answered non-JSON to the sector-index history calls
+    (JSONDecodeError, NSE switched off) and the 18:51 IST answer still ended on 31 Dec, so every sector index
+    stayed a session behind while NIFTY 500 got 1 Jan from the archive (2.9.101). The same archive file
+    (ind_close_all) carries every index's close; sector series are now filled from it too."""
+
+    SAMPLE = ('Index Name,Index Date,Open Index Value,High Index Value,Low Index Value,Closing Index Value,Points Change,Change(%)\n'
+              'Nifty 50,01-01-2027,25300.0,25350.0,25200.0,25275.50,-34.4,-0.14\n'
+              'Nifty Pharma,01-01-2027,31300.0,31500.0,31200.0,31410.25,120.0,0.38\n')
+
+    def _series(self):
+        from datetime import date, timedelta
+        start = date(2026, 11, 1)
+        dates = [(start + timedelta(days=i)).isoformat() for i in range(61)]        # to 31 Dec
+        self.assertEqual(dates[-1], "2026-12-31")
+        return {"NIFTY PHARMA": {"dates": list(dates), "closes": [31000.0] * 61, "fetchedOn": "2027-01-01"},
+                "NIFTY 50": {"dates": list(dates), "closes": [25000.0] * 61, "fetchedOn": "2027-01-01"},
+                "NIFTY NOTINFILE": {"dates": list(dates), "closes": [100.0] * 61, "fetchedOn": "2027-01-01"}}
+
+    def test_fill_adds_the_missing_close_once_per_file(self):
+        import pead_v2 as p
+        from datetime import datetime
+        from unittest import mock
+        cache = {"series": self._series(), "failed": {}}
+        got = []
+        def fake_get(url):
+            got.append(url)
+            return self.SAMPLE
+        with mock.patch.object(p, "_eod_get", side_effect=fake_get), \
+                mock.patch.object(p, "is_trading_day", side_effect=lambda d: d.weekday() < 5):
+            early = p.fill_sector_indices_from_archive(cache, now=datetime(2027, 1, 1, 16, 0, tzinfo=p.IST))
+            self.assertEqual(early, 0)
+            self.assertEqual(got, [])                                           # today's file not out before 17:30
+            n = p.fill_sector_indices_from_archive(cache, now=datetime(2027, 1, 1, 21, 0, tzinfo=p.IST))
+        self.assertEqual(n, 2)
+        self.assertEqual(got, ["https://nsearchives.nseindia.com/content/indices/ind_close_all_01012027.csv"])  # one file for all
+        s = cache["series"]
+        self.assertEqual(s["NIFTY PHARMA"]["dates"][-1], "2027-01-01")
+        self.assertEqual(s["NIFTY PHARMA"]["closes"][-1], 31410.25)
+        self.assertEqual(s["NIFTY PHARMA"]["archiveFilled"], ["2027-01-01"])
+        self.assertEqual(s["NIFTY 50"]["closes"][-1], 25275.50)
+        self.assertEqual(s["NIFTY NOTINFILE"]["dates"][-1], "2026-12-31")        # not in the file: left alone, never guessed
+        self.assertEqual(s["NIFTY PHARMA"]["fetchedOn"], "2027-01-01")            # website retry clock untouched
+        with mock.patch.object(p, "_eod_get", side_effect=RuntimeError("404")), \
+                mock.patch.object(p, "is_trading_day", side_effect=lambda d: d.weekday() < 5):
+            self.assertEqual(p.fill_sector_indices_from_archive({"series": self._series()},
+                                                                now=datetime(2027, 1, 1, 21, 0, tzinfo=p.IST)), 0)
+
+    def test_refresh_uses_the_archive_when_the_website_fails(self):
+        import pead_v2 as p
+        from datetime import datetime
+        from unittest import mock
+        cache = {"series": self._series(), "failed": {}}
+        saved = {}
+        class Broken:
+            def __init__(self, ctx): pass
+            def __enter__(self): raise RuntimeError("Expecting value")
+            def __exit__(self, *a): return False
+        now = datetime(2027, 1, 1, 21, 0, tzinfo=p.IST)
+        with mock.patch.object(p, "load_sector_indices", return_value=cache), \
+                mock.patch.object(p, "sector_index_names", return_value=["NIFTY 50", "NIFTY PHARMA"]), \
+                mock.patch.object(p, "NSEAdapter", Broken), \
+                mock.patch.object(p, "now_ist", return_value=now), \
+                mock.patch.object(p, "_eod_get", return_value=self.SAMPLE), \
+                mock.patch.object(p, "is_trading_day", side_effect=lambda d: d.weekday() < 5), \
+                mock.patch.object(p, "json_dump_atomic", side_effect=lambda path, obj: saved.update(obj=obj)):
+            out = p.refresh_sector_indices(store=None, ctx=None)
+        self.assertEqual(out["series"]["NIFTY PHARMA"]["dates"][-1], "2027-01-01")
+        self.assertEqual(saved["obj"]["series"]["NIFTY 50"]["closes"][-1], 25275.50)
