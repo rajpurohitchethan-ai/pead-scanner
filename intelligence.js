@@ -209,7 +209,7 @@
   function tradeChart(p) {
     const it = chartItem(p.symbol);
     if (!it) return '<p class="meta">Price chart pending for this stock.</p>';
-    const dv = p.strategy === 'DARVAS', off = isOffRule(p), half = !dv || p.halfHit ? null : (num(p.halfTarget) ?? num(p.twoR));
+    const dv = p.strategy === 'DARVAS', off = ownExit(p), half = !dv || p.halfHit ? null : (num(p.halfTarget) ?? num(p.twoR));
     const tgt = dv ? half : off ? null : (p.oneRHit ? num(p.threeR) : num(p.oneR));
     return `<div class="tchart">${chart(it, 110, { entry: num(p.entryPrice), sl: stopNow(p), tgt, mark: p.entryDate, entryLabel: 'Your entry', slLabel: off ? 'Emergency stop' : 'Stop now',
       tgtLabel: dv ? 'Sell half (+2R)' : p.oneRHit ? '+3R' : '+1R' })}${tvChart(it)}</div>`;
@@ -985,7 +985,7 @@
     let below, bname, above = null, aname = '';
     if (dv) { below = num(p.trailStop) ?? num(p.swingStop) ?? num(p.initialStop); bname = p.trailArmed ? '10 EMA trail' : 'stop';
       if (!p.halfHit && !p.halfTouched) { above = num(p.halfTarget) ?? num(p.twoR); aname = 'sell half (+2R)'; } }
-    else if (isOffRule(p)) { below = sold ? num(p.ema20) : num(p.ema10); bname = sold ? '20 EMA (rest)' : '10 EMA (half)'; }
+    else if (ownExit(p)) { below = sold ? num(p.ema20) : num(p.ema10); bname = sold ? '20 EMA (rest)' : '10 EMA (half)'; }
     else if (!p.oneRHit) { below = num(p.swingStop) ?? num(p.initialStop); bname = 'stop'; above = num(p.oneR); aname = '+1R'; }
     else { const restOnly = sold || p.halfHit; below = restOnly ? num(p.restStop) : num(p.halfStop);
       bname = restOnly ? 'rest line' : (p.halfLine || '10 EMA') + ' (half)'; if (!p.threeRHit) { above = num(p.threeR); aname = '+3R'; } }
@@ -1019,7 +1019,7 @@
     const last = num(p.last), stop = num(p.swingStop) ?? num(p.initialStop), half = num(p.halfStop), rest = num(p.restStop), oneR = num(p.oneR);
     if (last === null) return ['No price', '', '—'];
     if (p.status === 'EXIT') return ['Exit', 'bad', `closed below ${inr(rest ?? stop)}`];
-    if (isOffRule(p)) {
+    if (ownExit(p)) {
       const e10 = num(p.ema10), e20 = num(p.ema20), es = num(p.initialStop), sold = (p.partialExits || []).length > 0;
       if (es !== null && last < es) return ['Exit if it closes here', 'bad', `emergency stop ${inr(es)}`];
       if (e20 !== null && last < e20) return [sold ? 'Sell rest if it closes here' : 'Sell all if it closes here', 'bad', `20 EMA ${inr(e20)} (your exit)`];
@@ -1062,7 +1062,7 @@
         + lv(p.halfHit || (p.partialExits || []).length ? 'Half target reached' : 'Sell half at +2R', inr(num(p.halfTarget) ?? num(p.twoR)), 'e')
         + lv('Rest trails the 10 EMA', inr(p.ema10));
     }
-    if (isOffRule(p)) {
+    if (ownExit(p)) {
       const sold = (p.partialExits || []).length > 0;
       return lv('Emergency stop', inr(p.initialStop), 's')
         + lv(sold ? 'Half sold' : 'Sell half below (10 EMA)', sold ? '—' : inr(p.ema10), 's')
@@ -1075,7 +1075,7 @@
   }
   // the card's plan line: an off-rule trade gets its own exit in words (the engine's note gives the PEAD plan)
   function planNote(p) {
-    if (!isOffRule(p)) return p.note || '';
+    if (!ownExit(p)) return p.note || '';
     if ((p.partialExits || []).length) return `Off-rule: your own exit. Half sold; sell the rest on a close below the 20 EMA (${inr(p.ema20)}); emergency stop ${inr(p.initialStop)}.`;   // 2.9.152
     return `Off-rule: your own exit. Sell half on a close below the 10 EMA (${inr(p.ema10)}) and the rest on a close below the 20 EMA (${inr(p.ema20)}); emergency stop ${inr(p.initialStop)}.`;
   }
@@ -1829,8 +1829,10 @@
   }
   const qtyOf = sym => { try { return num(localStorage.getItem('qty:' + sym)); } catch (e) { return null; } };
   const stopNow = p => p.strategy === 'DARVAS' ? (num(p.trailStop) ?? num(p.swingStop) ?? num(p.initialStop))
-    : isOffRule(p) ? num(p.initialStop) : p.oneRHit ? (num(p.restStop) ?? num(p.entryPrice)) : (num(p.swingStop) ?? num(p.initialStop));
+    : ownExit(p) ? num(p.initialStop) : p.oneRHit ? (num(p.restStop) ?? num(p.entryPrice)) : (num(p.swingStop) ?? num(p.initialStop));
   function isOffRule(p) { return p.strategy !== 'DARVAS' && (p.offRule === true || /\boff[- ]rule\b/i.test(String(p.setup || ''))); }   // 2.9.149: own exit plan, not the PEAD lines
+  // 2.9.183: an off-rule buy recorded with the PEAD exit keeps the PEAD lines (INTEGRIS showed "half below the 10 EMA" with its stop at 555.56)
+  function ownExit(p) { return isOffRule(p) && !/\bexit: PEAD exit\b/i.test(String(p.setup || '')); }
   const costOf = p => num(p.avgPrice) ?? num(p.entryPrice);   // 2.9.145 broker average after adds; R stays on entryPrice
   function riskNow(list) {
     const o = { lose: 0, end: 0, used: 0, n: 0, rAt: 0, rEnd: 0, rN: 0, missing: [] };
@@ -2879,7 +2881,7 @@
     const lim = ok.length ? `<div class="nl-lim">${free === null ? '' : free === 0 ? `<p class="warn-t"><b>All ${mxT} trade places are used:</b> set none of these.</p>` : `<p><b>${free} free place${free === 1 ? '' : 's'}</b> (${openN} of ${mxT} used). Once ${free === 1 ? 'one fills' : `${free} fill`}, cancel the rest.</p>`}${twins.length ? `<p><b>One per sector:</b> ${twins.map(([k, l]) => `${esc(k)} (${l.map(esc).join(', ')})`).join('; ')}.</p>` : ''}${noSec.length ? `<p class="warn-t"><b>Sector not known, check it yourself:</b> ${noSec.map(esc).join(', ')}.</p>` : ''}</div>` : '';
     const skipHtml = skipd.length ? `<details class="dv-day s2-fold"><summary><b>Your rules skip ${skipd.length}</b> <span class="meta">${skipd.map(r => esc(r.symbol)).join(', ')}</span></summary><div class="nl-t">${nlHead(['Stock', 'Buy above', 'Stop', 'To go', ''])}${skipd.map(r => nlRow([esc(r.symbol), nlP(r.buy), nlP(r.stop), nlAway(r), ''], `<span class="warn-t">Skip: ${esc(nlSkip(r).join('; '))}.</span> ${nlChart(r, r.box, r.buy, r.stop)}${nlInfo(r, r.box)}`)).join('')}</div></details>` : '';
     const liveHtml = hits.length ? `<h3 class="s2-h">Crossed today <span class="tag warn">Live ${esc(lvx.at || '')}</span></h3><div class="nl-t">${nlHead(['Stock', 'Bought at', 'Stop', 'Now', 'Shares'])}${live.map(([s, h]) => nlRow([esc(s), nlP(h.buy), nlP(h.stop), nlP(h.price), byS[s] && nlSkip(byS[s]).length ? (nlOpen().has(s) ? 'Held' : 'Skip') : nlQty(h.buy, h.stop)], nlChart(byS[s] || {}, (byS[s] || {}).box, h.buy, h.stop) + nlInfo(byS[s] || {}, (byS[s] || {}).box) + `${num(h.price) !== null && num(h.price) <= num(((byS[s] || {}).box || {}).high) ? ' <b>Now back under its box high.</b>' : ''}${byS[s] && nlSkip(byS[s]).length ? ` <b class="warn-t">Your rules skip it: ${esc(nlSkip(byS[s]).join('; '))}.</b>` : ''} Bought only if your buy-stop filled. Tell Claude to add it to My trades.`, 'go')).join('') || '<p class="meta nl-e">None yet.</p>'}</div>${hits.filter(([, h]) => h.gap).map(([s, h]) => `<p class="meta">${esc(s)} opened ${num(h.openPct).toFixed(1)}% above its box: no buy.</p>`).join('')}` : '';
-    const waitHtml = `<h3 class="s2-h">Buy orders for the next session <span class="tag">${ok.length}</span></h3>${ok.length ? `<p class="meta">${liveAt ? `To go = from the live price (${esc(liveAt)}).` : 'To go = from the last close.'}</p><div class="nl-t">${nlHead(['Stock', 'Buy above', 'Stop', 'To go', 'Shares'])}${ok.map(r => nlRow([esc(r.symbol), nlP(r.buy), nlP(r.stop), nlAway(r), nlQty(r.buy, r.stop)], nlChart(r, r.box, r.buy, r.stop) + nlInfo(r, r.box) + (nlQ(r.symbol) ? ` Live ${inr(nlQ(r.symbol).p)} (${esc(nlQ(r.symbol).at)}), last close ${inr(r.close)}.` : ` Last close ${inr(r.close)}.`), nlWarn(r).length ? 'wn' : '')).join('')}</div>${lim}` : `<div class="empty">${skipd.length ? 'Your rules skip every box below.' : 'No new listing is in a tight box at its highs.'} Nothing to set.</div>`}${skipHtml}`;
+    const waitHtml = `<h3 class="s2-h">Buy orders for the next session <span class="tag">${ok.length}</span></h3>${ok.length ? `<p class="meta">${liveAt ? `To go = from the live price (${esc(liveAt)}).` : 'To go = from the last close.'}</p>${lim}<div class="nl-t">${nlHead(['Stock', 'Buy above', 'Stop', 'To go', 'Shares'])}${ok.map(r => nlRow([esc(r.symbol), nlP(r.buy), nlP(r.stop), nlAway(r), nlQty(r.buy, r.stop)], nlChart(r, r.box, r.buy, r.stop) + nlInfo(r, r.box) + (nlQ(r.symbol) ? ` Live ${inr(nlQ(r.symbol).p)} (${esc(nlQ(r.symbol).at)}), last close ${inr(r.close)}.` : ` Last close ${inr(r.close)}.`), nlWarn(r).length ? 'wn' : '')).join('')}</div>` : `<div class="empty">${skipd.length ? 'Your rules skip every box below.' : 'No new listing is in a tight box at its highs.'} Nothing to set.</div>`}${skipHtml}`;
     const fold = (n, title, body) => n ? `<details class="dv-day s2-fold"><summary><b>${title}</b></summary>${body}</details>` : '';
     const past = fold(tod.length, `Crossed on ${day} and closed above (${tod.length}): don't chase`, `<p class="meta">If your buy-stop was set, it filled at "Bought at": hold it by the stop. If you missed it, wait for the next box.</p><div class="nl-t">${nlHead(['Stock', 'Bought at', 'Stop', 'Close', ''])}${tod.map(r => nlRow([esc(r.symbol), nlP(r.today.buy), nlP(r.today.stop), nlP(nlQ(r.symbol) ? nlQ(r.symbol).p : r.close), ''], nlChart(r, null, r.today.buy, r.today.stop) + nlInfo(r, r.today.box))).join('')}</div>`);
     const x = NL_FAIL;
@@ -3171,7 +3173,7 @@
   }
 
   // ---------- header / chips ----------
-  const PAGE_VERSION = '2.9.182';   // must match the engine version (install check)
+  const PAGE_VERSION = '2.9.183';   // must match the engine version (install check)
   function savedBanner() {                                          // 2.9.115
     const sv = S.saved;
     if (!sv) return '';

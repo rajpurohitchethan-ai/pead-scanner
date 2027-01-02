@@ -1359,3 +1359,7 @@ Research 26 Dec 2026 (owner's Quick Heal tweet: "the faster the momentum, the ti
 - The 22 Dec list of four, display only: check-a-tip box on Today (tipAnswer: what the rules say about any symbol, from the page's data), "Jumped N%" tag (a 10%+ close in the last 3 sessions), "RS line high" tag. The results-tomorrow warning was already there (2.9.165).
 - February list, NOT applied: PEAD's 10% risk limit is measured against the stop (entry / stop - 1), the rows and phone alerts measure it against the price; a 10.5% by the first is 9.5% by the second. Decide which one the limit means.
 - Tests: tests/test_check182.py.
+
+2.9.183 (owner, 2 Jan 2027, same ask; found on the live page after 2.9.182) - display and alert wording; no rule changed
+- INTEGRIS (28 Dec, off-rule buy) is recorded with "Exit: PEAD exit" and the stop 555.56, but the page, the 3 pm messages and the close summary used the off-rule exit of CMLL / MARSONS (half below the 10 EMA, rest below the 20 EMA). A close at 557 would have read "sell half", above its own stop. ownExit(p) in the page and off_rule_action in live_prices now leave such a trade on the PEAD lines; "Off-rule" stays as its label and in the review split. An off-rule trade with the owner's own exit in its record is unchanged.
+- Today tiles 3 + 2 at phone width, the free-places lines above the buy-order table, nothing but the header while the page loads.

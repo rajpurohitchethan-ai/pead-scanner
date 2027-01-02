@@ -485,6 +485,8 @@ def off_rule_action(pos: dict, price: float) -> tuple[str, str] | None:
         return None
     if pos.get("offRule") is not True and not re.search(r"\boff[- ]rule\b", str(pos.get("setup") or ""), re.I):
         return None
+    if re.search(r"\bexit: PEAD exit\b", str(pos.get("setup") or ""), re.I):        # 2.9.183: bought off the rules, sold by them (INTEGRIS)
+        return None
     e10, e20, es = _f(pos.get("ema10")), _f(pos.get("ema20")), _f(pos.get("initialStop"))
     sold = bool(pos.get("partialExits"))
     at = lambda v: inr(v) if v is not None else "(no data yet)"

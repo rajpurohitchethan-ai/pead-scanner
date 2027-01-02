@@ -213,6 +213,27 @@ class PageTests(unittest.TestCase):
             self.assertIn(x, JS)
 
 
+class PeadExitOnAnOffRuleBuyTests(unittest.TestCase):
+    """INTEGRIS (28 Dec): bought off the rules, its record says "Exit: PEAD exit" with the stop 555.56. The page and the
+    phone said "half below the 10 EMA 559.00", so a close at 557 would have read as a sale above the stop."""
+    POS = {"symbol": "INTEGRIS", "strategy": "PEAD", "offRule": True, "entryPrice": 584.2, "initialStop": 555.56, "oneR": 612.84,
+           "ema10": 559.0, "ema20": 539.1, "restStop": 555.56, "restLine": "stop"}
+
+    def test_phone(self):
+        self.assertIsNone(lp.off_rule_action({**self.POS, "setup": "Off-rule: new listing. Exit: PEAD exit."}, 557.0))
+        self.assertEqual(lp.off_rule_action({**self.POS, "setup": "Off-rule by choice. Owner's exit: half on a close below the 10 EMA"}, 557.0)[0], "HALF")
+
+    def test_page(self):
+        self.assertIn("function ownExit(p) { return isOffRule(p) && !/\\bexit: PEAD exit\\b/i", JS)
+        self.assertEqual(JS.count("if (ownExit(p)) {"), 2)
+
+    def test_the_record_on_file_says_so(self):
+        d = json.loads((ROOT / "master" / "positions.json").read_text(encoding="utf-8"))["positions"]
+        for r in d:
+            if r["symbol"] == "INTEGRIS" and r["status"] == "OPEN":
+                self.assertRegex(r["setup"], r"Exit: PEAD exit")
+
+
 class PolicyTests(unittest.TestCase):
     """185 of the 200 stored headlines were one theme, and the page said "59 headlines in 21 days" for two days."""
     def test_one_theme_cannot_push_the_others_out(self):
