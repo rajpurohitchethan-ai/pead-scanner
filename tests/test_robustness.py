@@ -6771,7 +6771,7 @@ class BuyWindowUiTests(unittest.TestCase):
     def test_price_bar_and_refresh(self):
         _, js, _ = self._src()
         self.assertIn("const win = tradingDay && hm >= 905 && hm <= 925, stale = win && (ageM === null || ageM > 6);", js)  # istHM = minutes
-        self.assertIn("return pxbar + glance + (todo ? trades : '') + `<div class=\"td-cols\"><div class=\"td-main\">${segBar}${body}</div><aside class=\"td-side\">${todo ? '' : trades}</aside></div>` + more;", js)   # 2.9.118 order
+        self.assertIn("return pxbar + glance + tipBox() + (todo ? trades : '') + `<div class=\"td-cols\"><div class=\"td-main\">${segBar}${body}</div><aside class=\"td-side\">${todo ? '' : trades}</aside></div>` + more;", js)   # 2.9.118 order
         self.assertIn("loadFresh(false, true); pullLive(false, true)", js)
         self.assertIn("cache: bust ? 'reload' : 'no-cache'", js)                # the button skips every cache
 
@@ -6813,7 +6813,7 @@ class BuyListTests(unittest.TestCase):
         self.assertIn("grp(3, 'v-held', 'Watching'", js)
         self.assertIn("(gap <= 2 ? nearL : watchL)", js)                       # Darvas: in the zone or within 2%
         self.assertIn("(gap <= 3 ? nearL : watchL)", js)                       # PEAD: within 3% under the trigger
-        self.assertIn("return pxbar + glance + (todo ? trades : '') + `<div class=\"td-cols\"><div class=\"td-main\">${segBar}${body}</div><aside class=\"td-side\">${todo ? '' : trades}</aside></div>` + more;", js)
+        self.assertIn("return pxbar + glance + tipBox() + (todo ? trades : '') + `<div class=\"td-cols\"><div class=\"td-main\">${segBar}${body}</div><aside class=\"td-side\">${todo ? '' : trades}</aside></div>` + more;", js)
 
 
 class BuyListPeadTests(unittest.TestCase):

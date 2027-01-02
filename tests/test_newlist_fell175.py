@@ -53,7 +53,7 @@ class DisplayOnly(unittest.TestCase):
         for f in ("pead_plus.py", "pead_v2.py", "live_prices.py"):
             self.assertNotIn("nlFell", (ROOT / f).read_text(encoding="utf-8"))
         # orders and their count still come from the waiting rows only
-        self.assertIn("ok = by('waiting').filter(r => r.liquid)", JS)
+        self.assertIn("okAll = by('waiting').filter(r => r.liquid)", JS)
 
 
 if __name__ == "__main__":

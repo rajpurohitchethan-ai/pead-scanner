@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.181"
+ENGINE_VERSION = "2.9.182"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -3255,6 +3255,12 @@ def apply_discovery(store: EventStore, master: SymbolMaster, candidate: dict[str
     source = candidate["source"]
     if candidate.get("released"):
         record_filing(event, candidate, raw_ref)
+        known = parse_datetime(store.value(event, "filing_timestamp")) if boolish(store.value(event, "results_released")) is True else None
+        if known and filing_ts and period_end and known.date() >= period_end and filing_ts > known:
+            # 2.9.182: a later filing of a result already declared (a revision) is kept as evidence and never moves the
+            # result's dates. HEGAM filed its Q2 on 3 Nov 2026 and a revised copy on 1 Jan 2027: every run moved the dates to
+            # January, the integrity pass moved them back, and the reaction was revoked each time and never measured.
+            return event
         store.merge_field(event, "results_released", True, source=source, raw_ref=raw_ref)
         effective_result_date = (
             candidate.get("filingTimestamp").date()
@@ -4578,6 +4584,13 @@ def integrity_pass(store: EventStore, *, today: date | None = None, raw_root: Pa
                         store.revoke_field(event, f, f"reaction session corrected {old_session} -> {new_session}; recompute")
                     if recompute:
                         (event.setdefault("fetch", {}).get("PRICE_HISTORY") or {}).pop("lastSuccess", None)
+                        event.pop("reactionReplayAt", None)           # 2.9.182: measure it again from the saved prices this run
+                # 2.9.182: a window start left behind by other dates (HEGAM: 1 Jan 2027 for a 4 Nov 2026 session)
+                win = reaction_window_start(ts, timing, new_session)
+                stored_win = parse_date(store.value(event, "reaction_window_start"))
+                if new_session and win and stored_win and stored_win != win:
+                    store.force_field(event, "reaction_window_start", win.isoformat(), source="DERIVED", note=timing)
+                    event.pop("reactionReplayAt", None)
                 stats["reverified"] += 1
                 changed = True
             else:
@@ -6117,6 +6130,18 @@ def closed_positions() -> list[dict[str, Any]]:
     out = [pead_plus.closed_trade_view(r) for r in (rows or []) if isinstance(r, dict)
            and str(r.get("status") or "").upper() == "CLOSED"]
     return sorted([r for r in out if r], key=lambda r: str(r.get("exitDate") or ""), reverse=True)
+
+
+def closed_without_price() -> list[str]:
+    """2.9.182: closed trades whose sale price is not recorded. They are in no count, R total or review, so the page names
+    them (JYOTICNC, KRISHANA, CMLL, ATHERENERG were silently left out of "20 closed trades")."""
+    try:
+        data = json.loads(POSITIONS_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    rows = data.get("positions") if isinstance(data, dict) else data
+    return [str(r.get("symbol")) for r in rows or [] if isinstance(r, dict) and str(r.get("status") or "").upper() == "CLOSED"
+            and safe_num(r.get("exitPrice")) is None and r.get("symbol")]
 
 
 def trade_journal_view(items: list[dict[str, Any]], open_views: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -9408,11 +9433,11 @@ def setup2_checks(store: "EventStore", block: Any, today: date) -> dict[str, Any
 # sessions, and not be an ETF / fund). Bars: Upstox daily history from the listing, with the end-of-day files on top.
 # ---------------------------------------------------------------------------
 NEWLIST_PATH = MASTER_DIR / "new_listings.json"
-NEWLIST_REV = "2.9.180"
+NEWLIST_REV = "2.9.182"
 NEWLIST_IPO_PATH = MASTER_DIR / "index_ipo.json"
 NEWLIST_IPO_KEY = "NSE_INDEX|Nifty IPO"
 UPSTOX_HIST_URL = "https://api.upstox.com/v3/historical-candle/{key}/days/1/{to}/{frm}"
-_NEWLIST_FUND = re.compile(r"\b(ETF|FUND|BEES|INDEX|NIFTY|SENSEX|GOLD|SILVER|LIQUID|MUTUAL)\b|ETF$|BEES$", re.I)
+_NEWLIST_FUND = re.compile(r"\b(ETF|FUND|BEES|INDEX|NIFTY|SENSEX|GOLD|SILVER|LIQUID|MUTUAL)\b|ETF$|BEES$|^\w*AMC\s*-\s", re.I)
 
 
 def upstox_daily(key: str, frm: date, to: date, token: str, timeout: int = 20) -> list[tuple[str, float, float, float, float, float]]:
@@ -9499,6 +9524,73 @@ def newlist_notices(reg: dict[str, dict[str, Any]], keys: dict[str, Any], latest
     return stats
 
 
+NEWLIST_SECTOR_PATH = MASTER_DIR / "newlist_sectors.json"     # {SYMBOL: {"sector", "label", "source", "at"}}; "tried" = last look without an answer
+NEWLIST_SECTOR_MAX = 25                                       # stocks looked up per run
+NEWLIST_SECTOR_RETRY_HOURS = 5
+
+
+def newlist_sector_from(identity: dict[str, Any] | None) -> tuple[str, str] | None:
+    """(sector, exchange label) from a quote's identity block, or None."""
+    x = identity or {}
+    sec = sector_key(x)
+    label = next((str(x[k]).strip() for k in ("basicIndustry", "industry", "exchangeSector") if str(x.get(k) or "").strip() not in {"", "-", "—"}), None)
+    return (sec, label or sec) if sec else None
+
+
+def refresh_newlist_sectors(store: EventStore, ctx: SourceContext) -> dict[str, int]:
+    """2.9.182: the exchange's own sector for new listings that have no result yet, so the one-trade-per-sector check can
+    read them (20 of 114 had none on 1 Jan 2027). BSE first, only when its ISIN is the listing's, then the NSE quote. Kept
+    once found; display and alert wording only."""
+    stats = {"found": 0, "missing": 0}
+    reg = ((_eod_read(NEWLIST_PATH) or {}).get("rows") or {}) if NEWLIST_PATH.exists() else {}
+    have = (_eod_read(NEWLIST_SECTOR_PATH) or {}) if NEWLIST_SECTOR_PATH.exists() else {}
+    known = {normalize_symbol((e.get("security") or {}).get("nseSymbol")) for e in store.all() if sector_key(e.get("security") or {})}
+    now = now_ist()
+
+    def waiting(sym: str) -> bool:
+        x = have.get(sym) or {}
+        last = parse_datetime(x.get("tried"))
+        return not x.get("sector") and not (last and (now - last).total_seconds() < NEWLIST_SECTOR_RETRY_HOURS * 3600)
+
+    todo = [s_ for s_, r in sorted(reg.items(), key=lambda kv: kv[1].get("listed") or "", reverse=True) if s_ not in known and waiting(s_)]
+    if not todo:
+        return stats
+    try:
+        keys = upstox_instrument_keys()
+    except Exception:
+        keys = {}
+    for sym in todo[:NEWLIST_SECTOR_MAX]:
+        isin = str((keys.get("symbol") or {}).get(sym) or "").rsplit("|", 1)[-1]
+        if not re.fullmatch(r"IN[A-Z0-9]{10}", isin):                   # the allotment notice's address carries it too
+            m = re.search(r"ADV_(IN[A-Z0-9]{10})_", str(reg[sym].get("allotSrc") or ""))
+            isin = m.group(1) if m else ""
+        got, src = None, None
+        if isin:
+            try:
+                with BSEAdapter(ctx) as bse:
+                    hit, _ = bse.lookup(isin, "NEWLIST_SECTORS")
+                    if not (isinstance(hit, dict) and str(hit.get("isin") or "").upper() == isin):
+                        hit, _ = bse.lookup(sym, "NEWLIST_SECTORS")
+                    if isinstance(hit, dict) and str(hit.get("isin") or "").upper() == isin and hit.get("bse_code"):
+                        meta, _ = bse.meta(str(hit["bse_code"]), "NEWLIST_SECTORS", sym)
+                        got, src = newlist_sector_from(parse_bse_meta(meta).get("identity")), "BSE"
+            except Exception as exc:
+                print(f"New-listing sector {sym}: BSE {type(exc).__name__}")
+        if not got:
+            try:
+                with NSEAdapter(ctx) as nse:
+                    quote, _ = nse.quote(sym, "NEWLIST_SECTORS")
+                qid = _quote_identity(quote) or {}
+                if qid.get("symbol") == sym and (not isin or not qid.get("isin") or qid["isin"] == isin):
+                    got, src = newlist_sector_from(parse_nse_quote(quote).get("identity")), "NSE"
+            except Exception as exc:
+                print(f"New-listing sector {sym}: NSE {type(exc).__name__}")
+        have[sym] = {"sector": got[0], "label": got[1], "source": src, "at": iso_now()} if got else {"tried": iso_now()}
+        stats["found" if got else "missing"] += 1
+    json_dump_atomic(NEWLIST_SECTOR_PATH, {k: have[k] for k in sorted(have) if k in reg})
+    return stats
+
+
 def new_listings_scan(now: datetime | None = None) -> dict[str, Any] | None:
     """The page block 'newListings' after the latest end-of-day file (cached once per file)."""
     days = load_eod()
@@ -9555,6 +9647,10 @@ def new_listings_scan(now: datetime | None = None) -> dict[str, Any] | None:
         reg[sym] = {"listed": listed.isoformat(), "name": names.get(sym) or None, "issue": issue}
         hist[sym] = bars
     for sym in list(reg):
+        if _NEWLIST_FUND.search(reg[sym].get("name") or ""):           # 2.9.182: "RELIGARAMC - IVZSILVER", "EDELAMC - ELMDIV" are ETFs
+            bad[sym] = "fund / ETF"
+            del reg[sym]
+            continue
         if trading_sessions_between(parse_date(reg[sym]["listed"]), latest) >= pead_plus.NEWLIST["keep"]:
             del reg[sym]
     try:
@@ -9970,6 +10066,41 @@ def replay_plus(store: EventStore) -> int:
         if plus.get("price") and plus.get("plusVersion") == PLUS_VERSION and not close_only_range(event):
             continue
         if rebuild_plus_from_raw(store, event):
+            store.save(event)
+            n += 1
+    return n
+
+
+SPLIT_FIELDS = ("result_day_low", "result_day_high", "box_high")
+
+
+def rescale_split_levels(store: EventStore) -> int:
+    """2.9.182: result-day levels saved before a split or bonus, put on today's price scale. A level read from the end-of-day
+    files outranks the price history, so the adjusted history could not replace it (TECHM, 1:1 bonus on 30 Nov 2026: a
+    result-day low of 1,690.10 against a price of 914.50). A level saved after the ex-date close is already adjusted."""
+    n = 0
+    for event in store.all():
+        acts = (event.get("plus") or {}).get("corporateActions") or []
+        session = parse_date(store.value(event, "reaction_session"))
+        if not acts or session is None:
+            continue
+        changed = False
+        for field in SPLIT_FIELDS:
+            meta = (event.get("fields") or {}).get(field) or {}
+            value, saved = safe_num(meta.get("value")), parse_datetime(meta.get("fetchedAt"))
+            if value is None or saved is None or meta.get("status") != "OK":
+                continue
+            factor, last = 1.0, None
+            for a in acts:
+                ex, k = parse_date(a.get("date")), safe_num(a.get("factor"))
+                if ex and k and ex > session and saved.astimezone(IST) < datetime(ex.year, ex.month, ex.day, 15, 30, tzinfo=IST):
+                    factor, last = factor * k, ex
+            if last is None:
+                continue
+            store.force_field(event, field, round2(value * factor), source=str(meta.get("source") or "DERIVED"), raw_ref=meta.get("rawRef"),
+                              note=f"saved as {value:g} before the {last.isoformat()} split or bonus (x{factor:g})")
+            changed = True
+        if changed:
             store.save(event)
             n += 1
     return n
@@ -10765,8 +10896,10 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
     try:                                                              # 2.9.169 new-listing box breakouts
         new_listings = new_listings_scan()
         secs = {it.get("symbol"): ((it.get("plus") or {}).get("sectorKey") or it.get("sector")) for it in items}
+        secs = {k: v for k, v in secs.items() if str(v or "").strip() not in {"", "—", "-"}}
+        own = (_eod_read(NEWLIST_SECTOR_PATH) or {}) if NEWLIST_SECTOR_PATH.exists() else {}
         for r_ in (new_listings or {}).get("rows") or []:                # 2.9.176 for the page's one-trade-per-sector note
-            r_["sector"] = secs.get(r_.get("symbol"))
+            r_["sector"] = secs.get(r_.get("symbol")) or (own.get(r_.get("symbol")) or {}).get("sector")      # 2.9.182 the exchange's own
     except Exception as exc:
         print(f"New listings skipped: {type(exc).__name__}: {exc}")
     setup2 = None
@@ -10803,7 +10936,7 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
     try:                                                                # 2.9.136 policy & events (display + log)
         prow = ((_eod_read(POLICY_PATH) or {}).get("rows") or []) if POLICY_PATH.exists() else []
         pst = pead_plus.policy_theme_stocks(items)
-        policy = {"rows": prow[:60], "events": pead_plus.events_view(now_ist().date().isoformat()),
+        policy = {"rows": pead_plus.policy_page_rows(prow), "counts": pead_plus.policy_counts(prow), "events": pead_plus.events_view(now_ist().date().isoformat()),
                   "themes": [{k: th[k] for k in ("key", "label", "ind", "note")} for th in pead_plus.POLICY_THEMES],
                   "stocks": {k: [s["symbol"] for s in v[:12]] for k, v in pst.items()},
                   "feeds": ((_eod_read(POLICY_PATH) or {}).get("feeds")) if POLICY_PATH.exists() else None}
@@ -10852,6 +10985,8 @@ def publish(store: EventStore, health: dict[str, Any], *, force: bool = False, a
         "closedPositions": (_closed_ := closed_positions()),          # 2.9.28
         "exitsVsRule": pead_plus.add_rule_exits(_closed_, items),       # 2.9.112 your exits vs the rule
         "closedSummary": pead_plus.closed_summary(closed_positions()),
+        "closedNoPrice": closed_without_price(),                       # 2.9.182
+        "holidays": [d_.isoformat() for d_ in sorted(load_holidays()) if now_ist().date() - timedelta(days=10) <= d_ <= now_ist().date() + timedelta(days=370)],
         "journal": (_journal_ := trade_journal_view(items, positions)),  # 2.9.61
         "discipline": discipline_view_of(_journal_),                     # 2.9.166 decision journal, discipline, skill or luck
         "review": review_view(items, positions, darvas if isinstance(darvas, dict) else None),   # 2.9.143 February review
@@ -11297,6 +11432,10 @@ def run(*, skip_network: bool = False, force_publish: bool = False, approved_sig
             refresh_surveillance(ctx)                                     # 2.9.87
         except Exception as exc:
             print(f"Surveillance skipped: {type(exc).__name__}: {exc}")
+        try:
+            print("New-listing sectors:", refresh_newlist_sectors(store, ctx))       # 2.9.182
+        except Exception as exc:
+            print(f"New-listing sectors skipped: {type(exc).__name__}: {exc}")
         post = integrity_pass(store, master=master)
         if post["revoked"] or post["postResultPurged"]:
             print_integrity_summary(post, integrity_signature(post["revocations"]))
@@ -11318,6 +11457,10 @@ def run(*, skip_network: bool = False, force_publish: bool = False, approved_sig
     except Exception as exc:
         print(f"Price history pruning skipped: {type(exc).__name__}: {exc}")
     print(f"Reactions measured from saved prices: {replay_missing_reactions(store)}")   # 2.9.43
+    try:
+        print(f"Result-day levels put on the scale after a split or bonus: {rescale_split_levels(store)}")      # 2.9.182
+    except Exception as exc:
+        print(f"Split levels skipped: {type(exc).__name__}: {exc}")
     score_stats = score_all(store)
     print("Scoring:", score_stats)
 

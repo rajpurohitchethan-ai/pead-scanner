@@ -96,7 +96,7 @@ class PageWiringTests(unittest.TestCase):
         self.assertIn("const resBadge = sym =>", JS)
         self.assertIn("d <= 1 ? 'bad' : 'warn'", JS)
         self.assertIn("d > 7) return ''", JS)
-        self.assertIn("${ageTag(r)}${resBadge(r.symbol)}${indTag(r.symbol)}", JS)   # Darvas card top
+        self.assertIn("${ageTag(r)}${rowBadges(r.symbol)}${indTag(r.symbol)}", JS)   # Darvas card top
 
     def test_breakout_age_and_filter(self):
         self.assertIn("segs('dvage'", JS)

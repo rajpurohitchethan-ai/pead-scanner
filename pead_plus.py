@@ -43,7 +43,7 @@ NEAR_TRIGGER_PCT = 3.0
 EXTENDED_ABOVE_EMA21_PCT = 15.0
 MAX_RISK_PCT = 10.0
 SL_BUFFER_PCT = 1.0            # SL sits 1% under the result-day low / base
-MODULE_VERSION = "2.9.181"
+MODULE_VERSION = "2.9.182"
 STARTER_FRACTION = 1 / 3       # position size taken before the concall
 
 
@@ -2637,6 +2637,10 @@ def summarize_series(closes: list[tuple[str, float]]) -> dict[str, Any] | None:
             "chg5dPct": _r2(_pct(last, prev5)) if prev5 else None}
 
 
+# 2.9.182: stock-pick lists for US readers, not market news ("AMD Was an $11 Stock 10 Years Ago")
+NEWS_SKIP = {"motley fool", "the motley fool", "24/7 wall st.", "24/7 wall st", "zacks", "insider monkey", "investorplace", "gurufocus.com"}
+
+
 def normalize_news(items: Any, limit: int = 6) -> list[dict[str, Any]]:
     """Yahoo news items (old flat and new nested 'content' shapes) -> headline,
     publisher, time, link. Titles and links only; never article text."""
@@ -2653,7 +2657,7 @@ def normalize_news(items: Any, limit: int = 6) -> list[dict[str, Any]]:
         at = c.get("pubDate") or c.get("displayTime") or c.get("at")
         if at is None and _num(c.get("providerPublishTime")):
             at = _dt.fromtimestamp(int(_num(c["providerPublishTime"])), _tz.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        if not title or not url or not str(url).startswith("http"):
+        if not title or not url or not str(url).startswith("http") or str(pub or "").strip().lower() in NEWS_SKIP:
             continue
         out.append({"title": title[:200], "publisher": pub, "at": str(at) if at else None, "url": url})
     out.sort(key=lambda x: x["at"] or "", reverse=True)
@@ -5779,6 +5783,7 @@ POLICY_FEEDS = [
              "%22anti-dumping%22+OR+%22customs+duty%22+OR+%22export+ban%22+OR+%22repo+rate%22)+when:2d&hl=en-IN&gl=IN&ceid=IN:en"),
 ]
 POLICY_KEEP_DAYS = 21
+POLICY_THEME_KEEP = 40                          # 2.9.182: newest headlines kept per theme
 POLICY_THEMES = [
     {"key": "trade", "label": "Trade deal / tariffs",
      "rx": r"free trade|\bfta\b|\bcepa\b|trade (deal|pact|agreement)|tariff|customs duty|duty cut|import duty|export duty",
@@ -5904,7 +5909,40 @@ def policy_merge(rows: list[dict[str, Any]], new: list[dict[str, Any]], today: s
         seen.add(k)
         out.append({**r, "date": d, "themes": th})
     out.sort(key=lambda r: r["date"], reverse=True)
-    return out[:200]
+    n: dict[str, int] = {}
+    kept = []                                   # 2.9.182: one busy theme (185 of 200 were trade deals) pushed every other out
+    for r in out:
+        k = r["themes"][0]
+        n[k] = n.get(k, 0) + 1
+        if n[k] <= POLICY_THEME_KEEP:
+            kept.append(r)
+    return kept[:400]
+
+
+def policy_page_rows(rows: list[dict[str, Any]], per: int = 5) -> list[dict[str, Any]]:
+    """The newest headlines of every theme for the page, newest first."""
+    n: dict[str, int] = {}
+    out = []
+    for r in rows:
+        k = (r.get("themes") or [""])[0]
+        n[k] = n.get(k, 0) + 1
+        if k and n[k] <= per:
+            out.append(r)
+    return out
+
+
+def policy_counts(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """How many headlines each theme holds and since when; capped = older ones were dropped."""
+    out: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        k = (r.get("themes") or [""])[0]
+        if k:
+            x = out.setdefault(k, {"n": 0, "from": r["date"]})
+            x["n"] += 1
+            x["from"] = min(x["from"], r["date"])
+    for x in out.values():
+        x["capped"] = x["n"] >= POLICY_THEME_KEEP
+    return out
 
 
 def events_view(today: str, horizon_days: int = 75) -> list[dict[str, Any]]:

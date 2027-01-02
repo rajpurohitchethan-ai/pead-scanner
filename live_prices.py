@@ -660,6 +660,7 @@ def alerts_for(page: dict, prices: dict[str, dict]) -> list[tuple[str, str, str,
 
 MAX_ENTRY_ALERTS = 5          # a day; trade alerts are never capped
 MAX_NEWLIST_ALERTS = 5        # 2.9.169: new-listing box breakouts, their own daily limit
+MAX_NEWLIST_SKIP_ALERTS = 3   # 2.9.182: the ones a rule skips no longer use up those five (1 Jan: SYMBIOTEC was dropped)
 MAX_DARVAS_ALERTS = 5         # 2.9.91: its own daily limit (2 Dec: 5 PEAD entries by 11:14 used up the shared one and 4 setups were never sent)
 
 
@@ -670,6 +671,7 @@ def send_alerts(found, sent: set[str], topic: str | None) -> list[str]:
     entries = sum(1 for k in sent if k.endswith(":entry"))
     darvas = sum(1 for k in sent if k.endswith(":darvas"))
     newl = sum(1 for k in sent if k.endswith(":newlist"))
+    nskip = sum(1 for k in sent if k.endswith(":newlistskip"))
     board = sum(1 for k in sent if k.rsplit(":", 1)[-1] in BOARD_KINDS)
     for key, title, body, prio in found:
         if key in sent or not (topic or tg.configured()):
@@ -690,6 +692,12 @@ def send_alerts(found, sent: set[str], topic: str | None) -> list[str]:
             if newl >= MAX_NEWLIST_ALERTS:
                 continue
             newl += 1
+        if key.endswith(":newlistskip"):                       # 2.9.182
+            if nskip >= MAX_NEWLIST_SKIP_ALERTS or key[:-4] in sent:
+                continue
+            nskip += 1
+        if key.endswith(":newlist") and key + "skip" in sent:
+            continue                                            # told once already today
         ok = tg.send(title, body, key)                      # 2.9.74: Telegram with buttons (when configured)
         try:
             if topic:
@@ -870,7 +878,47 @@ def save_intraday() -> None:
 NEWLIST_WINDOW = ((9, 15), (15, 30))
 
 
-def newlist_step(now: datetime) -> list[tuple[str, str, str, str]]:
+def newlist_sector(page: dict, r: dict) -> str | None:
+    """A new listing's sector: from its row, else from the page's stock list; None when nobody has given one."""
+    if r.get("sector") and str(r["sector"]).strip() not in {"—", "-"}:
+        return r["sector"]
+    it = next((x for x in page.get("items") or [] if str(x.get("symbol") or "").upper() == r.get("symbol")), None) or {}
+    sec = (it.get("plus") or {}).get("sectorKey") or it.get("sector")
+    return sec if sec and str(sec).strip() not in {"—", "-"} else None
+
+
+def newlist_problems(page: dict, r: dict, prices: dict | None = None) -> list[str]:
+    """2.9.182 (owner, 2 Jan 2027: "clear out any pending work"): every rule a new-listing buy would break, the same ones
+    as the other alerts. Before this it read only the market filter and the exchange lists and said "passes" for
+    MKJEWELS on 1 Jan with BLUESTONE held in the same sector."""
+    m = (page.get("newListings") or {}).get("market") or {}
+    out = []
+    if r.get("marketOk") is False:
+        out.append("market filter off at the last close (" + " and ".join(
+            [x for x in ("NIFTY 500 under its 50 EMA" if m.get("nifty500") is False else "",
+                         "NIFTY IPO under its 50-day" if (m.get("ipo") or {}).get("ok") is False else "") if x] or ["market"]) + ")")
+    sec = newlist_sector(page, r)
+    same = [p_.get("symbol") for p_ in page.get("positions") or [] if sec and p_.get("sector") == sec]
+    if same:
+        out.append(f"already holding {', '.join(same)} in {sec}, one trade per sector")
+    out += limit_problem(page, prices)
+    out += regime_problems(page)
+    if (r.get("surveillance") or {}).get("level") == "BLOCK":
+        out.append("exchange blocks new buys: " + ", ".join(r["surveillance"].get("tags") or ["yes"]))
+    return out
+
+
+def newlist_notes(page: dict, r: dict) -> str:
+    """What to look at first, when no rule says skip."""
+    sv, out = r.get("surveillance") or {}, ""
+    if sv and sv.get("level") != "BLOCK":
+        out += " Exchange caution: " + ", ".join(sv.get("tags") or ["yes"]) + "."
+    if not newlist_sector(page, r):
+        out += " Its sector is not known: check yourself that you hold nothing similar."
+    return out
+
+
+def newlist_step(now: datetime, prices: dict | None = None) -> list[tuple[str, str, str, str]]:
     """2.9.169: the waiting new-listing buy-stops (page newListings, built on the previous close) whose box high the
     live high crossed today. One alert a stock a day; a 3%+ gap open is recorded but not alerted (the rule skips it)."""
     block, today = _PAGE.get("newListings") or {}, now.date().isoformat()
@@ -889,26 +937,26 @@ def newlist_step(now: datetime) -> list[tuple[str, str, str, str]]:
         at = (seen.get(sym) or {}).get("at") or (_NEWLIST["at"] if x.get("buy") else None)
         seen[sym] = {**x, **({"at": at} if at else {})}
     out = []
+    held = {str(p_.get("symbol") or "").upper() for p_ in _PAGE.get("positions") or []}
     for r in pp.newlist_live(rows, ohlc):
         x, sym = r["cross"], r["symbol"]
         h = _NEWLIST["hits"].setdefault(sym, {"at": now.strftime("%H:%M"), "buy": x["buy"], "stop": x["stop"], "gap": x["gap"], "openPct": x["openPct"]})
         h["price"] = x["price"]
         if x["gap"]:
             continue
+        if sym in held:                                       # 2.9.182: INTEGRIS, already bought, was alerted on 1 Jan
+            continue
         b = r["box"]
-        checks = []
-        if r.get("marketOk") is False:
-            m = block.get("market") or {}
-            checks.append("market filter off at the last close (" + " and ".join(
-                [x for x in ("NIFTY 500 under its 50 EMA" if m.get("nifty500") is False else "",
-                             "NIFTY IPO under its 50-day" if (m.get("ipo") or {}).get("ok") is False else "") if x] or ["market"]) + ")")
-        if r.get("surveillance"):
-            checks.append("exchange caution: " + ", ".join((r["surveillance"] or {}).get("tags") or ["yes"]))
-        out.append((f"{sym}:newlist", f"New listing: {sym} crossed its box high {inr(x['buy'])}",
+        checks = newlist_problems(_PAGE, r, prices)
+        notes = newlist_notes(_PAGE, r)
+        head = " RULE CHECK: " + "; ".join(checks) + "." if checks else " Rule check: look first." if notes else " Rule check: passes."
+        out.append((f"{sym}:{'newlistskip' if checks else 'newlist'}",
+                    f"New listing: {sym} crossed {inr(x['buy'])}, your rules skip it" if checks else f"New listing: {sym} crossed its box high {inr(x['buy'])}",
                     f"{sym} (listed {r.get('listed')}, {r.get('age')} sessions) crossed its {b['days']}-day box "
                     f"{inr(b['low'])}–{inr(b['high'])}. Buy price {inr(x['buy'])}, stop {inr(x['stop'])} (5%). Now {inr(x['price'])}. "
                     f"Exit like PEAD. Size like any trade (gauge risk, max 18% of capital)."
-                    + (" RULE CHECK: " + "; ".join(checks) + "." if checks else " Rule check: passes."), "high"))
+                    + head + notes,
+                    "default" if checks else "high"))
     return out
 
 
@@ -1217,7 +1265,7 @@ def main() -> int:
                     print(f"Buy board: {type(exc).__name__}: {exc}")
             if NEWLIST_WINDOW[0] <= (now.hour, now.minute) <= NEWLIST_WINDOW[1]:     # 2.9.169 new-listing buy-stops
                 try:
-                    extra.extend(newlist_step(now))
+                    extra.extend(newlist_step(now, prices))
                 except PermissionError:
                     raise
                 except Exception as exc:
