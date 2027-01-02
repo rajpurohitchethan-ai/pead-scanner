@@ -225,7 +225,7 @@ class PeadExitOnAnOffRuleBuyTests(unittest.TestCase):
 
     def test_page(self):
         self.assertIn("function ownExit(p) { return isOffRule(p) && !/\\bexit: PEAD exit\\b/i", JS)
-        self.assertEqual(JS.count("if (ownExit(p)) {"), 2)
+        self.assertEqual(JS.count("if (ownExit(p)) {"), 3)
 
     def test_the_record_on_file_says_so(self):
         d = json.loads((ROOT / "master" / "positions.json").read_text(encoding="utf-8"))["positions"]
