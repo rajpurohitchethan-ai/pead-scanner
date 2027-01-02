@@ -109,7 +109,7 @@ SYMBOL_MASTER_PATH = MASTER_DIR / "symbols.json"
 V1_MIGRATION_MARKER_PATH = MASTER_DIR / "v1_migration_complete.json"
 
 SCHEMA_VERSION = "pead-event-v2.1"
-ENGINE_VERSION = "2.9.183"
+ENGINE_VERSION = "2.9.184"
 
 MIN_MCAP_CR = float(os.getenv("MIN_MCAP_CR", "1000"))
 DISCOVERY_LOOKBACK_DAYS = int(os.getenv("DISCOVERY_LOOKBACK_DAYS", "75"))
@@ -9527,6 +9527,7 @@ def newlist_notices(reg: dict[str, dict[str, Any]], keys: dict[str, Any], latest
 NEWLIST_SECTOR_PATH = MASTER_DIR / "newlist_sectors.json"     # {SYMBOL: {"sector", "label", "source", "at"}}; "tried" = last look without an answer
 NEWLIST_SECTOR_MAX = 25                                       # stocks looked up per run
 NEWLIST_SECTOR_RETRY_HOURS = 5
+NEWLIST_SECTOR_REV = 2                                        # bump to ask again at once after the lookup changes
 
 
 def newlist_sector_from(identity: dict[str, Any] | None) -> tuple[str, str] | None:
@@ -9550,7 +9551,7 @@ def refresh_newlist_sectors(store: EventStore, ctx: SourceContext) -> dict[str, 
     def waiting(sym: str) -> bool:
         x = have.get(sym) or {}
         last = parse_datetime(x.get("tried"))
-        return not x.get("sector") and not (last and (now - last).total_seconds() < NEWLIST_SECTOR_RETRY_HOURS * 3600)
+        return not x.get("sector") and not (x.get("rev") == NEWLIST_SECTOR_REV and last and (now - last).total_seconds() < NEWLIST_SECTOR_RETRY_HOURS * 3600)
 
     todo = [s_ for s_, r in sorted(reg.items(), key=lambda kv: kv[1].get("listed") or "", reverse=True) if s_ not in known and waiting(s_)]
     if not todo:
@@ -9579,13 +9580,14 @@ def refresh_newlist_sectors(store: EventStore, ctx: SourceContext) -> dict[str, 
         if not got:
             try:
                 with NSEAdapter(ctx) as nse:
-                    quote, _ = nse.quote(sym, "NEWLIST_SECTORS")
+                    quote, _ = nse.quote(sym, "NEWLIST_SECTORS", series=(keys.get("etype") or {}).get(sym))
                 qid = _quote_identity(quote) or {}
                 if qid.get("symbol") == sym and (not isin or not qid.get("isin") or qid["isin"] == isin):
-                    got, src = newlist_sector_from(parse_nse_quote(quote).get("identity")), "NSE"
+                    ident, named = parse_nse_quote(quote).get("identity") or {}, str(((quote or {}).get("secInfo") or {}).get("sector") or "")
+                    got, src = newlist_sector_from({**ident, "exchangeSector": ident.get("exchangeSector") or named}), "NSE"   # 2.9.184 NSE's own sector
             except Exception as exc:
                 print(f"New-listing sector {sym}: NSE {type(exc).__name__}")
-        have[sym] = {"sector": got[0], "label": got[1], "source": src, "at": iso_now()} if got else {"tried": iso_now()}
+        have[sym] = {"sector": got[0], "label": got[1], "source": src, "at": iso_now()} if got else {"tried": iso_now(), "rev": NEWLIST_SECTOR_REV}
         stats["found" if got else "missing"] += 1
     json_dump_atomic(NEWLIST_SECTOR_PATH, {k: have[k] for k in sorted(have) if k in reg})
     return stats

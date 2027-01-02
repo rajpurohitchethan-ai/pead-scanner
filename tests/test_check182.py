@@ -157,6 +157,25 @@ class NewListingSectorTests(unittest.TestCase):
         self.assertEqual(v2.newlist_sector_from({"exchangeSector": "Healthcare", "basicIndustry": "Pharmaceuticals"}), ("Healthcare", "Pharmaceuticals"))
         self.assertIsNone(v2.newlist_sector_from({"exchangeSector": "-"}))
 
+    def test_nse_names_the_sector_itself(self):
+        import tempfile
+        quote = {"metaData": {"symbol": "SVATANTRA", "isinCode": "INE00MX01016"},
+                 "secInfo": {"basicIndustry": "Microfinance Institutions", "industryInfo": "Finance", "sector": "Financial Services"}}
+        nse = mock.MagicMock()
+        nse.__enter__.return_value = nse
+        nse.__exit__.return_value = False
+        nse.quote.return_value = (quote, None)
+        with tempfile.TemporaryDirectory() as t:
+            reg, out = Path(t) / "nl.json", Path(t) / "sec.json"
+            reg.write_text(json.dumps({"rows": {"SVATANTRA": {"listed": "2026-12-23"}}}))
+            out.write_text(json.dumps({"SVATANTRA": {"tried": v2.iso_now()}}))                    # an older look without an answer
+            with mock.patch.object(v2, "NEWLIST_PATH", reg), mock.patch.object(v2, "NEWLIST_SECTOR_PATH", out), \
+                    mock.patch.object(v2, "upstox_instrument_keys", return_value={"symbol": {"SVATANTRA": "NSE_EQ|INE00MX01016"}, "etype": {"SVATANTRA": "BE"}}), \
+                    mock.patch.object(v2, "BSEAdapter", side_effect=RuntimeError("off")), mock.patch.object(v2, "NSEAdapter", return_value=nse):
+                v2.refresh_newlist_sectors(v2.EventStore(Path(t) / "events"), None)
+            self.assertEqual(json.loads(out.read_text())["SVATANTRA"]["sector"], "Financial Services")
+            self.assertEqual(nse.quote.call_args.kwargs["series"], "BE")
+
     def test_bse_answer_needs_the_same_isin(self):
         import tempfile
         meta = {"IndustryNew": "Healthcare", "IGroup": "Pharmaceuticals & Biotechnology", "ISubGroup": "Pharmaceuticals"}
